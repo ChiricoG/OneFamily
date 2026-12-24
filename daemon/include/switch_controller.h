@@ -102,12 +102,11 @@ typedef struct __attribute__((packed)) {
 #define SWITCH_HAT_CENTERED    8  // 8 or higher = no direction
 
 /*
- * Helper to check if controller is an official Switch Pro / Joy-Con controller
+ * Helper to check if controller is an official Switch Pro controller (rejecting single Joy-Cons, Issue #22)
  */
 static inline int is_switch_pro_controller(uint16_t vid, uint16_t pid) {
     if (vid == SWITCH_PRO_VID) {
-        if (pid == SWITCH_PRO_PID || pid == SWITCH_JOYCON_GRIP_PID ||
-            pid == SWITCH_JOYCON_L_PID || pid == SWITCH_JOYCON_R_PID ||
+        if (pid == SWITCH_PRO_PID ||
             pid == SWITCH_SNES_PID || pid == SWITCH_GENESIS_PID ||
             pid == SWITCH_MD_2_PID || pid == SWITCH_N64_PID) {
             return 1;

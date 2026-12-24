@@ -1622,7 +1622,16 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
         draw_text(scene, "Product ID: 0x0CE6 (DualSense Wireless)", fontCardDesc, BOX_X + 30, BOX_Y + 402, COLOR_TEXT_DIM);
         draw_text(scene, status.extended_mode ? "Transport: Bluetooth 78-byte extended (CRC32)" : "Transport: Bluetooth 10-byte standard (Safe Mode)", fontCardDesc, BOX_X + 30, BOX_Y + 426, COLOR_TEXT_DIM);
         draw_text(scene, status.extended_mode ? "Active Features: Motion (Gyro/Accel), Touchpad" : "Active Features: Buttons, Sticks, D-Pad, Triggers", fontCardDesc, BOX_X + 30, BOX_Y + 450, COLOR_TEXT_DIM);
-        draw_text(scene, status.extended_mode ? "Force Feedback: Dual Motors + Trigger Effects" : "Force Feedback: Disabled in Safe Mode (FW/config limit)", fontCardDesc, BOX_X + 30, BOX_Y + 474, COLOR_TEXT_DIM);
+        char ffbStr[96];
+        if (status.extended_mode) {
+            snprintf(ffbStr, sizeof(ffbStr), "Force Feedback: Dual Motors + Trigger Effects");
+        } else if (status.capacity_unsupported && status.fw_bcd != 0) {
+            snprintf(ffbStr, sizeof(ffbStr), "Force Feedback: Safe Mode (FW %X.%02X not mapped for 0x31)",
+                     (status.fw_bcd >> 8) & 0xFF, status.fw_bcd & 0xFF);
+        } else {
+            snprintf(ffbStr, sizeof(ffbStr), "Force Feedback: Disabled in Safe Mode (FW/config limit)");
+        }
+        draw_text(scene, ffbStr, fontCardDesc, BOX_X + 30, BOX_Y + 474, COLOR_TEXT_DIM);
         draw_text(scene, "Subsystem: Ring-0 /dev/bt allowlist dynamic patch", fontCardDesc, BOX_X + 30, BOX_Y + 498, COLOR_TEXT_DIM);
     }
 

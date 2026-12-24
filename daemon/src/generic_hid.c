@@ -499,6 +499,7 @@ static const struct { uint16_t vid, pid; const char *map; } k_builtin[] = {
     { 0x3537, 0x1022, ANDROID_ORDER },      /* GameSir G7 Pro */
     { 0xFFFF, 0x0450, ANDROID_ORDER },      /* GameSir T1s */
     { 0x05AC, 0x056B, ANDROID_ORDER },      /* GameSir T2a */
+    { 0x20BC, 0x5500, SHANWAN_ORDER },      /* Betop 2.4GHz Wireless / BTP-2185 / Projector Gamepad (Issue #124) */
     { 0x20BC, 0x5501, ANDROID_ORDER },      /* Betop 2585N2 */
     { 0x2E2C, 0x0002, ANDROID_ORDER },      /* Bionik Vulkan */
     { 0x0079, 0x181C, ANDROID_ORDER },      /* LanShen X1Pro */
@@ -656,8 +657,8 @@ int generic_hid_detect(libusb_device* dev, DetectedController* out) {
         for (int a = 0; a < intf->num_altsetting; a++) {
             const struct libusb_interface_descriptor* alt = &intf->altsetting[a];
 
-            // Detect boot keyboard interface (e.g. 8BitDo macro / configuration keyboard)
-            if (alt->bInterfaceClass == USB_CLASS_HID && alt->bInterfaceSubClass == 1 && alt->bInterfaceProtocol == 1) {
+            // Detect composite keyboard interface (e.g. 8BitDo / GameSir macro keyboard)
+            if (alt->bInterfaceClass == USB_CLASS_HID && alt->bInterfaceProtocol == 1) {
                 kbd_iface = alt->bInterfaceNumber;
                 daemon_log(LOG_LEVEL_INFO, "Generic HID: detected composite keyboard interface %d", kbd_iface);
                 continue;
@@ -729,13 +730,13 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
 
     // Check for builtin profile first: if device has a known layout, avoid crashing EP0
     int has_builtin = has_builtin_map(vid, pid);
-    if (has_builtin) {
+    bool is_legacy_hid = (vid == 0x2563 || vid == 0x20BC);
+    if (has_builtin || is_legacy_hid) {
         s_ctx.is_gamepad = 1;
     }
 
     static uint8_t report_desc[256];
     int desc_len = 0;
-    bool is_legacy_hid = (vid == 0x2563 || vid == 0x20BC);
 
     // Only query report descriptor for unmapped controllers that are not legacy/fragile chipsets
     if (ctrl_transfer && !has_builtin && !is_legacy_hid) {
@@ -782,7 +783,7 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
     }
 
     if (desc_len <= 0) {
-        if (!has_builtin) {
+        if (!has_builtin && !is_legacy_hid) {
             daemon_log(LOG_LEVEL_WARN, "Generic HID (0x%04X:0x%04X): could not read report descriptor (ret=%d) — rejecting non-gamepad claim",
                        vid, pid, desc_len);
             return 0;
@@ -827,7 +828,8 @@ void generic_hid_reload(uint16_t vid, uint16_t pid) {
 }
 
 int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, const TranslatorConfig* cfg) {
-    if (!rx || len <= 0 || !out) return 0;
+    // Discard short wireless receiver status packets (<= 2 bytes, e.g. Logitech Cordless RumblePad 2, Issue #41)
+    if (!rx || len <= 2 || !out) return 0;
 
     // Discard stale packets from another controller mode (e.g. 20-byte Xbox packet on an 8-byte DirectInput controller)
     if (s_ctx.in_report_len > 0 && !s_ctx.has_ids && len > s_ctx.in_report_len + 4) {

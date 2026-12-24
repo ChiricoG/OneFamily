@@ -2,6 +2,33 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [v1.2.4] - Official Release (2026-12-24)
+
+### Critical System & Payload Stability (Issue #147)
+- **Eliminated `ScePartyDaemon` Crash When Launching Secondary Payloads**: Updated `daemon_kernel_init()` in `daemon_syscalls.c` to resolve `sceKernelSendNotificationRequest` and `scePthreadCreate` from already-loaded modules via syscall `592` (`sceKernelGetModuleList`) first, reusing `ScePartyDaemon`'s existing `libkernel_sys.sprx` instead of loading a duplicate `libkernel.sprx` into the host process (#147).
+- **Default Config Synchronization**: Synced `g_config = *cfg` immediately after `daemon_config_init_defaults()` in `config.c` so `translator.c` never runs with zeroed settings when `onefamily.ini` has not been created yet.
+
+### DualSense Bluetooth Fixes & Expanded Firmware Tables (Issues #93, #97, #101, #102, #108, #110, #114, #115, #117, #120, #125, #128, #130, #131, #133, #135, #138, #145)
+- **Fixed Padded `0x01` Input Reports & Stack OOB Guard (FW 14.00 / 14.02)**: Updated `decode_dualsense_bt_report()` in `bt_driver.c` to accept simple report `0x01` of any length `>= 9` (preventing zero-padded 78-byte `0x01` packets from being dropped as `unexpected packet (len=78, id=0x01)`) and gated battery/IMU/touchpad `extended_sample()` processing strictly on `dev->extended_mode && length == 78` (#130, #102, #108, #138).
+- **Verified Static Kernel Allowlist Tables (FW 13.02, 13.50, 14.00, 14.02)**: Added verified zero-delay static allowlist and lock/unlock tables for FW `13.02`, `13.50`, `14.00`, and `14.02`, eliminating the Ring-0 AOB scan overhead on startup and GoldHEN AutoRun (#114, #118, #131, #135, #147).
+- **Already-Patched AOB Recovery**: Added a strict secondary AOB pass for already-patched `0x054C:0x0CE6` allowlist clusters so restarting OneFamily without a console reboot no longer fails with `rc=-45 / detail=0x311` (#131, #147).
+- **Clean Bluetooth Disconnect Event (`ev_type=0x19`) Handling**: Cleared `last_raw_len` on connect/disconnect events and cleanly transitioned devices to the 10-minute grace window on `ev_type=0x19` without pulsing PS on reconnect (#120).
+- **Removed Permanent Credential Elevation & Auto PS Pulse**: Preserved native GoldHEN credentials in `vpad.c` (using temporary elevation only as fallback) and removed the automatic PS button pulse on attach in `CONFIG_MODE_AUTO` alongside a `2500 ms` `AddDevice` settle guard (#97, #101, #110).
+- **FW 9.00 Extended Mode & Safe Mode Diagnostics**: Added verified FW `9.00` `bthid` context offset (`0x2613DB0`) and exposed `capacity_unsupported` / `fw_bcd` to the Companion App UI so unmapped firmwares clearly explain why Safe Mode (`0x01`) is active (#115, #117, #128, #133, #145).
+
+### Virtual DualShock 4, Touchpad & Multi-Controller Fixes (Issues #118, #121, #122)
+- **Fixed Native DualShock 4 PS Button After USB Disconnect**: Removed the erroneous `sceMbusDisconnectDevice(handle)` call in `vpad_slot_close()` (which passed a `libScePad` handle as an Mbus device ID) and flushed a neutral input frame prior to `scePadSetConnection(handle, 0)` and `scePadVirtualDeviceDeleteDevice(handle)` (#118).
+- **Rolling Synthetic Touchpad Tracking ID**: Added a per-slot rolling 7-bit touch ID (`1..127`) in `vpad_send_data_slot()` for synthesized touchpad clicks so PS4 titles and PS2 Classics reliably register consecutive touchpad presses (#121, #122).
+
+### USB Controllers, Generic HID & Switch Pro Protocol Fixes (Issues #22, #104, #105, #106, #119, #124, #139, #142, #146, #148)
+- **Preserved Non-Gamepad Composite Keyboards & Headsets**: Deferred secondary composite keyboard `DetachKernelDriver`/`ClaimInterface` for `CONTROLLER_GENERIC_HID` until after `generic_hid_setup()` confirms the device is an active gamepad, preventing Orbis `ukbd` detachment on real keyboards and USB headsets (#119).
+- **GameSir Cyclone 2 Switch Pro USB Handshake**: Added passive `EP_IN` detection for Switch Pro-compatible controllers with non-Nintendo strings (such as GameSir Cyclone 2 wired/dongle) that emit the Nintendo `0x81 0x01 0x00 0x03` boot announcement, completing the `0x80 0x02` -> `0x80 0x04` handshake and enabling full `0x30` mode only after verified ACK while keeping passive clones untouched (#142, #146, #148).
+- **Betop 2.4 GHz (`0x20BC:0x5500`) & Legacy HID Support**: Added `0x20BC:0x5500` built-in mapping and prevented `generic_hid_setup()` from rejecting legacy `0x2563`/`0x20BC` gamepads when descriptor reads are skipped, while discarding `<= 2` byte wireless receiver status packets (#124).
+- **Composite Keyboard Detection & Single Joy-Con Rejection**: Widened composite keyboard matching to `bInterfaceClass == 0x03 && bInterfaceProtocol == 1` (#139) and explicitly rejected single Nintendo Joy-Cons / Charging Grip (`0x057E:0x2006/2007/200E`) (#22).
+- **Deferred Share Modifier, Log Rotation & 1000 Hz USB Latency**: Included all `v1.2.4-beta1` and `v1.2.4-beta2` improvements (Deferred Share tap/hold/combo handling, automatic `onefamily.log` -> `onefamily.prev.log` rotation, 1000 Hz USB polling, Xbox Series X|S solid Guide LED, and README Troubleshooting guide).
+
+---
+
 ## [v1.2.4-beta1] - Pre-release (2026-11-14)
 
 ### DualSense Bluetooth Kernel Safety & Multi-Controller Fixes (Issues #74, #76, #81, #85, #86, #93, #95)

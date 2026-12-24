@@ -192,6 +192,7 @@ static uint64_t s_last_unclaimed_ds4_disconnect_us = 0;
 static int      s_unclaimed_ds4_cycle_count = 0;
 static bool     s_force_claim_cycling_ds4 = false;
 static bool     s_switch_pro_full_mode = false;
+static bool     s_switch_pro_clone_handshake_tried = false;
 static uint16_t s_cached_sony_vid = 0;
 static uint16_t s_cached_sony_pid = 0;
 static int      s_cached_sony_result = -1;
@@ -479,6 +480,7 @@ static void close_controller(void) {
     s_share_down_since_us = 0;
     s_share_tap_until_us = 0;
     s_switch_pro_full_mode = false;
+    s_switch_pro_clone_handshake_tried = false;
     s_remap_rule_count = 0;
     memset(&s_last_ds4, 0, sizeof(s_last_ds4));
     s_last_ds4.leftStick.x = 128;
@@ -751,70 +753,8 @@ static bool is_official_nintendo_switch_pro(libusb_device_handle* h, const struc
     return false;
 }
 
-static void init_switch_pro_controller(libusb_device_handle* h, const struct libusb_device_descriptor* desc) {
-    daemon_log(LOG_LEVEL_INFO, "Starting Switch Pro / Clone wake-up sequence...");
-    s_switch_pro_full_mode = false;
-
-    // 1. Distinguish official Nintendo from third-party clones:
-    // Third-party Switch Pro clones (like Trust GXT Muta, Nyko, PowerA, Shanwan)
-    // start streaming standard HID input reports immediately upon connection without needing any 0x80 handshake
-    // or 0x01 subcommands. Transmitting 0x80 or 0x01 packets on EP_OUT stalls clone microcontrollers (0x802400FF / 0x80240004).
-    // ONLY official Nintendo Switch Pro controllers (iManufacturer = "Nintendo Co., Ltd.")
-    // require the 0x80 handshake (0x80 0x02 .. 0x80 0x04) and 0x01 subcommands to lock into USB mode.
-    bool is_official = is_official_nintendo_switch_pro(h, desc);
-
-    uint8_t probe_rx[64];
-    int     probe_len  = 0;
-    uint8_t cmd_pkt[2];
+static void switch_pro_send_subcommands(void) {
     uint8_t pkt[64];
-    int     handshake_r;
-
-    if (!is_official) {
-        daemon_log(LOG_LEVEL_INFO, "Switch Pro Clone / Non-Pro controller (VID:0x%04X PID:0x%04X) - passive mode (no OUT commands)",
-                   desc->idVendor, desc->idProduct);
-        return;
-    }
-
-    // Drain any leftover input in the USB FIFO first
-    for (int i = 0; i < 3; i++) {
-        probe_len = 0;
-        int dr = p_sceUsbdInterruptTransfer(g_dev_handle, g_usb_state.endpoint_in, probe_rx, sizeof(probe_rx), &probe_len, 10);
-        if (dr != 0 || probe_len == 0) break;
-    }
-
-    // If device has no OUT endpoint, it is an input-only clone: do NOT attempt OUT transfers
-    if (g_usb_state.endpoint_out == 0) {
-        daemon_log(LOG_LEVEL_INFO, "Switch Pro / Clone has no OUT endpoint — skipping 0x80 wake-up handshake (passive mode)");
-        return;
-    }
-
-    s_switch_pro_full_mode = true;
-
-    // 2. Official Switch Pro USB Handshake (0x80 commands):
-    // The 0x80 command packet is strictly 2 BYTES (u8 buf[2] = { 0x80, cmd }),
-    // matching Linux kernel hid-nintendo (joycon_send_usb).
-    // Note: Always execute through 0x80 0x04 (Force USB) for official Nintendo Switch Pro controllers
-    // even if an early ACK arrives slightly after the poll window, otherwise the controller stays in charging-only mode.
-    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x01; // MAC / Status request
-    switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x01, 200);
-    daemon_sys_usleep(5000);
-
-    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x02; // Handshake
-    handshake_r = switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x02, 300);
-    daemon_log(LOG_LEVEL_INFO, "Switch Pro 0x80 0x02 handshake ret=%d", handshake_r);
-    daemon_sys_usleep(5000);
-
-    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x03; // HighSpeed baudrate
-    switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x03, 250);
-    daemon_sys_usleep(5000);
-
-    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x02; // Handshake repeat
-    switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x02, 250);
-    daemon_sys_usleep(5000);
-
-    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x04; // Force USB (mandatory for Official Switch Pro)
-    switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x04, 250);
-    daemon_sys_usleep(5000);
 
     // Standard Switch Subcommands (AnyPad / Linux hid-nintendo model):
     // Step 1: Subcommand 0x03 (Set Input Report Mode to 0x30 Full Mode)
@@ -862,6 +802,120 @@ static void init_switch_pro_controller(libusb_device_handle* h, const struct lib
     pkt[10] = 0x30; // Subcommand: Set Player Lights
     pkt[11] = 0x01; // LED 1 ON
     switch_pro_send_and_wait(pkt, sizeof(pkt), 0, 50);
+}
+
+static bool switch_pro_handshake_from_81(void) {
+    if (g_usb_state.endpoint_out == 0 || g_usb_state.endpoint_in == 0) return false;
+    uint8_t cmd_pkt[2];
+
+    // Verify controller responds with 0x81 0x02 ACK before sending any 0x01 UART subcommands.
+    // Passive clones that do not implement the Switch Pro USB handshake never emit 0x81 0x01 0x00 0x03
+    // and would never reach here or ACK 0x80 0x02 (AGENTS.md Section 4.2).
+    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x02; // Handshake
+    int r2 = switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x02, 250);
+    daemon_log(LOG_LEVEL_INFO, "Switch Pro-compatible 0x80 0x02 handshake ret=%d", r2);
+    if (r2 != 0) {
+        return false;
+    }
+    daemon_sys_usleep(5000);
+
+    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x03; // HighSpeed baudrate
+    switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x03, 200);
+    daemon_sys_usleep(5000);
+
+    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x02; // Handshake repeat
+    switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x02, 200);
+    daemon_sys_usleep(5000);
+
+    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x04; // Force USB
+    int r4 = switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x04, 200);
+    daemon_log(LOG_LEVEL_INFO, "Switch Pro-compatible 0x80 0x04 Force USB ret=%d", r4);
+    daemon_sys_usleep(5000);
+
+    s_switch_pro_full_mode = true;
+    switch_pro_send_subcommands();
+    daemon_log(LOG_LEVEL_INFO, "Switch Pro-compatible USB handshake completed (full 0x30 mode enabled)");
+    return true;
+}
+
+static void init_switch_pro_controller(libusb_device_handle* h, const struct libusb_device_descriptor* desc) {
+    daemon_log(LOG_LEVEL_INFO, "Starting Switch Pro / Clone wake-up sequence...");
+    s_switch_pro_full_mode = false;
+    s_switch_pro_clone_handshake_tried = false;
+
+    // 1. Distinguish official Nintendo from third-party clones:
+    // Passive Switch Pro clones (like Trust GXT Muta, Nyko, PowerA, Shanwan) start streaming
+    // standard HID input reports immediately without needing any 0x80 handshake or 0x01 subcommands.
+    // Sending unprompted OUT commands to passive clones stalls them (0x802400FF / 0x80240004).
+    // However, Switch Pro protocol controllers with non-Nintendo strings (e.g. GameSir Cyclone 2, Issue #148)
+    // actively emit the Nintendo USB boot announcement packet (rx[0]=0x81, rx[1]=0x01, rx[3]=0x03)
+    // requesting a 0x80 0x02 / 0x80 0x04 handshake. Passively check EP_IN first without writing anything.
+    bool is_official = is_official_nintendo_switch_pro(h, desc);
+
+    uint8_t probe_rx[64];
+    int     probe_len  = 0;
+    uint8_t cmd_pkt[2];
+    int     handshake_r;
+
+    if (!is_official) {
+        if (g_usb_state.endpoint_out != 0 && g_usb_state.endpoint_in != 0 && p_sceUsbdInterruptTransfer) {
+            memset(probe_rx, 0, sizeof(probe_rx));
+            int pr = p_sceUsbdInterruptTransfer(g_dev_handle, g_usb_state.endpoint_in, probe_rx, sizeof(probe_rx), &probe_len, 60);
+            if (pr == 0 && probe_len >= 4 && probe_rx[0] == 0x81 && probe_rx[1] == 0x01 && probe_rx[3] == 0x03) {
+                daemon_log(LOG_LEVEL_INFO, "Switch Pro-compatible controller (VID:0x%04X PID:0x%04X) requested 0x80 USB handshake (0x81 0x01 0x00 0x03)",
+                           desc->idVendor, desc->idProduct);
+                s_switch_pro_clone_handshake_tried = true;
+                switch_pro_handshake_from_81();
+                return;
+            }
+        }
+        daemon_log(LOG_LEVEL_INFO, "Switch Pro Clone / Non-Pro controller (VID:0x%04X PID:0x%04X) - passive mode (no OUT commands)",
+                   desc->idVendor, desc->idProduct);
+        return;
+    }
+
+    // Drain any leftover input in the USB FIFO first
+    for (int i = 0; i < 3; i++) {
+        probe_len = 0;
+        int dr = p_sceUsbdInterruptTransfer(g_dev_handle, g_usb_state.endpoint_in, probe_rx, sizeof(probe_rx), &probe_len, 10);
+        if (dr != 0 || probe_len == 0) break;
+    }
+
+    // If device has no OUT endpoint, it is an input-only clone: do NOT attempt OUT transfers
+    if (g_usb_state.endpoint_out == 0) {
+        daemon_log(LOG_LEVEL_INFO, "Switch Pro / Clone has no OUT endpoint — skipping 0x80 wake-up handshake (passive mode)");
+        return;
+    }
+
+    s_switch_pro_full_mode = true;
+
+    // 2. Official Switch Pro USB Handshake (0x80 commands):
+    // The 0x80 command packet is strictly 2 BYTES (u8 buf[2] = { 0x80, cmd }),
+    // matching Linux kernel hid-nintendo (joycon_send_usb).
+    // Note: Always execute through 0x80 0x04 (Force USB) for official Nintendo Switch Pro controllers
+    // even if an early ACK arrives slightly after the poll window, otherwise the controller stays in charging-only mode.
+    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x01; // MAC / Status request
+    switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x01, 200);
+    daemon_sys_usleep(5000);
+
+    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x02; // Handshake
+    handshake_r = switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x02, 300);
+    daemon_log(LOG_LEVEL_INFO, "Switch Pro 0x80 0x02 handshake ret=%d", handshake_r);
+    daemon_sys_usleep(5000);
+
+    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x03; // HighSpeed baudrate
+    switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x03, 250);
+    daemon_sys_usleep(5000);
+
+    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x02; // Handshake repeat
+    switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x02, 250);
+    daemon_sys_usleep(5000);
+
+    cmd_pkt[0] = 0x80; cmd_pkt[1] = 0x04; // Force USB (mandatory for Official Switch Pro)
+    switch_pro_send_and_wait(cmd_pkt, sizeof(cmd_pkt), 0x04, 250);
+    daemon_sys_usleep(5000);
+
+    switch_pro_send_subcommands();
 
     daemon_log(LOG_LEVEL_INFO, "Switch Pro initialization sequence completed");
 }
@@ -1310,9 +1364,12 @@ static int scan_and_open(void) {
                     }
                 }
 
-                // If device exposed a secondary composite boot keyboard interface (e.g. 8BitDo dongles),
+                // If device exposed a secondary composite keyboard interface (e.g. 8BitDo / GameSir dongles),
                 // detach and claim it so Orbis OS ukbd driver will not recognize it as a keyboard.
-                if (det.kbd_interface_num != 0xFF) {
+                // Issue #119: Controllers already identified by VID/PID/descriptor can be handled right away;
+                // Generic HID candidates must wait until generic_hid_setup() confirms they are real gamepads
+                // so ordinary USB keyboards and headsets are never detached from Orbis OS ukbd.
+                if (det.kbd_interface_num != 0xFF && det.type != CONTROLLER_GENERIC_HID) {
                     if (p_sceUsbdDetachKernelDriver) {
                         int dkr = p_sceUsbdDetachKernelDriver(h, det.kbd_interface_num);
                         daemon_log(LOG_LEVEL_INFO, "Secondary Keyboard IF %d DetachKernelDriver = 0x%08X", det.kbd_interface_num, dkr);
@@ -1370,6 +1427,22 @@ static int scan_and_open(void) {
                             g_usb_state.connected = false;
                             found = 0;
                             continue;
+                        }
+
+                        // Issue #119: Now that Generic HID device is confirmed to be a gamepad,
+                        // detach and claim any secondary composite keyboard interface.
+                        if (det.kbd_interface_num != 0xFF) {
+                            if (p_sceUsbdDetachKernelDriver) {
+                                int dkr = p_sceUsbdDetachKernelDriver(h, det.kbd_interface_num);
+                                daemon_log(LOG_LEVEL_INFO, "Secondary Keyboard IF %d DetachKernelDriver = 0x%08X", det.kbd_interface_num, dkr);
+                            }
+                            if (p_sceUsbdClaimInterface) {
+                                int ckr = p_sceUsbdClaimInterface(h, det.kbd_interface_num);
+                                daemon_log(LOG_LEVEL_INFO, "Secondary Keyboard IF %d ClaimInterface = 0x%08X", det.kbd_interface_num, ckr);
+                                if (ckr == 0) {
+                                    s_claimed_kbd_interface = det.kbd_interface_num;
+                                }
+                            }
                         }
                     }
 
@@ -2310,6 +2383,13 @@ void usb_driver_poll_step(void) {
                     ds4.buttons |= get_guide_button_mask();
                 }
                 handle_pad_input_and_send(&ds4);
+            } else if (rx[0] == 0x81 && transferred >= 4 && rx[1] == 0x01 && rx[3] == 0x03 &&
+                       !s_switch_pro_full_mode && !s_switch_pro_clone_handshake_tried && g_usb_state.endpoint_out != 0) {
+                // Issue #148: Late Switch Pro USB handshake request from non-Nintendo Pro-compatible controller
+                // (e.g. GameSir Cyclone 2 wired/dongle in Switch mode).
+                daemon_log(LOG_LEVEL_INFO, "Switch Pro-compatible controller sent late 0x81 0x01 handshake request — performing 0x80 handshake");
+                s_switch_pro_clone_handshake_tried = true;
+                switch_pro_handshake_from_81();
             } else if (transferred >= (int)sizeof(SwitchInputOnlyReport) && rx[0] != 0x81) {
                 // Passive mode fallback for clone controllers streaming direct reports without 0x30/0x3F prefix
                 translator_convert_switch((const SwitchInputOnlyReport*)rx, &ds4, &s_trans_cfg);

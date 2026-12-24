@@ -304,23 +304,25 @@ static inline bool aob_is_cmp_imm(const uint8_t* p) {
 #define AOB_SAFE_SCAN_START 0x004E0000UL
 #define AOB_SAFE_SCAN_END   0x00660000UL
 
-static int aob_find_allowlist_offsets(uint64_t base, uint32_t out_offsets[12], uint32_t* out_count, uint32_t* out_lock, uint32_t* out_unlock, struct PatchRequest* req) {
-    uint32_t raw_vids[12];
+static int aob_scan_allowlist_pair(uint64_t base, uint32_t target_vid, uint32_t target_pid, bool strict_match,
+                                   uint32_t out_offsets[12], uint32_t* out_count, uint32_t* out_lock, uint32_t* out_unlock,
+                                   struct PatchRequest* req) {
+    uint32_t raw_vids[24];
     uint32_t vids[8];
-    uint32_t pids[8];
+    uint32_t pids[16];
     int n_raw_vid = 0, n_vid = 0, n_pid = 0;
 
-    // 1. VID Phase: Scan safe kernel window for CMP imm32 == 0x044F (Thrustmaster VID)
+    // 1. VID Phase: Scan safe kernel window for CMP imm32 == target_vid
     for (uint64_t a = base + AOB_SAFE_SCAN_START; a + 4 <= base + AOB_SAFE_SCAN_END; ++a) {
-        if (*(const volatile uint32_t*)a == 0x0000044FUL) {
+        if (*(const volatile uint32_t*)a == target_vid) {
             if (aob_is_cmp_imm((const uint8_t*)a)) {
-                if (n_raw_vid < 12) raw_vids[n_raw_vid++] = (uint32_t)(a - base);
+                if (n_raw_vid < 24) raw_vids[n_raw_vid++] = (uint32_t)(a - base);
             }
         }
     }
 
     // Locate the 5-VID bthid allowlist cluster (spanning ~0x4A65 bytes, <= 0x8000 bytes).
-    // On FW 12.00..13.52 an isolated 0x044F comparison exists ~85 KB earlier at 0x59xxxx;
+    // On FW 12.00..14.02 an isolated 0x044F comparison exists ~85 KB earlier at 0x59xxxx;
     // selecting the compact 5-VID cluster skips any isolated pre/post false positives.
     int cluster_start = -1;
     for (int s = 0; s + 4 < n_raw_vid; ++s) {
@@ -337,6 +339,8 @@ static int aob_find_allowlist_offsets(uint64_t base, uint32_t out_offsets[12], u
             vids[i] = raw_vids[cluster_start + i];
         }
         n_vid = 5;
+    } else if (strict_match) {
+        return 0x310;
     } else {
         for (int i = 0; i < n_raw_vid && i < 8; ++i) {
             vids[i] = raw_vids[i];
@@ -361,27 +365,27 @@ static int aob_find_allowlist_offsets(uint64_t base, uint32_t out_offsets[12], u
     if (pid_win_end > base + AOB_SAFE_SCAN_END) pid_win_end = base + AOB_SAFE_SCAN_END;
 
     for (uint64_t a = pid_win_start; a + 4 <= pid_win_end; ++a) {
-        if (*(const volatile uint32_t*)a == 0x00001000UL) {
+        if (*(const volatile uint32_t*)a == target_pid) {
             if (aob_is_cmp_imm((const uint8_t*)a)) {
-                if (n_pid < 8) pids[n_pid++] = (uint32_t)(a - base);
+                if (n_pid < 16) pids[n_pid++] = (uint32_t)(a - base);
             }
         }
     }
 
     if (req) {
-        req->n_pid_found = n_pid;
+        req->n_pid_found = (uint32_t)(n_pid < 8 ? n_pid : 8);
         for (int i = 0; i < n_pid && i < 8; ++i) req->discovered_pids[i] = pids[i];
     }
 
     if (n_pid < 5) {
-        return 0x320 + n_pid; // Expected at least 5 Thrustmaster PIDs
+        return 0x320 + n_pid; // Expected at least 5 companion PIDs
     }
 
     // 3. Structural Delta Matching: assign each VID to its architectural companion PID
     // Sony compiler produces invariant deltas across PS4 kernels:
     // Pair 0: +0x30, Pair 1: +0x33, Pair 2: +0xBF2, Pair 3: +0x4E1, Pair 4: +0x4F3
     static const uint32_t s_arch_deltas[5] = { 0x30, 0x33, 0xBF2, 0x4E1, 0x4F3 };
-    bool pid_used[8] = {false};
+    bool pid_used[16] = {false};
     uint32_t pairs = 0;
 
     for (int i = 0; i < n_vid && pairs < 5; ++i) {
@@ -402,8 +406,8 @@ static int aob_find_allowlist_offsets(uint64_t base, uint32_t out_offsets[12], u
             }
         }
 
-        // Pass B Fallback: Prefer forward PID within 4096 bytes
-        if (best_idx < 0) {
+        // Pass B Fallback: Prefer forward PID within 4096 bytes (skipped in strict mode)
+        if (best_idx < 0 && !strict_match) {
             uint32_t best_dist = 0xFFFFFFFFU;
             for (int j = 0; j < n_pid; ++j) {
                 if (pid_used[j]) continue;
@@ -418,8 +422,8 @@ static int aob_find_allowlist_offsets(uint64_t base, uint32_t out_offsets[12], u
             }
         }
 
-        // Pass C Fallback: Closest available overall
-        if (best_idx < 0) {
+        // Pass C Fallback: Closest available overall (skipped in strict mode)
+        if (best_idx < 0 && !strict_match) {
             uint32_t best_dist = 0xFFFFFFFFU;
             for (int j = 0; j < n_pid; ++j) {
                 if (pid_used[j]) continue;
@@ -461,6 +465,36 @@ static int aob_find_allowlist_offsets(uint64_t base, uint32_t out_offsets[12], u
     }
 
     return 0;
+}
+
+static int aob_find_allowlist_offsets(uint64_t base, uint32_t out_offsets[12], uint32_t* out_count, uint32_t* out_lock, uint32_t* out_unlock, struct PatchRequest* req) {
+    // Primary scan: locate unpatched Thrustmaster 044F:1000 allowlist cluster
+    int rc = aob_scan_allowlist_pair(base, 0x0000044FUL, 0x00001000UL, false,
+                                     out_offsets, out_count, out_lock, out_unlock, req);
+    if (rc == 0) {
+        return 0;
+    }
+
+    // Secondary strict scan (Issues #131, #147): if the daemon was restarted without a console
+    // reboot (e.g. after a previous session or Rest Mode), the 5 allowlist slots already contain
+    // DualSense 054C:0CE6. Require exact compact 5-VID cluster + exact architectural deltas.
+    struct PatchRequest tmp_req;
+    memset(&tmp_req, 0, sizeof(tmp_req));
+    int patched_rc = aob_scan_allowlist_pair(base, 0x0000054CUL, 0x00000CE6UL, true,
+                                             out_offsets, out_count, out_lock, out_unlock, &tmp_req);
+    if (patched_rc == 0) {
+        if (req) {
+            req->n_vid_found = tmp_req.n_vid_found;
+            req->n_pid_found = tmp_req.n_pid_found;
+            for (int i = 0; i < 8; ++i) {
+                req->discovered_vids[i] = tmp_req.discovered_vids[i];
+                req->discovered_pids[i] = tmp_req.discovered_pids[i];
+            }
+        }
+        return 0;
+    }
+
+    return rc;
 }
 
 /**
@@ -590,6 +624,69 @@ static int patch_allowlist(void* thread, struct PatchArgs* args) {
             0x5B583B, 0x5B5D2E
         };
         for (int i = 0; i < 10; ++i) active_offsets[i] = static_1302[i];
+        total_offsets = 10;
+        req->is_dynamic = 0;
+        req->pair_count = 5;
+    }
+    // Path 6: Verified Static Table (FW 13.50 - Issue #118)
+    else if (req->fw_version == 0x1350) {
+        uint32_t sig = *(volatile uint32_t*)(base + 0x5B1216);
+        if (sig != 0x0000044FUL && sig != 0x0000054CUL) {
+            req->detail_code = 0x1350;
+            return 22;
+        }
+        lock_off = 0x5A6FF0;
+        unlock_off = 0x5A7070;
+        const uint32_t static_1350[10] = {
+            0x5B1216, 0x5B1246,
+            0x5B1A86, 0x5B1AB9,
+            0x5B5848, 0x5B643A,
+            0x5B5BFD, 0x5B60DE,
+            0x5B5C7B, 0x5B616E
+        };
+        for (int i = 0; i < 10; ++i) active_offsets[i] = static_1350[i];
+        total_offsets = 10;
+        req->is_dynamic = 0;
+        req->pair_count = 5;
+    }
+    // Path 7: Verified Static Table (FW 14.00 - Issue #131)
+    else if (req->fw_version == 0x1400) {
+        uint32_t sig = *(volatile uint32_t*)(base + 0x5B18C6);
+        if (sig != 0x0000044FUL && sig != 0x0000054CUL) {
+            req->detail_code = 0x1400;
+            return 22;
+        }
+        lock_off = 0x5A76A0;
+        unlock_off = 0x5A7720;
+        const uint32_t static_1400[10] = {
+            0x5B18C6, 0x5B18F6,
+            0x5B2136, 0x5B2169,
+            0x5B5EF8, 0x5B6AEA,
+            0x5B62AD, 0x5B678E,
+            0x5B632B, 0x5B681E
+        };
+        for (int i = 0; i < 10; ++i) active_offsets[i] = static_1400[i];
+        total_offsets = 10;
+        req->is_dynamic = 0;
+        req->pair_count = 5;
+    }
+    // Path 8: Verified Static Table (FW 14.02 - Issues #124, #135, #138, #147)
+    else if (req->fw_version == 0x1402) {
+        uint32_t sig = *(volatile uint32_t*)(base + 0x5B1D46);
+        if (sig != 0x0000044FUL && sig != 0x0000054CUL) {
+            req->detail_code = 0x1402;
+            return 22;
+        }
+        lock_off = 0x5A7B20;
+        unlock_off = 0x5A7BA0;
+        const uint32_t static_1402[10] = {
+            0x5B1D46, 0x5B1D76,
+            0x5B25B6, 0x5B25E9,
+            0x5B6378, 0x5B6F6A,
+            0x5B672D, 0x5B6C0E,
+            0x5B67AB, 0x5B6C9E
+        };
+        for (int i = 0; i < 10; ++i) active_offsets[i] = static_1402[i];
         total_offsets = 10;
         req->is_dynamic = 0;
         req->pair_count = 5;
@@ -900,6 +997,7 @@ static void bt_write_status_file(void) {
         int first_batt = first_dev ? first_dev->battery_pct : 100;
         int first_chg  = (first_dev && first_dev->battery_status == 1) ? 1 : 0;
         int first_ext  = (first_dev && (first_dev->extended_mode || first_dev->capacity_patched)) ? 1 : 0;
+        int first_cap_unsup = (first_dev && first_dev->capacity_unsupported) ? 1 : 0;
 
         int offset = snprintf(buf, sizeof(buf),
             "connected = %d\n"
@@ -912,9 +1010,11 @@ static void bt_write_status_file(void) {
             "battery_pct = %d\n"
             "battery_charging = %d\n"
             "extended_mode = %d\n"
+            "capacity_unsupported = %d\n"
+            "fw_bcd = 0x%04X\n"
             "count = %d\n",
             count > 0 ? 1 : 0,
-            first_slot, first_batt, first_chg, first_ext, count);
+            first_slot, first_batt, first_chg, first_ext, first_cap_unsup, s_current_fw_bcd, count);
 
         for (int i = 0; i < BT_MAX_DEVICES && offset < (int)sizeof(buf) - 140; ++i) {
             if (s_devices[i].connected) {
@@ -1062,10 +1162,12 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
     dev->last_drop_len = (uint8_t)(length > 255 ? 255 : length);
     dev->last_drop_id = report[0];
 
-    if ((length == 10 || length == 9) && report[0] == 0x01) {
-        // Remap simple report to match 78-byte payload indices (Diram1x logic)
+    if (report[0] == 0x01 && length >= 9) {
+        // Remap simple report to match 78-byte payload indices (Diram1x logic).
+        // Issue #130: FW 14.00/14.02 can zero-pad report 0x01 to 78 bytes (res=80);
+        // accept any length >= 9 so padded 0x01 packets are never dropped.
         for (unsigned i = 0; i < 4; ++i) simple[i] = report[i + 1];
-        if (length == 10) {
+        if (length >= 10) {
             simple[4] = report[8];       // L2 analog trigger
             simple[5] = report[9];       // R2 analog trigger
         } else {
@@ -1406,7 +1508,7 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
     ds4.connected = 1;
     ds4.timestamp = dev->last_input_time;
 
-    if (length == 78) {
+    if (dev->extended_mode && length == 78) {
         // Battery status & level from report 0x31 (data[52])
         uint8_t raw_battery = data[52] & 0x0F;
         uint8_t battery_status = (data[52] >> 4) & 0x0F;
@@ -1658,8 +1760,8 @@ void bt_driver_poll_step(void) {
                 }
 
                 if (ev_type == 0x18 || ev_type == 0x19) {
-                    daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): kernel connect event (ev_type=0x%02X)",
-                               (unsigned long long)address, ev_type);
+                    daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): kernel %s event (ev_type=0x%02X)",
+                               (unsigned long long)address, ev_type == 0x19 ? "disconnect" : "connect", ev_type);
                     BtDevice *existing = bt_dev_find(address);
                     if (existing) {
                         existing->calibration_requested = false;
@@ -1670,7 +1772,15 @@ void bt_driver_poll_step(void) {
                         existing->last_capacity_attempt = 0;
                         existing->output_errors = 0;
                         existing->output_unsupported = false;
+                        existing->last_raw_len = 0;
                         existing->last_ev_type = ev_type;
+                        if (ev_type == 0x19 && existing->connected) {
+                            bt_dev_mark_away(existing, now_us);
+                            bt_write_status_file();
+                        }
+                    }
+                    if (ev_type == 0x19) {
+                        continue;
                     }
                 }
 

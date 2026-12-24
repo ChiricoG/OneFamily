@@ -164,35 +164,42 @@ static scePthreadCreate_t p_pthread_create = NULL;
 void daemon_kernel_init(void) {
     if (s_hKernel != 0 && p_send_notif != NULL && p_pthread_create != NULL) return;
 
-    // 1. Try loading libkernel
-    int h = 0;
-    daemon_sys_load_prx("/system/common/lib/libkernel.sprx", &h);
-    if (h == 0) daemon_sys_load_prx("libkernel.sprx", &h);
-    if (h == 0) daemon_sys_load_prx("/system/common/lib/libkernel_sys.sprx", &h);
-    if (h == 0) daemon_sys_load_prx("libkernel_sys.sprx", &h);
-
-    if (h != 0) {
-        s_hKernel = h;
-        daemon_sys_dlsym(s_hKernel, "sceKernelSendNotificationRequest", (void**)&p_send_notif);
-        daemon_sys_dlsym(s_hKernel, "scePthreadCreate", (void**)&p_pthread_create);
+    // 1. Resolve from already-loaded modules via syscall 592 first (Issue #147).
+    // ScePartyDaemon already runs on libkernel_sys.sprx; calling sceKernelLoadStartModule
+    // on /system/common/lib/libkernel.sprx maps a second libkernel copy into the host
+    // process and causes GoldHEN's payload launcher to SIGSEGV on subsequent payloads.
+    int handles[64];
+    int count = 0;
+    if (daemon_syscall(592, handles, 64, &count) == 0 && count > 0) {
+        for (int i = 0; i < count; i++) {
+            if (!p_send_notif) {
+                daemon_sys_dlsym(handles[i], "sceKernelSendNotificationRequest", (void**)&p_send_notif);
+            }
+            if (!p_pthread_create) {
+                daemon_sys_dlsym(handles[i], "scePthreadCreate", (void**)&p_pthread_create);
+            }
+            if (p_send_notif && p_pthread_create) {
+                s_hKernel = handles[i];
+                break;
+            }
+        }
     }
 
-    // 2. Fallback: query loaded module list via syscall 592
+    // 2. Fallback: load libkernel only if neither symbol was found in loaded modules
     if (!p_send_notif || !p_pthread_create) {
-        int handles[64];
-        int count = 0;
-        if (daemon_syscall(592, handles, 64, &count) == 0 && count > 0) {
-            for (int i = 0; i < count; i++) {
-                if (!p_send_notif) {
-                    daemon_sys_dlsym(handles[i], "sceKernelSendNotificationRequest", (void**)&p_send_notif);
-                }
-                if (!p_pthread_create) {
-                    daemon_sys_dlsym(handles[i], "scePthreadCreate", (void**)&p_pthread_create);
-                }
-                if (p_send_notif && p_pthread_create) {
-                    s_hKernel = handles[i];
-                    break;
-                }
+        int h = 0;
+        daemon_sys_load_prx("/system/common/lib/libkernel_sys.sprx", &h);
+        if (h == 0) daemon_sys_load_prx("libkernel_sys.sprx", &h);
+        if (h == 0) daemon_sys_load_prx("/system/common/lib/libkernel.sprx", &h);
+        if (h == 0) daemon_sys_load_prx("libkernel.sprx", &h);
+
+        if (h != 0) {
+            if (s_hKernel == 0) s_hKernel = h;
+            if (!p_send_notif) {
+                daemon_sys_dlsym(h, "sceKernelSendNotificationRequest", (void**)&p_send_notif);
+            }
+            if (!p_pthread_create) {
+                daemon_sys_dlsym(h, "scePthreadCreate", (void**)&p_pthread_create);
             }
         }
     }

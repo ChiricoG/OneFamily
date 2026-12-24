@@ -49,6 +49,8 @@ bool HidProfile::read_status(HidStatus& out) {
     out.connected = false;
     out.type = "none";
     out.extended_mode = true;
+    out.capacity_unsupported = false;
+    out.fw_bcd = 0;
     out.devices.clear();
 
     int fd = sceKernelOpen("/data/onefamily/onefamily.status", O_RDONLY, 0);
@@ -96,6 +98,10 @@ bool HidProfile::read_status(HidStatus& out) {
                     out.battery_charging = (atoi(v.c_str()) != 0);
                 } else if (k == "extended_mode") {
                     out.extended_mode = (atoi(v.c_str()) != 0);
+                } else if (k == "capacity_unsupported") {
+                    out.capacity_unsupported = (atoi(v.c_str()) != 0);
+                } else if (k == "fw_bcd") {
+                    out.fw_bcd = (uint32_t)strtoul(v.c_str(), NULL, 16);
                 } else if (k == "count") {
                     out.device_count = atoi(v.c_str());
                 } else if (k.rfind("dev_", 0) == 0) {

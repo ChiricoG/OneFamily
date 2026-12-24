@@ -14,6 +14,9 @@ app/*.pkg
 # Generated SFO
 app/sce_sys/param.sfo
 
+# Local build toolchains (OpenOrbis PS4Toolchain / PkgTool)
+tools/
+
 # IDE & Editor files
 .vscode/
 .idea/

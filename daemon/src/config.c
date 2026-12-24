@@ -102,6 +102,8 @@ void daemon_config_load(DaemonConfig *cfg) {
     if (!cfg) return;
 
     daemon_config_init_defaults(cfg);
+    // Always keep global g_config synced with defaults even if no INI file exists yet
+    g_config = *cfg;
 
     int fd = daemon_sys_open(ONEFAMILY_CONFIG_PATH, O_RDONLY, 0);
     if (fd < 0) {

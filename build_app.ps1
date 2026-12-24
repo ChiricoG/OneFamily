@@ -1,5 +1,6 @@
-$TOOLCHAIN = "C:/Users/Gianmarco/Projects/video-grab/ps4-store/tools/openorbis/OpenOrbis/PS4Toolchain"
 $PROJECT = $PSScriptRoot
+$TOOLCHAIN = "$PROJECT/tools/PS4Toolchain"
+$env:OO_PS4_TOOLCHAIN = $TOOLCHAIN
 $APP_DIR = "$PROJECT/app"
 $PYTHON = "C:/Users/Gianmarco/AppData/Local/Python/bin/python.exe"
 $CREATE_FSELF = "C:/tmp/create-fself-new.exe"

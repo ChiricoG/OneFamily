@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.2.4--beta2-blueviolet?style=for-the-badge" alt="Version v1.2.2-beta16"/>
+  <img src="https://img.shields.io/badge/Version-v1.2.4-blueviolet?style=for-the-badge" alt="Version v1.2.2-beta16"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -26,6 +26,7 @@
 - [Supported Controllers](#supported-controllers)
 - [System Requirements](#system-requirements)
 - [Quick Start / Installation](#quick-start--installation)
+- [Troubleshooting](#troubleshooting)
 - [Bug Reports & Requesting New Controllers](#bug-reports--requesting-new-controllers)
 - [Building from Source](#building-from-source)
 - [Credits & Acknowledgements](#credits--acknowledgements)
@@ -80,7 +81,7 @@ Unlike traditional game-specific hooks that only intercept inputs inside running
 ## Key Features
 
 - **Native System-Wide DualShock 4 Emulation:** Registers controllers directly into `libScePad` as official Type 1 DualShock 4 devices. Unlike user-space game hooks, it functions seamlessly across the entire console environment—including the XMB dashboard, system settings, media applications, PlayStation Store, and all retail or homebrew titles.
-- **Multi-DualSense & DualSense Edge Wireless Engine (Bluetooth - FW 9.00 to 13.52+):** Seamless wireless connectivity for up to 4 Sony DualSense and DualSense Edge controllers concurrently. Each connected controller is registered to an independent player slot (Player 1 - Player 4) with dedicated RGB lightbar illumination, battery status monitoring, capacitive touchpad emulation, and 250 Hz reporting. Powered by verified zero-delay static kernel tables for **FW 9.00, FW 11.00, FW 12.50, and FW 13.52**, backed by a universal fallback pattern scanner for all other supported versions. *(On firmwares prior to 9.00 such as FW 5.05, 6.72, and 7.xx, the Bluetooth driver is cleanly and safely skipped to protect the kernel, while all USB controllers remain 100% active).*
+- **Multi-DualSense & DualSense Edge Wireless Engine (Bluetooth - FW 9.00 to 14.02+):** Seamless wireless connectivity for up to 4 Sony DualSense and DualSense Edge controllers concurrently. Each connected controller is registered to an independent player slot (Player 1 - Player 4) with dedicated RGB lightbar illumination, battery status monitoring, capacitive touchpad emulation, and 250 Hz reporting. Powered by verified zero-delay static kernel tables for **FW 9.00, FW 11.00, FW 12.50, FW 13.02, FW 13.50, FW 13.52, FW 14.00, and FW 14.02**, backed by a universal fallback pattern scanner for all other supported versions. *(On firmwares prior to 9.00 such as FW 5.05, 6.72, and 7.xx, the Bluetooth driver is cleanly and safely skipped to protect the kernel, while all USB controllers remain 100% active).*
 - **DualSense In-Game Built-In Speaker Audio (Bluetooth):** Full in-game controller audio streaming directly through the DualSense internal speaker over native PS4 Bluetooth (`SCE_AUDIO_OUT_PORT_TYPE_PADSPK`). Hear walkie-talkie dispatches and phone calls in *Grand Theft Auto V*, flashlight clicks and tape recordings in *The Last of Us Remastered*, and BB cries in *Death Stranding* directly from your gamepad while the main game audio mix (music, environmental sounds, dialogue) remains 100% active on your TV/monitor. Includes active Bluetooth link continuity (500 ms heartbeat) to eliminate audio dropouts and Sniff Mode power-saving stutter.
 - **Calibrated Hardware Adaptive Triggers (DualSense Presets):** Real-time hardware trigger motor control via extended Output Report `0x31` for L2 and R2. Features 3 finely calibrated physical modes selectable in the Companion App:
   - *Hair Trigger*: Fast tactical snap-click at 12%-31% of trigger travel with maximum resisting force (0xFF) for competitive shooters.
@@ -187,6 +188,35 @@ Unlike traditional game-specific hooks that only intercept inputs inside running
 
 4. **Customize & Calibrate:**
    - Launch **OneFamily Companion** anytime to calibrate stick drift, test vibration, remap HID buttons, or adjust settings. Changes apply in real time!
+
+---
+
+## Troubleshooting
+
+### DualSense connects after boot, but no buttons respond
+
+If a paired DualSense reconnects automatically while the console and GoldHEN are still initializing, that early Bluetooth link can stall before streaming inputs: the **"DualSense Wireless (Player 1)"** notification appears, but button presses do not reach the console.
+
+Power-cycle the DualSense once the PS4 home screen is up (hold the **PS** button for ~10 seconds until the lightbar turns off, then press **PS** again) and the fresh connection will stream normally. USB controllers are not affected.
+
+### DualSense stays in Safe Mode (0x01) even when Extended (78-Byte) is saved
+
+Extended 78-byte Bluetooth mode (`0x31`, required for wireless rumble, lightbar control, adaptive triggers, gyro, and touchpad) requires a verified kernel `bthid` context offset for your exact PS4 firmware (`FW 9.00`, `12.50`, `13.02`, `13.04`, `13.50`, `13.52`). On other firmware versions (such as `9.60`, `10.01`, `11.00`, `11.02`, `12.00`, `12.52`, `14.00`, `14.02`), OneFamily automatically stays in **Safe Mode (`0x01`, 10-byte)** to prevent kernel panics and packet drops while keeping all buttons, sticks, D-Pad, triggers, and the PS button working reliably.
+
+### PS2 Classics games (Start / Select on PS3, Xbox, Switch, or HID controllers)
+
+PS2 Classics on PS4 map PS2 **START** to the **right side of the DualShock 4 touchpad** and PS2 **SELECT** to the **left side of the touchpad** rather than Options/Share. Use the built-in universal touchpad zone shortcuts:
+- **Select / Share / View + R1** (or **+ D-Pad Right**) = **Right Touchpad Click** (PS2 START)
+- **Select / Share / View + L1** (or **+ D-Pad Left**) = **Left Touchpad Click** (PS2 SELECT)
+- **Select / Share / View + D-Pad Up** (or **+ Start / Options**) = **Center Touchpad Click**
+- **Select / Share / View + D-Pad Down** = **PS Button (Home / Quick Menu)**
+- **Select / Share / View + Right Stick** = **4-Way Capacitive Touchpad Swipe**
+
+### How to temporarily disable or uninstall OneFamily
+
+To prevent the OneFamily background daemon from loading on boot:
+1. Open `/data/GoldHEN/payloads.ini` via FTP or a PS4 file manager and remove (or change `= 1` to `= 0` on) the line `/data/payloads/onefamily.bin = 1`.
+2. Optionally delete `/data/payloads/onefamily.bin` and uninstall the **OneFamily Companion** app from the PS4 home screen, then reboot the console.
 
 ---
 

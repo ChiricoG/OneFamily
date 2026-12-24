@@ -106,6 +106,7 @@ typedef struct {
     bool needs_user_picker;
     uint64_t ps_pulse_until_us;
     bool ps_pulse_active;
+    uint8_t synth_touch_id;
 } VPadSlotState;
 
 static VPadSlotState g_slots[VPAD_MAX_SLOTS];
@@ -919,12 +920,28 @@ void vpad_slot_close(int slot) {
                slot, handle, g_slots[slot].source);
 
     if (handle >= 0) {
+        // Flush a neutral frame before detaching so SceShellCore never latches a held button/PS state
+        if (p_scePadVirtualDeviceInsertData) {
+            OrbisPadData neutral;
+            memset(&neutral, 0, sizeof(neutral));
+            neutral.leftStick.x = 128;
+            neutral.leftStick.y = 128;
+            neutral.rightStick.x = 128;
+            neutral.rightStick.y = 128;
+            neutral.connected = 1;
+            neutral.count = 1;
+            neutral.timestamp = daemon_sys_time_us();
+            neutral.quat.w = 1.0f;
+            neutral.vel.z = 1.0f;
+            p_scePadVirtualDeviceInsertData(handle, &neutral);
+        }
         if (p_scePadSetConnection) {
             p_scePadSetConnection(handle, 0);
         }
-        if (p_sceMbusDisconnectDevice) {
-            p_sceMbusDisconnectDevice(handle);
-        }
+        // Issue #118: Do NOT call sceMbusDisconnectDevice(handle) here — handle is a libScePad
+        // virtual handle rather than an Mbus deviceId, and calling sceMbusDisconnectDevice with it
+        // disrupts native DualShock 4 PS button routing on FW 13.50+.
+        // scePadVirtualDeviceDeleteDevice(handle) cleanly tears down the virtual port in Mbus.
         daemon_sys_usleep(30000);
         if (p_scePadVirtualDeviceDeleteDevice) {
             p_scePadVirtualDeviceDeleteDevice(handle);
@@ -1070,17 +1087,28 @@ int vpad_send_data_slot(int slot, const OrbisPadData *data) {
         send_data.vel.z = 1.0f;
     }
 
-    // Capacitive Touchpad Emulation for Touchpad Click:
+    // Capacitive Touchpad Emulation for Touchpad Click (Issues #121, #122):
     // On official DualShock 4 hardware, clicking the touchpad microswitch physically requires
-    // resting a finger on the capacitive touch surface. Games like Ghost of Tsushima, Horizon,
-    // God of War, Spider-Man, The Last of Us, and The Witcher 3 verify touch.fingers > 0
-    // when ORBIS_PAD_BUTTON_TOUCH_PAD is pressed, completely ignoring the click if fingers == 0.
-    // If the controller has no native capacitive touch data, synthesize a valid centered touch point.
+    // resting a finger on the capacitive touch surface with a tracking ID (0..127) that increments
+    // on each new press. Games like Ghost of Tsushima, Horizon, God of War, Spider-Man, The Last
+    // of Us, The Witcher 3, and PS2 Classics verify touch.fingers > 0 and track touch[0].finger
+    // transitions when ORBIS_PAD_BUTTON_TOUCH_PAD is pressed.
     if ((send_data.buttons & DS4_BUTTON_TOUCHPAD) && send_data.touch.fingers == 0) {
+        if (s->last_sent_data.touch.fingers == 0) {
+            s->synth_touch_id = (uint8_t)((s->synth_touch_id + 1) & 0x7F);
+            if (s->synth_touch_id == 0) s->synth_touch_id = 1;
+        }
         send_data.touch.fingers = 1;
-        send_data.touch.touch[0].finger = 0;
+        send_data.touch.touch[0].finger = s->synth_touch_id;
         send_data.touch.touch[0].x = 960;
         send_data.touch.touch[0].y = 470;
+    } else if (send_data.touch.fingers == 1 && (send_data.buttons & DS4_BUTTON_TOUCHPAD) &&
+               send_data.touch.touch[0].finger == 1 && s->source == VPAD_SOURCE_USB) {
+        if (s->last_sent_data.touch.fingers == 0) {
+            s->synth_touch_id = (uint8_t)((s->synth_touch_id + 1) & 0x7F);
+            if (s->synth_touch_id == 0) s->synth_touch_id = 1;
+        }
+        send_data.touch.touch[0].finger = s->synth_touch_id;
     }
 
     int ret = p_scePadVirtualDeviceInsertData(s->handle, &send_data);

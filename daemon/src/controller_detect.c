@@ -152,7 +152,7 @@ int controller_detect_by_descriptor(libusb_device* dev, DetectedController* out)
             const struct libusb_interface* intf = &cfg->interface[i];
             for (int a = 0; a < intf->num_altsetting; a++) {
                 const struct libusb_interface_descriptor* alt = &intf->altsetting[a];
-                if (alt->bInterfaceClass == USB_CLASS_HID && alt->bInterfaceSubClass == 1 && alt->bInterfaceProtocol == 1) {
+                if (alt->bInterfaceClass == USB_CLASS_HID && alt->bInterfaceProtocol == 1) {
                     out->kbd_interface_num = alt->bInterfaceNumber;
                     daemon_log(LOG_LEVEL_INFO, "Composite keyboard interface %d detected on XInput device", out->kbd_interface_num);
                     break;
@@ -245,7 +245,7 @@ static int detect_switch_pro_endpoints(libusb_device* dev, DetectedController* o
             const struct libusb_interface_descriptor* alt = &intf->altsetting[a];
 
             if (alt->bInterfaceClass != USB_CLASS_HID) continue;
-            if (alt->bInterfaceSubClass == 1 && alt->bInterfaceProtocol == 1) {
+            if (alt->bInterfaceProtocol == 1) {
                 if (kbd_iface == 0xFF) kbd_iface = alt->bInterfaceNumber;
                 continue;
             }
@@ -355,8 +355,8 @@ static int detect_ds4_endpoints(libusb_device* dev, DetectedController* out) {
             const struct libusb_interface_descriptor* alt = &intf->altsetting[a];
 
             if (alt->bInterfaceClass != USB_CLASS_HID) continue;
-            // Record boot keyboard so it can be detached from Orbis OS ukbd driver
-            if (alt->bInterfaceSubClass == 1 && alt->bInterfaceProtocol == 1) {
+            // Record composite keyboard so it can be detached from Orbis OS ukbd driver
+            if (alt->bInterfaceProtocol == 1) {
                 if (kbd_iface == 0xFF) kbd_iface = alt->bInterfaceNumber;
                 continue;
             }
@@ -585,6 +585,18 @@ int controller_identify(libusb_device* dev, const struct libusb_device_descripto
     }
 
     // 4. Nintendo Switch Pro & Official / Clone Controllers (only if no XInput interface was exposed)
+    // Reject single Nintendo Joy-Cons / Charging Grip (Issue #22 & AGENTS.md Section 4.2)
+    if (desc->idVendor == SWITCH_PRO_VID &&
+        (desc->idProduct == SWITCH_JOYCON_L_PID ||
+         desc->idProduct == SWITCH_JOYCON_R_PID ||
+         desc->idProduct == SWITCH_JOYCON_GRIP_PID)) {
+        if (should_log_vid_pid_once(desc->idVendor, desc->idProduct)) {
+            daemon_log(LOG_LEVEL_INFO, "Skipping single Nintendo Joy-Con / Grip (VID:0x%04X PID:0x%04X)",
+                       desc->idVendor, desc->idProduct);
+        }
+        return 0;
+    }
+
     if (is_switch_pro_controller(desc->idVendor, desc->idProduct)) {
         out->type = CONTROLLER_SWITCH_PRO;
         out->vid = desc->idVendor;
