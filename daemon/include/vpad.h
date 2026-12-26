@@ -55,7 +55,7 @@ void vpad_pulse_ps_button(void);
 int  vpad_send_data(const OrbisPadData *data);
 
 // Rumble / Vibration Callback & Polling
-typedef void (*vpad_rumble_cb_t)(uint8_t large_motor, uint8_t small_motor);
+typedef void (*vpad_rumble_cb_t)(uint64_t device_key, uint8_t large_motor, uint8_t small_motor);
 void vpad_set_rumble_callback(vpad_rumble_cb_t cb);
 void vpad_poll_rumble(void);
 

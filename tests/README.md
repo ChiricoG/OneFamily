@@ -1,0 +1,16 @@
+## Twin USB Joystick host test
+
+Run from the repository root on Linux with GCC and the OpenOrbis SDK headers.
+Set `OO_PS4_TOOLCHAIN` to the SDK directory containing `include/orbis`.
+
+```sh
+gcc -std=gnu11 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -no-pie -fsanitize=address,undefined -Idaemon/include -Iinclude \
+    -idirafter "$OO_PS4_TOOLCHAIN/include" -idirafter "$OO_PS4_TOOLCHAIN/include/orbis/_types" \
+    tests/twin_usb.c daemon/src/generic_hid.c daemon/src/translator.c -o /tmp/onefamily-twin
+/tmp/onefamily-twin
+```
+
+The test uses a hardware descriptor and synthetic reports. It mocks virtual slots, time, profile reads and USB transfers. It checks join deferral, simultaneous input, shortcuts, stale reports, rumble routing, disconnect and single-pad fallback.
+
+On a console, check the user picker with port 2 idle and then active. Verify separate players in a local multiplayer game, independent in-game rumble and a clean reconnect after unplugging the adapter.

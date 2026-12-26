@@ -86,6 +86,7 @@ typedef struct {
 
     /* HID Application Collection classification */
     uint8_t     is_gamepad;
+    bool        twin_ps2;
 } GenericHidContext;
 
 typedef struct {
@@ -256,6 +257,18 @@ static int parse_descriptor(GenericHidContext *g, const uint8_t *d, int n) {
             has_range = 0;
             umin = umax = 0;
         }
+    }
+    // Some single-pad clones share this VID/PID. Require two matching joystick
+    // collections differing only in Report ID, each with a complete pad state.
+    const uint8_t joystick[] = {0x05, 0x01, 0x09, 0x04, 0xa1, 0x01, 0x85};
+    int half = n / 2;
+    if (g->vid == 0x0810 && g->pid == 0x0001 && n % 2 == 0 && half >= 8 &&
+        offset[1] == 56 && offset[2] == 56 && out_offset[1] == 32 && out_offset[2] == 32 &&
+        g->nbuttons == 12 && g->axis[AX_HAT].off == 32 && g->button[0].off == 36 &&
+        !memcmp(d, joystick, sizeof(joystick)) && !memcmp(d + half, joystick, sizeof(joystick)) &&
+        d[7] == 1 && d[half + 7] == 2 && !memcmp(d + 8, d + half + 8, half - 8)) {
+        g->twin_ps2 = true;
+        daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: press a button on port 2 to join");
     }
     return 1;
 }
@@ -809,6 +822,7 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
 }
 
 void generic_hid_reset(void) {
+    s_ctx.twin_ps2 = false;
     memset(&s_state, 0, sizeof(s_state));
     s_state.lx = s_state.ly = s_state.rx = s_state.ry = 128;
 }
@@ -950,6 +964,16 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
         len--;
     }
 
+    int port = 1;
+    if (s_ctx.twin_ps2) {
+        if (len != 7 || (rid != 1 && rid != 2)) return 0;
+        port = rid;
+        // put_field stores the first collection. Both ports use that layout
+        // and carry full snapshots, unlike ordinary split HID reports.
+        rid = 1;
+        s_state = (GenericPadState){ .lx = 128, .ly = 128, .rx = 128, .ry = 128 };
+    }
+
     uint8_t *out_axes[ROLE_N] = { &s_state.lx, &s_state.ly, &s_state.rx, &s_state.ry, &s_state.l2, &s_state.r2 };
     uint32_t b = 0, mask = 0;
     int used = 0, trig[2] = { 0, 0 };
@@ -1051,7 +1075,7 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
     out->buttons = s_state.buttons;
     out->connected = 1;
 
-    return 1;
+    return port;
 }
 
 static void send_hid_output_packet(libusb_device_handle* h, uint8_t ep_out, uint8_t iface,
@@ -1078,7 +1102,7 @@ static void send_hid_output_packet(libusb_device_handle* h, uint8_t ep_out, uint
 }
 
 void generic_hid_send_rumble(libusb_device_handle* h, uint16_t vid, uint16_t pid,
-                             uint8_t ep_out, uint8_t iface,
+                             uint8_t ep_out, uint8_t iface, uint8_t port,
                              uint8_t large_motor, uint8_t small_motor,
                              int (*intr_transfer)(libusb_device_handle*, uint8_t, uint8_t*, int32_t, int32_t*, uint32_t),
                              int (*ctrl_transfer)(libusb_device_handle*, uint8_t, uint8_t, uint16_t, uint16_t, unsigned char*, uint16_t, uint32_t)) {
@@ -1148,9 +1172,20 @@ void generic_hid_send_rumble(libusb_device_handle* h, uint16_t vid, uint16_t pid
                     break;
             }
         }
+        if (s_ctx.twin_ps2) {
+            // Retarget the existing single-port template, including motor stop.
+            if (len == 5 && (pkt[0] == 1 || pkt[0] == 2)) pkt[0] = port;
+            else if (port != 1) return;
+        }
         if (len > 0) {
             send_hid_output_packet(h, ep_out, iface, pkt[0], pkt, len, intr_transfer, ctrl_transfer);
         }
+        return;
+    }
+
+    if (s_ctx.twin_ps2) {
+        uint8_t pkt[] = { port, 0, 0, large_motor >> 1, small_motor >> 1 };
+        send_hid_output_packet(h, ep_out, iface, port, pkt, sizeof(pkt), intr_transfer, ctrl_transfer);
         return;
     }
 

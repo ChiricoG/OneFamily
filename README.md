@@ -137,6 +137,12 @@ Unlike traditional game-specific hooks that only intercept inputs inside running
 | **Sony PlayStation 3 DualShock 3** | Official DualShock 3 (automatic handshake) | USB | Yes | Yes |
 | **Sony PlayStation 5 DualSense / Edge** | Official DualSense & DualSense Edge | **Bluetooth (Wireless - FW 9.00+)** | Yes | Yes (incl. Speaker Audio, Triggers & Gyro) |
 
+**Twin USB Joystick (0810:0001, experimental)**
+
+On the dual PS2 adapter with matching joystick collections (report IDs 1 and 2), connect the first pad to port 1. In Auto mode, select its user and then press a face button on port 2. Allow a few seconds for the second user picker and choose a different user or guest. Unplugging the adapter releases both virtual pads.
+
+Both ports use the same `0810_0001.ini` mapping. In-game rumble targets each port separately with `rumble = auto` or `rumble = 01 00 00 l r`. The Companion vibration test still targets port 1.
+
 > [!TIP]
 > **How to Pair Sony PlayStation 5 DualSense / Edge via Bluetooth:**
 > 1. With the controller powered off, press and hold the **Create (Share)** and **PS** buttons simultaneously until the lightbar rapidly blinks blue (pairing mode).

@@ -63,7 +63,7 @@ void generic_hid_reload(uint16_t vid, uint16_t pid);
  * @param len   Length of received packet
  * @param out   Output DualShock 4 data structure
  * @param cfg   Translator configuration (deadzones, triggers)
- * @return 1 if report was handled, 0 otherwise
+ * @return Physical port (1 or 2) if handled, 0 otherwise
  */
 int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, const TranslatorConfig* cfg);
 
@@ -75,13 +75,14 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
  * @param pid            Product ID
  * @param ep_out         OUT endpoint address (0 if none)
  * @param iface          Gamepad interface number
+ * @param port           Physical port (1 for ordinary controllers)
  * @param large_motor    Left motor (strong) 0-255
  * @param small_motor    Right motor (weak) 0-255
  * @param intr_transfer  Pointer to sceUsbdInterruptTransfer
  * @param ctrl_transfer  Pointer to sceUsbdControlTransfer
  */
 void generic_hid_send_rumble(libusb_device_handle* h, uint16_t vid, uint16_t pid,
-                             uint8_t ep_out, uint8_t iface,
+                             uint8_t ep_out, uint8_t iface, uint8_t port,
                              uint8_t large_motor, uint8_t small_motor,
                              int (*intr_transfer)(libusb_device_handle*, uint8_t, uint8_t*, int32_t, int32_t*, uint32_t),
                              int (*ctrl_transfer)(libusb_device_handle*, uint8_t, uint8_t, uint16_t, uint16_t, unsigned char*, uint16_t, uint32_t));

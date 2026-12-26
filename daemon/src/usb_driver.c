@@ -29,7 +29,6 @@ static libusb_device *g_cur_dev = NULL;
 static int g_claimed_interface = -1;
 static int s_claimed_kbd_interface = -1;
 static uint8_t s_xboxone_guide = 0;
-static OrbisPadData s_last_ds4;
 static const char* controller_type_to_str(ControllerType type);
 static const char* controller_type_to_id(ControllerType type);
 
@@ -226,12 +225,20 @@ static void add_rejected_hid_device(uint16_t vid, uint16_t pid) {
     }
 }
 
-static int      s_usb_vpad_slot = -1;
-static bool     s_share_combo_active = false;
-static bool     s_share_was_down = false;
-static bool     s_share_hold_forwarded = false;
-static uint64_t s_share_down_since_us = 0;
-static uint64_t s_share_tap_until_us = 0;
+// One USB handle can carry two independent virtual pads.
+typedef struct {
+    int slot;
+    OrbisPadData last;
+    bool share_combo_active, share_was_down, share_hold_forwarded;
+    uint64_t share_down_since_us, share_tap_until_us;
+    uint64_t last_report_us;
+} UsbPad;
+
+enum { USB_SECONDARY_KEY = 1 }; // vpad_slot_open uses key 0 for the primary
+static UsbPad s_primary = { .slot = -1 };
+static UsbPad s_secondary = { .slot = -1 };
+static bool s_join_pending;
+static uint64_t s_join_retry_us;
 
 // Universal per-controller button remapping (Issue #59: supports all native and generic controllers via VVVV_PPPP.ini)
 #define REMAP_BTN_COUNT 17
@@ -423,8 +430,17 @@ void usb_driver_reload_remap(void) {
     usb_driver_load_remap_for_bt();
 }
 
+static void close_usb_pads(void) {
+    if (s_secondary.slot >= 0) vpad_slot_close(s_secondary.slot);
+    if (s_primary.slot >= 0) vpad_slot_close(s_primary.slot);
+    s_primary = (UsbPad){ .slot = -1 };
+    s_secondary = (UsbPad){ .slot = -1 };
+    s_join_pending = false;
+    s_join_retry_us = 0;
+}
+
 static void close_controller(void) {
-    bool had_vpad = (s_usb_vpad_slot >= 0) ? vpad_slot_is_active(s_usb_vpad_slot) : false;
+    bool had_vpad = (s_primary.slot >= 0) ? vpad_slot_is_active(s_primary.slot) : false;
     uint16_t closing_vid = g_usb_state.vid;
     uint16_t closing_pid = g_usb_state.pid;
     int had_any_reports = s_logged_first_report;
@@ -438,10 +454,7 @@ static void close_controller(void) {
     s_usb_connect_time_us = 0;
     s_usb_is_reenum_ds4 = false;
 
-    if (s_usb_vpad_slot >= 0) {
-        vpad_slot_close(s_usb_vpad_slot);
-        s_usb_vpad_slot = -1;
-    }
+    close_usb_pads();
     generic_hid_reset();
     write_status_file(false, CONTROLLER_NONE, 0, 0, "None", 0);
     if (g_dev_handle) {
@@ -474,19 +487,9 @@ static void close_controller(void) {
     s_xone_ep_out_stalls = 0;
     s_ds4_ep_out_stalls = 0;
     s_x360_wireless_present = -1;
-    s_share_combo_active = false;
-    s_share_was_down = false;
-    s_share_hold_forwarded = false;
-    s_share_down_since_us = 0;
-    s_share_tap_until_us = 0;
     s_switch_pro_full_mode = false;
     s_switch_pro_clone_handshake_tried = false;
     s_remap_rule_count = 0;
-    memset(&s_last_ds4, 0, sizeof(s_last_ds4));
-    s_last_ds4.leftStick.x = 128;
-    s_last_ds4.leftStick.y = 128;
-    s_last_ds4.rightStick.x = 128;
-    s_last_ds4.rightStick.y = 128;
 
     // Notification loop mitigation: if controller closed due to persistent transfer errors without streaming,
     // apply a 15-second cooldown before attempting to claim this device again.
@@ -1468,13 +1471,13 @@ static int scan_and_open(void) {
                     daemon_log(LOG_LEVEL_INFO, "Controller claimed: %s (VID:0x%04X PID:0x%04X, EP_IN:0x%02X, EP_OUT:0x%02X, interval=%dms, wireless=%d)",
                                friendly_name, desc.idVendor, desc.idProduct, det.ep_in, det.ep_out, det.bInterval, det.is_wireless);
 
-                    memset(&s_last_ds4, 0, sizeof(s_last_ds4));
-                    s_last_ds4.leftStick.x = 128;
-                    s_last_ds4.leftStick.y = 128;
-                    s_last_ds4.rightStick.x = 128;
-                    s_last_ds4.rightStick.y = 128;
-                    s_last_ds4.connected = 1;
-                    s_last_ds4.count = 1;
+                    memset(&s_primary.last, 0, sizeof(s_primary.last));
+                    s_primary.last.leftStick.x = 128;
+                    s_primary.last.leftStick.y = 128;
+                    s_primary.last.rightStick.x = 128;
+                    s_primary.last.rightStick.y = 128;
+                    s_primary.last.connected = 1;
+                    s_primary.last.count = 1;
 
                     if (det.type == CONTROLLER_XBOX360) {
                         init_xbox360_controller(h, det.interface_num, det.ep_out, det.is_wireless);
@@ -1558,14 +1561,14 @@ static int scan_and_open(void) {
                     // Initialize Virtual DualShock 4 (Type 1) ONLY once controller is confirmed ready!
                     // Note: vpad_slot_open may return -16 (EBUSY) during the 2.5s multi-controller settle guard,
                     // in which case usb_driver_poll_step() retries opening without blocking input reads.
-                    if (s_usb_vpad_slot < 0) {
-                        vpad_slot_open(VPAD_SOURCE_USB, &s_usb_vpad_slot);
+                    if (s_primary.slot < 0) {
+                        vpad_slot_open(VPAD_SOURCE_USB, &s_primary.slot);
                     }
-                    if (s_usb_vpad_slot >= 0) {
-                        vpad_send_data_slot(s_usb_vpad_slot, &s_last_ds4);
+                    if (s_primary.slot >= 0) {
+                        vpad_send_data_slot(s_primary.slot, &s_primary.last);
                     }
 
-                    int slot = (s_usb_vpad_slot >= 0) ? vpad_get_assigned_slot_num(s_usb_vpad_slot) : 1;
+                    int slot = (s_primary.slot >= 0) ? vpad_get_assigned_slot_num(s_primary.slot) : 1;
                     if (s_usb_is_reenum_ds4) {
                         // Suppress notification: this is a multi-mode clone in DS4 personality
                         // during re-enumeration. The user will see the notification only after the
@@ -1623,7 +1626,7 @@ static void encode_switch_rumble(uint8_t* out, uint8_t motor_large, uint8_t moto
     out[3] = (uint8_t)(lf_amp & 0xFF);
 }
 
-void usb_driver_send_rumble(uint8_t large_motor, uint8_t small_motor) {
+static void send_usb_rumble(uint64_t key, uint8_t large_motor, uint8_t small_motor) {
     if (!g_dev_handle || !g_usb_state.connected || !p_sceUsbdInterruptTransfer) {
         return;
     }
@@ -1799,9 +1802,14 @@ void usb_driver_send_rumble(uint8_t large_motor, uint8_t small_motor) {
     } else if (g_usb_state.type == CONTROLLER_GENERIC_HID) {
         generic_hid_send_rumble(g_dev_handle, g_usb_state.vid, g_usb_state.pid,
                                 g_usb_state.endpoint_out, g_claimed_interface,
-                                large_motor, small_motor,
+                                key == USB_SECONDARY_KEY ? 2 : 1, large_motor, small_motor,
                                 p_sceUsbdInterruptTransfer, p_sceUsbdControlTransfer);
     }
+}
+
+// Companion diagnostics target the primary pad as before.
+void usb_driver_send_rumble(uint8_t large_motor, uint8_t small_motor) {
+    send_usb_rumble(0, large_motor, small_motor);
 }
 
 static inline uint32_t get_guide_button_mask(void) {
@@ -1851,18 +1859,18 @@ int usb_driver_init(void) {
     }
 
     translator_init(&s_trans_cfg);
-    vpad_set_rumble_callback(usb_driver_send_rumble);
+    vpad_set_rumble_callback(send_usb_rumble);
     daemon_log(LOG_LEVEL_INFO, "USB Driver initialized successfully, ready for main loop polling");
     return 0;
 }
 
-static void apply_universal_shortcuts(OrbisPadData* ds4) {
+static void apply_universal_shortcuts(UsbPad *pad, OrbisPadData* ds4) {
     int combo_mod = g_daemon_config.touchpad_combo_modifier;
     if (combo_mod == CONFIG_COMBO_MOD_DISABLED) {
-        s_share_combo_active = false;
-        s_share_was_down = false;
-        s_share_hold_forwarded = false;
-        s_share_tap_until_us = 0;
+        pad->share_combo_active = false;
+        pad->share_was_down = false;
+        pad->share_hold_forwarded = false;
+        pad->share_tap_until_us = 0;
         return;
     }
 
@@ -1871,28 +1879,28 @@ static void apply_universal_shortcuts(OrbisPadData* ds4) {
     bool mod_phys_down = (ds4->buttons & mod_bit) != 0;
 
     if (combo_mod == CONFIG_COMBO_MOD_SHARE) {
-        if (mod_phys_down && !s_share_was_down) {
-            s_share_was_down = true;
-            s_share_down_since_us = now_us;
-            s_share_combo_active = false;
-            s_share_hold_forwarded = false;
-            s_share_tap_until_us = 0;
-        } else if (!mod_phys_down && s_share_was_down) {
-            s_share_was_down = false;
-            if (!s_share_combo_active && !s_share_hold_forwarded) {
-                s_share_tap_until_us = now_us + 80000ULL;
+        if (mod_phys_down && !pad->share_was_down) {
+            pad->share_was_down = true;
+            pad->share_down_since_us = now_us;
+            pad->share_combo_active = false;
+            pad->share_hold_forwarded = false;
+            pad->share_tap_until_us = 0;
+        } else if (!mod_phys_down && pad->share_was_down) {
+            pad->share_was_down = false;
+            if (!pad->share_combo_active && !pad->share_hold_forwarded) {
+                pad->share_tap_until_us = now_us + 80000ULL;
             }
-            s_share_combo_active = false;
-            s_share_hold_forwarded = false;
+            pad->share_combo_active = false;
+            pad->share_hold_forwarded = false;
         }
     } else {
-        s_share_was_down = false;
-        s_share_hold_forwarded = false;
-        s_share_tap_until_us = 0;
+        pad->share_was_down = false;
+        pad->share_hold_forwarded = false;
+        pad->share_tap_until_us = 0;
     }
 
     if (mod_phys_down) {
-        bool eval_combos = (combo_mod == CONFIG_COMBO_MOD_L3) || !s_share_hold_forwarded;
+        bool eval_combos = (combo_mod == CONFIG_COMBO_MOD_L3) || !pad->share_hold_forwarded;
         bool combo_matched = false;
         if (eval_combos) {
             int rx_delta = (int)ds4->rightStick.x - 128;
@@ -1978,47 +1986,47 @@ static void apply_universal_shortcuts(OrbisPadData* ds4) {
         }
 
         if (combo_matched) {
-            s_share_combo_active = true;
-        } else if (s_share_combo_active) {
+            pad->share_combo_active = true;
+        } else if (pad->share_combo_active) {
             // Asynchronous release de-ghosting: suppress modifier until released
             ds4->buttons &= ~mod_bit;
-        } else if (combo_mod == CONFIG_COMBO_MOD_SHARE && !s_share_hold_forwarded) {
-            if ((now_us - s_share_down_since_us) >= 600000ULL) {
-                s_share_hold_forwarded = true;
+        } else if (combo_mod == CONFIG_COMBO_MOD_SHARE && !pad->share_hold_forwarded) {
+            if ((now_us - pad->share_down_since_us) >= 600000ULL) {
+                pad->share_hold_forwarded = true;
             } else {
                 ds4->buttons &= ~DS4_BUTTON_SHARE;
             }
         }
     } else {
-        s_share_combo_active = false;
-        if (combo_mod == CONFIG_COMBO_MOD_SHARE && s_share_tap_until_us != 0) {
-            if (now_us < s_share_tap_until_us) {
+        pad->share_combo_active = false;
+        if (combo_mod == CONFIG_COMBO_MOD_SHARE && pad->share_tap_until_us != 0) {
+            if (now_us < pad->share_tap_until_us) {
                 ds4->buttons |= DS4_BUTTON_SHARE;
             } else {
-                s_share_tap_until_us = 0;
+                pad->share_tap_until_us = 0;
             }
         }
     }
 }
 
-static void update_deferred_share_keepalive(uint64_t now_us) {
+static void update_deferred_share_keepalive(UsbPad *pad, uint64_t now_us) {
     if (g_daemon_config.touchpad_combo_modifier != CONFIG_COMBO_MOD_SHARE) return;
-    if (s_share_tap_until_us != 0) {
-        if (now_us < s_share_tap_until_us) {
-            s_last_ds4.buttons |= DS4_BUTTON_SHARE;
+    if (pad->share_tap_until_us != 0) {
+        if (now_us < pad->share_tap_until_us) {
+            pad->last.buttons |= DS4_BUTTON_SHARE;
         } else {
-            s_share_tap_until_us = 0;
-            s_last_ds4.buttons &= ~DS4_BUTTON_SHARE;
+            pad->share_tap_until_us = 0;
+            pad->last.buttons &= ~DS4_BUTTON_SHARE;
         }
-    } else if (s_share_was_down && !s_share_combo_active) {
-        if (s_share_hold_forwarded || (now_us - s_share_down_since_us) >= 600000ULL) {
-            s_share_hold_forwarded = true;
-            s_last_ds4.buttons |= DS4_BUTTON_SHARE;
+    } else if (pad->share_was_down && !pad->share_combo_active) {
+        if (pad->share_hold_forwarded || (now_us - pad->share_down_since_us) >= 600000ULL) {
+            pad->share_hold_forwarded = true;
+            pad->last.buttons |= DS4_BUTTON_SHARE;
         }
     }
 }
 
-static void handle_pad_input_and_send(const OrbisPadData* ds4) {
+static void send_pad_input(UsbPad *pad, const OrbisPadData* ds4) {
     OrbisPadData out_ds4 = *ds4;
     if (s_remap_rule_count > 0) {
         uint32_t orig_btns = out_ds4.buttons;
@@ -2038,12 +2046,77 @@ static void handle_pad_input_and_send(const OrbisPadData* ds4) {
         }
         out_ds4.buttons = new_btns;
     }
-    apply_universal_shortcuts(&out_ds4);
+    apply_universal_shortcuts(pad, &out_ds4);
 
-    s_last_ds4 = out_ds4;
-    if (s_usb_vpad_slot >= 0) {
-        vpad_send_data_slot(s_usb_vpad_slot, &out_ds4);
+    pad->last = out_ds4;
+    if (pad->slot >= 0) {
+        vpad_send_data_slot(pad->slot, &out_ds4);
     }
+}
+
+static void handle_pad_input_and_send(const OrbisPadData *ds4) {
+    send_pad_input(&s_primary, ds4);
+}
+
+static void keep_usb_pad_alive(UsbPad *pad, uint64_t now, bool neutral) {
+    if (!pad->last.connected || pad->slot < 0 || !vpad_slot_is_active(pad->slot)) return;
+    if (neutral) {
+        *pad = (UsbPad){ .slot = pad->slot };
+        pad->last.connected = pad->last.count = 1;
+        pad->last.leftStick.x = pad->last.leftStick.y = 128;
+        pad->last.rightStick.x = pad->last.rightStick.y = 128;
+    } else {
+        update_deferred_share_keepalive(pad, now);
+    }
+    pad->last.timestamp = now;
+    vpad_send_data_slot(pad->slot, &pad->last);
+}
+
+static void poll_twin_pads(uint64_t now) {
+    if (!s_join_pending && s_secondary.slot < 0) return;
+    // A pending join can go stale while the user picker is busy.
+    if (s_join_pending && now - s_secondary.last_report_us >= 1000000ULL) {
+        s_secondary = (UsbPad){ .slot = -1 };
+        s_join_pending = false;
+        s_join_retry_us = 0;
+    }
+    // Either port can stop reporting while the other keeps USB reads alive.
+    UsbPad *pads[] = { &s_primary, &s_secondary };
+    for (int i = 0; i < 2; i++) {
+        UsbPad *pad = pads[i];
+        if (pad->last_report_us && now - pad->last_report_us >= 1000000ULL) {
+            keep_usb_pad_alive(pad, now, true);
+        }
+    }
+    if (!s_join_pending || s_primary.slot < 0 || now < s_join_retry_us) return;
+    int ret = vpad_slot_open_dev(VPAD_SOURCE_USB, USB_SECONDARY_KEY, &s_secondary.slot);
+    if (ret != 0 || s_secondary.slot < 0) {
+        // The login picker needs time between AddDevice calls. Keep reading
+        // both ports while waiting, including releases of the join button.
+        s_join_retry_us = now + (ret == -16 ? 250000ULL : 2500000ULL);
+        return;
+    }
+    s_join_pending = false;
+    daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: port 2 joined USB slot %d", s_secondary.slot);
+    keep_usb_pad_alive(&s_secondary, now, false);
+}
+
+static void handle_generic_report(const uint8_t *rx, int len) {
+    OrbisPadData ds4 = {0};
+    int port = generic_hid_parse_report(rx, len, &ds4, &s_trans_cfg);
+    if (!port) return;
+    UsbPad *pad = &s_primary;
+    if (port == 2) {
+        // Empty sockets also produce reports. Require a real button, ignoring
+        // stick drift and the hat, before requesting another login picker.
+        if (s_secondary.slot < 0 && !s_join_pending) {
+            if (!(rx[5] & 0xf0) && !rx[6]) return;
+            s_join_pending = true;
+        }
+        pad = &s_secondary;
+    }
+    pad->last_report_us = daemon_sys_time_us();
+    send_pad_input(pad, &ds4);
 }
 
 void usb_driver_poll_step(void) {
@@ -2059,14 +2132,16 @@ void usb_driver_poll_step(void) {
     }
 
     // Retry deferred virtual pad slot open if a settle guard delayed allocation at USB connect
-    if (s_usb_vpad_slot < 0) {
-        if (vpad_slot_open(VPAD_SOURCE_USB, &s_usb_vpad_slot) == 0 && s_usb_vpad_slot >= 0) {
-            vpad_send_data_slot(s_usb_vpad_slot, &s_last_ds4);
+    if (s_primary.slot < 0) {
+        if (vpad_slot_open(VPAD_SOURCE_USB, &s_primary.slot) == 0 && s_primary.slot >= 0) {
+            vpad_send_data_slot(s_primary.slot, &s_primary.last);
             write_status_file(true, g_usb_state.type, g_usb_state.vid, g_usb_state.pid,
                               controller_friendly_name(g_usb_state.type, g_usb_state.vid, g_usb_state.pid),
                               (g_usb_state.type == CONTROLLER_GENERIC_HID) ? generic_hid_get_nbuttons() : 16);
         }
     }
+
+    poll_twin_pads(now_us);
 
     // 2. Read from connected controller
     uint8_t rx[128];
@@ -2324,13 +2399,13 @@ void usb_driver_poll_step(void) {
                                guide_pressed ? "PRESSED" : "RELEASED", gval, transferred, get_guide_button_mask());
                 }
                 s_xboxone_guide = guide_pressed;
-                s_last_ds4.buttons &= ~(DS4_BUTTON_PS | DS4_BUTTON_TOUCHPAD | DS4_BUTTON_SHARE);
+                s_primary.last.buttons &= ~(DS4_BUTTON_PS | DS4_BUTTON_TOUCHPAD | DS4_BUTTON_SHARE);
                 if (s_xboxone_guide) {
-                    s_last_ds4.buttons |= get_guide_button_mask();
+                    s_primary.last.buttons |= get_guide_button_mask();
                 }
-                s_last_ds4.timestamp = daemon_sys_time_us();
-                if (s_usb_vpad_slot >= 0) {
-                    vpad_send_data_slot(s_usb_vpad_slot, &s_last_ds4);
+                s_primary.last.timestamp = daemon_sys_time_us();
+                if (s_primary.slot >= 0) {
+                    vpad_send_data_slot(s_primary.slot, &s_primary.last);
                 }
             } else {
                 // Handle general GIP control / status / announce packets requiring host ACK
@@ -2496,9 +2571,7 @@ void usb_driver_poll_step(void) {
                 s_logged_generic_report++;
             }
 
-            if (generic_hid_parse_report(rx, transferred, &ds4, &s_trans_cfg)) {
-                handle_pad_input_and_send(&ds4);
-            }
+            handle_generic_report(rx, transferred);
         }
     } else {
         // Immediate release on SCE_USBD_ERROR_NO_DEVICE (0x80240004 / -4) or repeated disconnect
@@ -2546,12 +2619,9 @@ void usb_driver_poll_step(void) {
             }
 
             // Normal USB interrupt timeout: keep 250 Hz stream alive with last known state
-            if (s_last_ds4.connected && s_usb_vpad_slot >= 0 && vpad_slot_is_active(s_usb_vpad_slot)) {
-                uint64_t now_to = daemon_sys_time_us();
-                update_deferred_share_keepalive(now_to);
-                s_last_ds4.timestamp = now_to;
-                vpad_send_data_slot(s_usb_vpad_slot, &s_last_ds4);
-            }
+            uint64_t now_to = daemon_sys_time_us();
+            keep_usb_pad_alive(&s_primary, now_to, false);
+            keep_usb_pad_alive(&s_secondary, now_to, false);
         } else if (ret != 0) {
             s_consecutive_transfer_errors++;
             if (g_usb_state.type == CONTROLLER_XBOX360 || g_usb_state.type == CONTROLLER_XBOXONE) {
@@ -2661,22 +2731,9 @@ void usb_driver_poll_step(void) {
                 // Prevent "ghost phase" during USB transfer error loops: after 3 consecutive transfer errors
                 // (e.g. pipe stall 0x802400FF), neutralize held buttons and sticks so the game never latches
                 // the last pressed direction or button while the endpoint recovers or closes.
-                if (s_consecutive_transfer_errors >= 3) {
-                    s_last_ds4.buttons = 0;
-                    s_last_ds4.analogButtons.l2 = 0;
-                    s_last_ds4.analogButtons.r2 = 0;
-                    s_last_ds4.leftStick.x = 128;
-                    s_last_ds4.leftStick.y = 128;
-                    s_last_ds4.rightStick.x = 128;
-                    s_last_ds4.rightStick.y = 128;
-                }
-                // Keep 250 Hz alive with neutral/last state during transient error recovery
-                if (s_last_ds4.connected && s_usb_vpad_slot >= 0 && vpad_slot_is_active(s_usb_vpad_slot)) {
-                    uint64_t now_err = daemon_sys_time_us();
-                    update_deferred_share_keepalive(now_err);
-                    s_last_ds4.timestamp = now_err;
-                    vpad_send_data_slot(s_usb_vpad_slot, &s_last_ds4);
-                }
+                uint64_t now_err = daemon_sys_time_us();
+                keep_usb_pad_alive(&s_primary, now_err, s_consecutive_transfer_errors >= 3);
+                keep_usb_pad_alive(&s_secondary, now_err, s_consecutive_transfer_errors >= 3);
             }
         }
     }
