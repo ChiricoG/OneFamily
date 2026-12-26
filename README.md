@@ -139,13 +139,13 @@ Unlike traditional game-specific hooks that only intercept inputs inside running
 
 **Twin USB Joystick (0810:0001, experimental)**
 
-You can leave the adapter connected. With matching joystick collections (report IDs 1 and 2), both ports wait for a button press. Press and release **Cross** on either controller to request the first available virtual pad. The initial press is consumed. Stick movement and the D-pad alone do not trigger login.
+You can leave the adapter connected. With matching joystick collections (report IDs 1 and 2), each port waits for all buttons to be released. Hold **Cross (physical button 3) for half a second** on either controller, then release it. This requests the first available virtual pad and consumes the wake press. Brief taps, other buttons and stick movement cannot request a slot.
 
-In Auto mode, choose a user, then press a button on the other controller for a second user or guest. Allow a few seconds between logins. Each controller keeps its physical port for input and vibration regardless of login order.
+In Auto mode, choose a user, then repeat the Cross hold on the other controller for a second user or guest. Allow a few seconds between logins. Each controller keeps its physical port for input and vibration regardless of login order.
 
-With the standard profile, hold **Select + Start for five seconds** on either controller to disconnect its virtual pad, including the last one. Release all buttons, then press a button to join again. This leaves the USB adapter connected and the wireless handset powered. A short Select + Start still clicks the touchpad on release with the default shortcut settings.
+With the standard profile, hold **Select + Start for five seconds** on either controller to disconnect its virtual pad, including the last one. Release all buttons, then hold Cross for half a second to join again. This leaves the USB adapter connected and the wireless handset powered. Turning off only the handset can leave its virtual pad active if the receiver continues to stream idle reports. A short Select + Start still clicks the touchpad on release with the default shortcut settings.
 
-**Select + D-pad Down** sends the PS button without changing the virtual connection. After disconnecting a pad from the PS4 quick menu, hold **Select + Start** for five seconds to clear the old virtual pad, release both buttons and press Cross to rejoin.
+**Select + D-pad Down** sends the PS button without changing the virtual connection. After disconnecting a pad from the PS4 quick menu, hold **Select + Start** for five seconds to clear the old virtual pad, release both buttons and hold Cross for half a second to rejoin.
 
 Both ports use the same `0810_0001.ini` mapping. In-game rumble targets each port separately with `rumble = auto` or `rumble = 01 00 00 l r`. The Companion vibration test targets the first controller that joined and is still active.
 

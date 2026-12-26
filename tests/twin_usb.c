@@ -90,6 +90,15 @@ static void tick(uint8_t *report, uint64_t delta) {
     handle_generic_report(report, 8);
 }
 
+// Finish the 500 ms hold on the final report, before the next slot poll.
+static void hold_cross(uint8_t *report) {
+    report[5] = 15;
+    report[6] = 0;
+    tick(report, 10000);
+    report[5] = 0x4f;
+    for (int i = 0; i <= 50; ++i) tick(report, 10000);
+}
+
 static void test_power(void) {
     uint8_t a[] = {1,127,127,127,127,0x4f,0,0};
     uint8_t b[] = {2,127,127,127,127,15,0,0};
@@ -166,8 +175,16 @@ static void test_power(void) {
     b[5] = 2; // a direction alone must not rejoin
     tick(b, 10000);
     assert(s_secondary.slot == -1 && s_secondary.state == PORT_DEFAULT && attempts == old_attempts);
-    b[5] = 0x4f;
+    // A bounced Select/Start release and an ordinary Cross tap stay asleep.
+    b[5] = 15;
+    b[6] = 32;
     tick(b, 10000);
+    b[6] = 0;
+    tick(b, 10000);
+    b[5] = 0x4f;
+    for (int i = 0; i < 10; i++) tick(b, 10000);
+    assert(attempts == old_attempts && s_secondary.slot == -1);
+    hold_cross(b);
     busy = 1;
     tick(b, 10000);
     assert(s_secondary.state == PORT_JOINING && s_secondary.slot == -1);
@@ -206,9 +223,11 @@ static void test_power(void) {
     b[6] = 16;
     tick(b, 10000);
     tick(b, 10000);
+    assert(s_primary.slot == -1 && s_secondary.slot == -1);
+    hold_cross(b);
+    tick(b, 10000);
     assert(s_primary.slot == -1 && s_secondary.slot == 3 && !sent[3].buttons);
-    a[5] = 0x4f;
-    tick(a, 10000);
+    hold_cross(a);
     tick(a, 10000);
     assert(s_primary.slot == 1 && !sent[1].buttons && s_secondary.slot == 3);
 }
@@ -260,6 +279,21 @@ static void test_idle_adapter(void) {
     assert(generic_hid_setup(g_dev_handle, 0x0810, 1, 0, control));
     assert(!primary_needs_slot());
     int before = attempts;
+    // Already held at plug-in, invalid all-button reports and a long gap.
+    a[5] = 0x4f;
+    for (int i = 0; i < 80; ++i) tick(a, 10000);
+    assert(attempts == before && s_primary.slot < 0);
+    a[5] = a[6] = 0xff;
+    for (int i = 0; i < 80; ++i) tick(a, 10000);
+    a[5] = 15;
+    a[6] = 0;
+    tick(a, 10000);
+    a[5] = 0x4f;
+    tick(a, 10000);
+    tick(a, 600000);
+    for (int i = 0; i < 80; ++i) tick(a, 10000);
+    assert(attempts == before && s_primary.slot < 0);
+    a[5] = 15;
     for (int i = 0; i < 500; ++i) {
         a[3] = i % 256;
         b[5] = i % 16;
@@ -275,18 +309,24 @@ static void test_idle_adapter(void) {
     // Port 2 wins the first free slot even with both presses queued.
     reverse_slots = true;
     busy = 1;
-    b[5] = 0x4f;
-    tick(b, 10000);
-    a[6] = 32;
-    tick(a, 10000);
+    a[5] = b[5] = 15;
+    tick(b, 5000);
+    tick(a, 5000);
+    a[5] = b[5] = 0x4f;
+    for (int i = 0; i < 50; ++i) {
+        tick(b, 5000);
+        tick(a, 5000);
+        assert(attempts == before);
+    }
+    tick(b, 5000);
+    tick(a, 5000);
     assert(s_secondary.state == PORT_JOINING && s_primary.state == PORT_JOINING);
     busy = 0;
     tick(b, 250000);
     assert(s_secondary.slot == 1 && s_primary.slot < 0 && !sent[1].buttons);
     tick(a, 10000);
     assert(s_primary.slot == 3 && !sent[3].buttons);
-    a[6] = 0;
-    b[5] = 15;
+    a[5] = b[5] = 15;
     tick(a, 10000);
     tick(b, 10000);
     b[5] = 0x4f;
@@ -302,11 +342,10 @@ static void test_idle_adapter(void) {
     // A fresh plug with only port 1. Disconnect it while port 2 stays idle.
     reverse_slots = false;
     assert(generic_hid_setup(g_dev_handle, 0x0810, 1, 0, control));
-    a[6] = 1;
-    tick(a, 10000);
+    hold_cross(a);
     tick(a, 10000);
     assert(s_primary.slot == 1 && s_secondary.slot == -1 && !sent[1].buttons);
-    a[6] = 0;
+    a[5] = 15;
     tick(a, 10000);
 
     // On a solo pad, hold PS for three seconds, release and navigate again.
@@ -338,6 +377,9 @@ static void test_idle_adapter(void) {
     b[5] = 0x2f;
     tick(b, 10000);
     tick(b, 10000);
+    assert(s_secondary.slot < 0 && attempts == before);
+    hold_cross(b);
+    tick(b, 10000);
     assert(s_primary.slot == -1 && s_secondary.slot == 3);
     close_usb_pads();
     generic_hid_reset();
@@ -368,7 +410,7 @@ int main(void) {
     b[0] = 2;
     handle_generic_report(b, 7);
     assert(s_secondary.state != PORT_JOINING);
-    handle_generic_report(b, 8);
+    hold_cross(b);
     poll_twin_pads(now);
     assert(attempts == 1 && s_secondary.slot < 0);
     b[5] = 15;
@@ -442,7 +484,7 @@ int main(void) {
     assert(closed == 10 && s_secondary.state != PORT_JOINING && s_primary.slot == -1 && s_secondary.slot == -1);
     assert(generic_hid_setup(g_dev_handle, 0x0810, 1, 0, control));
     s_primary.slot = 1;
-    handle_generic_report(b, 8);
+    hold_cross(b);
     assert(s_secondary.state == PORT_JOINING);
     now += 1000001;
     poll_twin_pads(now);

@@ -232,9 +232,9 @@ typedef struct {
     bool share_combo_active, share_was_down, share_hold_forwarded;
     uint64_t share_down_since_us, share_tap_until_us;
     uint64_t last_report_us;
-    // Only the twin adapter waits for a button before opening either slot.
-    enum { PORT_DEFAULT, PORT_WAIT_RELEASE, PORT_JOINING } state;
-    uint64_t join_us, retry_us, chord_since_us, touch_until_us;
+    // Only the twin adapter waits for a deliberate Cross hold before joining.
+    enum { PORT_WAIT_RELEASE, PORT_DEFAULT, PORT_JOINING } state;
+    uint64_t wake_since_us, join_us, retry_us, chord_since_us, touch_until_us;
     bool suppress_chord, suppress_wake, ps_chord_down;
 } UsbPad;
 
@@ -2151,7 +2151,7 @@ static bool twin_power_shortcut(UsbPad *pad, int port, OrbisPadData *ds4, uint64
             vpad_slot_close(pad->slot);
             *pad = (UsbPad){ .slot = -1, .state = PORT_WAIT_RELEASE };
             daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: port %d sleeping", port);
-            daemon_notify("OneFamily: PS2 port %d disconnected. Press X to reconnect.", port);
+            daemon_notify("OneFamily: PS2 port %d disconnected. Hold X for 0.5s to reconnect.", port);
             return false;
         }
     } else if (pad->chord_since_us) {
@@ -2168,6 +2168,27 @@ static bool twin_power_shortcut(UsbPad *pad, int port, OrbisPadData *ds4, uint64
     return true;
 }
 
+// A receiver can keep reporting while its handset is off. Require a released
+// sample, then continuous physical Cross (button 3) on this specific port.
+static bool twin_wake_ready(UsbPad *pad, unsigned buttons, uint64_t now) {
+    const unsigned cross = 1u << 2;
+    if (!buttons) {
+        pad->state = PORT_DEFAULT;
+        pad->last_report_us = now;
+        pad->wake_since_us = 0;
+        return false;
+    }
+    if (buttons != cross || pad->state == PORT_WAIT_RELEASE ||
+        now - pad->last_report_us > 150000ULL) {
+        pad->state = PORT_WAIT_RELEASE;
+        pad->wake_since_us = pad->last_report_us = 0;
+        return false;
+    }
+    pad->last_report_us = now;
+    if (!pad->wake_since_us) pad->wake_since_us = now;
+    return now - pad->wake_since_us >= 500000ULL;
+}
+
 static void handle_generic_report(const uint8_t *rx, int len) {
     OrbisPadData ds4 = {0};
     int port = generic_hid_parse_report(rx, len, &ds4, &s_trans_cfg);
@@ -2179,22 +2200,17 @@ static void handle_generic_report(const uint8_t *rx, int len) {
 
     UsbPad *pad = port == 1 ? &s_primary : &s_secondary;
     uint64_t now = daemon_sys_time_us();
-    // Only the 12 physical buttons count. A hat value, stick drift or
-    // periodic reports from an empty socket must not open the user picker.
-    bool button = (rx[5] & 0xf0) || rx[6];
-    if (pad->state == PORT_WAIT_RELEASE) {
-        if (!button) pad->state = PORT_DEFAULT;
-        return;
-    }
-    if (pad->slot < 0 && pad->state == PORT_DEFAULT) {
-        if (!button) return;
+    unsigned buttons = (rx[5] >> 4) | ((unsigned)rx[6] << 4);
+    if (pad->slot < 0 && pad->state != PORT_JOINING) {
+        if (!twin_wake_ready(pad, buttons, now)) return;
+        daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: port %d confirmed Cross hold", port);
         pad->join_us = now;
         pad->state = PORT_JOINING;
         pad->suppress_wake = true;
     }
     if (pad->suppress_wake) {
         // Consume the wake press so it cannot confirm the wrong user.
-        if (!button && !(ds4.buttons & DS4_BUTTON_DPAD_DOWN)) pad->suppress_wake = false;
+        if (!buttons && !(ds4.buttons & DS4_BUTTON_DPAD_DOWN)) pad->suppress_wake = false;
         ds4 = (OrbisPadData){ .connected = 1, .count = 1 };
         ds4.leftStick.x = ds4.leftStick.y = ds4.rightStick.x = ds4.rightStick.y = 128;
     }
