@@ -16,3 +16,5 @@ The test uses a hardware descriptor and synthetic reports. It mocks virtual slot
 The power tests cover the five-second hold boundary, short taps, interrupted input, releasing buttons before wake, deferred joins, reverse-order reconnection and one reactivation per PS press. They cannot verify how the PS4 responds to a reactivation request.
 
 On a console, check the user picker with port 2 idle and then active. Verify separate players in a local multiplayer game, independent in-game rumble and a clean reconnect after unplugging the adapter.
+
+The shortcut tests cover both PS release orders and independent direction input. Gain tests check every pair of motor values on both ports at 150 percent for auto mode and the single-port template. They also cover invalid values, reload defaults, disabled rumble and single-pad isolation.

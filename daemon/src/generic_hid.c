@@ -79,6 +79,7 @@ typedef struct {
     /* Custom INI rumble override (`rumble = ...`, 0xFF = disabled) */
     uint8_t     custom_rumble_len;
     RumbleToken custom_rumble[MAX_RUMBLE_TEMPLATE];
+    uint8_t     twin_rumble_gain;       /* percentage, 100 preserves the original response */
 
     /* Active device identifiers */
     uint16_t    vid;
@@ -417,6 +418,17 @@ static int parse_ini_line(GenericHidContext *g, char *line) {
         return 0;
     }
 
+    if (g->twin_ps2 && iequals(key, "rumble_gain")) {
+        char *end = NULL;
+        unsigned long gain = strtoul(val, &end, 10);
+        if (*val >= '0' && *val <= '9' && !*end && gain <= 200) {
+            g->twin_rumble_gain = (uint8_t)gain;
+        } else {
+            daemon_log(LOG_LEVEL_WARN, "Twin PS2 adapter: ignoring invalid rumble_gain (expected 0-200)");
+        }
+        return 1;
+    }
+
     // 4. rumble = preset or hex template (e.g. "rumble = 05 L R 00 00")
     if (iequals(key, "rumble") || iequals(key, "rumble_report")) {
         if (iequals(val, "none") || iequals(val, "off") || strcmp(val, "0") == 0) {
@@ -577,6 +589,8 @@ static int builtin_map(GenericHidContext *g, uint16_t vid, uint16_t pid) {
 }
 
 static void load_controller_ini(GenericHidContext *g, uint16_t vid, uint16_t pid, int has_builtin) {
+    // Reset on both attach and reload, even if the file has been removed.
+    g->twin_rumble_gain = 100;
     char path[128];
     snprintf(path, sizeof path, "%s/%04X_%04X.ini", CONTROLLERS_DIR, vid, pid);
     int fd = daemon_sys_open(path, 0 /* O_RDONLY */, 0);
@@ -623,6 +637,9 @@ static void load_controller_ini(GenericHidContext *g, uint16_t vid, uint16_t pid
         line = next_line;
     }
     daemon_log(LOG_LEVEL_INFO, "Generic HID: loaded controller INI %s (%d lines)", path, line_no);
+    if (g->twin_ps2) {
+        daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: rumble_gain=%u%%", (unsigned)g->twin_rumble_gain);
+    }
 }
 
 /* ---- Input Reading ---- */
@@ -1105,6 +1122,14 @@ static void send_hid_output_packet(libusb_device_handle* h, uint8_t ep_out, uint
     }
 }
 
+// Scale before truncating to seven bits. Keep stop packets at zero and
+// saturate both motors independently without touching the port byte.
+static uint8_t rumble_7bit(uint8_t motor) {
+    if (!s_ctx.twin_ps2) return motor >> 1;
+    unsigned level = (unsigned)motor * s_ctx.twin_rumble_gain / 200u;
+    return (uint8_t)(level > 127 ? 127 : level);
+}
+
 void generic_hid_send_rumble(libusb_device_handle* h, uint16_t vid, uint16_t pid,
                              uint8_t ep_out, uint8_t iface, uint8_t port,
                              uint8_t large_motor, uint8_t small_motor,
@@ -1154,10 +1179,10 @@ void generic_hid_send_rumble(libusb_device_handle* h, uint16_t vid, uint16_t pid
                     pkt[len++] = small_motor;
                     break;
                 case RUMBLE_TOKEN_LARGE_HALF:
-                    pkt[len++] = (uint8_t)(large_motor >> 1);
+                    pkt[len++] = rumble_7bit(large_motor);
                     break;
                 case RUMBLE_TOKEN_SMALL_HALF:
-                    pkt[len++] = (uint8_t)(small_motor >> 1);
+                    pkt[len++] = rumble_7bit(small_motor);
                     break;
                 case RUMBLE_TOKEN_LARGE_16LE: {
                     uint16_t v = (uint16_t)large_motor * 257;
@@ -1188,7 +1213,7 @@ void generic_hid_send_rumble(libusb_device_handle* h, uint16_t vid, uint16_t pid
     }
 
     if (s_ctx.twin_ps2) {
-        uint8_t pkt[] = { port, 0, 0, large_motor >> 1, small_motor >> 1 };
+        uint8_t pkt[] = { port, 0, 0, rumble_7bit(large_motor), rumble_7bit(small_motor) };
         send_hid_output_packet(h, ep_out, iface, port, pkt, sizeof(pkt), intr_transfer, ctrl_transfer);
         return;
     }

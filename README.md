@@ -147,6 +147,10 @@ After disconnecting a pad from the PS4 quick menu, try **Select + D-pad Down** t
 
 Both ports use the same `0810_0001.ini` mapping. In-game rumble targets each port separately with `rumble = auto` or `rumble = 01 00 00 l r`. The Companion vibration test still targets port 1.
 
+For this adapter, set `rumble_gain = 150` in the profile's `[Rumble]` section to boost both motors on both ports. The default is 100 percent. Use an integer from 0 to 200. Auto mode and the lowercase `l r` tokens saturate independently at 127. A profile reload applies changes to subsequent motor commands. `rumble = none` still disables output.
+
+For PS, press Select first and then Down. Releasing Select before Down suppresses the remaining Down press until you release the direction. A direction pressed before Select reaches the game immediately.
+
 > [!TIP]
 > **How to Pair Sony PlayStation 5 DualSense / Edge via Bluetooth:**
 > 1. With the controller powered off, press and hold the **Create (Share)** and **PS** buttons simultaneously until the lightbar rapidly blinks blue (pairing mode).

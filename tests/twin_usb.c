@@ -102,9 +102,32 @@ static void test_power(void) {
     tick(b, 10000);
     tick(b, 10000);
     assert(reactivations[3] == old_ps + 1 && sent[3].buttons == DS4_BUTTON_PS);
-    b[5] = 15;
+    // Release Select before Down, as observed on the second port.
     b[6] = 0;
     tick(b, 10000);
+    assert(sent[3].buttons == 0);
+    tick(b, 10000);
+    assert(sent[3].buttons == 0);
+    // The other port and a subsequent Down press must still work normally.
+    a[5] = 4;
+    tick(a, 10000);
+    assert(sent[1].buttons == DS4_BUTTON_DPAD_DOWN);
+    a[5] = 0x4f;
+    b[5] = 15;
+    tick(b, 10000);
+    b[5] = 4;
+    tick(b, 10000);
+    assert(sent[3].buttons == DS4_BUTTON_DPAD_DOWN);
+    // Reverse release order, with no phantom Share tap or second PS press.
+    b[6] = 16;
+    tick(b, 10000);
+    assert(sent[3].buttons == DS4_BUTTON_PS);
+    b[5] = 15;
+    tick(b, 10000);
+    assert(!sent[3].buttons);
+    b[6] = 0;
+    tick(b, 10000);
+    assert(!sent[3].buttons && reactivations[3] == old_ps + 2);
 
     // Staggered Select + Start tap still emits a single touchpad click.
     b[6] = 16;
@@ -191,6 +214,47 @@ static void test_power(void) {
     assert(s_primary.slot == 1 && !sent[1].buttons && s_secondary.slot == 3);
 }
 
+static void test_gain(void) {
+    const char *profiles[] = {
+        "rumble=auto\nrumble_gain=150\n",
+        "[Rumble]\r\nrumble_gain = 150 ; percent\r\nrumble = 01 00 00 l r\r\n"
+    };
+    for (int mode = 0; mode < 2; ++mode) {
+        profile = profiles[mode];
+        generic_hid_reload(0x0810, 1);
+        int before = writes;
+        for (int key = 0; key < 2; ++key) {
+            for (int left = 0; left <= 255; ++left) {
+                for (int right = 0; right <= 255; ++right) {
+                    send_usb_rumble(key, left, right);
+                    assert(packet[0] == key + 1 && packet[1] == 0 && packet[2] == 0);
+                    assert(packet[3] == (left >= 170 ? 127 : left * 3 / 4));
+                    assert(packet[4] == (right >= 170 ? 127 : right * 3 / 4));
+                }
+            }
+        }
+        assert(writes - before == 2 * 256 * 256);
+    }
+
+    profile = "rumble_gain=200\n";
+    generic_hid_reload(0x0810, 1);
+    send_usb_rumble(1, 255, 100);
+    assert(packet[3] == 127 && packet[4] == 100);
+    profile = "rumble_gain=0\n";
+    generic_hid_reload(0x0810, 1);
+    send_usb_rumble(1, 255, 128);
+    assert(!packet[3] && !packet[4]);
+
+    const char *fallbacks[] = {"rumble=auto\n", "rumble_gain=-1\n", "rumble_gain=201\n",
+                               "rumble_gain=150xyz\n", "rumble_gain=\n", ""};
+    for (size_t i = 0; i < sizeof(fallbacks) / sizeof(fallbacks[0]); i++) {
+        profile = fallbacks[i];
+        generic_hid_reload(0x0810, 1);
+        send_usb_rumble(0, 128, 64);
+        assert(packet[3] == 64 && packet[4] == 32);
+    }
+}
+
 int main(void) {
     uint8_t a[] = {1, 127, 127, 0, 127, 0x4f, 1, 0}; // Cross + L2 + left
     uint8_t b[] = {2, 127, 127, 127, 127, 15, 0, 0};
@@ -275,8 +339,9 @@ int main(void) {
     send_usb_rumble(1, 255, 64);
     assert(writes == 4 && !memcmp(packet, (uint8_t[]){2,0,0,127,32}, 5));
     test_power();
+    test_gain();
     int before_disabled = writes;
-    profile = "rumble=none\n";
+    profile = "rumble=none\nrumble_gain=150\n";
     generic_hid_reload(0x0810, 1);
     send_usb_rumble(1, 255, 255);
     assert(writes == before_disabled);
@@ -297,10 +362,13 @@ int main(void) {
     close_usb_pads();
     generic_hid_reset();
 
+    profile = "rumble=01 00 00 l r\nrumble_gain=150\n";
     collections = 1;
     assert(generic_hid_setup(g_dev_handle, 0x0810, 1, 0, control));
     OrbisPadData out;
     assert(!generic_hid_is_twin());
+    send_usb_rumble(0, 128, 64);
+    assert(packet[3] == 64 && packet[4] == 32);
     assert(generic_hid_parse_report(a, 8, &out, &s_trans_cfg) == 1);
     assert(generic_hid_parse_report(b, 8, &out, &s_trans_cfg) == 0);
     collections = 2;

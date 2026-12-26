@@ -236,7 +236,7 @@ typedef struct {
     // opening of port 1 on USB attach and button-to-join on port 2.
     enum { PORT_DEFAULT, PORT_WAIT_RELEASE, PORT_ASLEEP, PORT_JOINING } state;
     uint64_t retry_us, chord_since_us, touch_until_us;
-    bool suppress_chord, suppress_wake;
+    bool suppress_chord, suppress_wake, ps_chord_down;
 } UsbPad;
 
 enum { USB_SECONDARY_KEY = 1 }; // vpad_slot_open uses key 0 for the primary
@@ -1883,6 +1883,13 @@ static void apply_universal_shortcuts(UsbPad *pad, OrbisPadData* ds4) {
     uint32_t mod_bit = (combo_mod == CONFIG_COMBO_MOD_L3) ? DS4_BUTTON_L3 : DS4_BUTTON_SHARE;
     bool mod_phys_down = (ds4->buttons & mod_bit) != 0;
 
+    // The adapter can report Select released one or more frames before
+    // Down. Keep that same Down press out of the game until it is released.
+    if (pad->ps_chord_down) {
+        if (!(ds4->buttons & DS4_BUTTON_DPAD_DOWN)) pad->ps_chord_down = false;
+        else if (!mod_phys_down) ds4->buttons &= ~DS4_BUTTON_DPAD_DOWN;
+    }
+
     if (combo_mod == CONFIG_COMBO_MOD_SHARE) {
         if (mod_phys_down && !pad->share_was_down) {
             pad->share_was_down = true;
@@ -1957,6 +1964,7 @@ static void apply_universal_shortcuts(UsbPad *pad, OrbisPadData* ds4) {
             }
             // 5. Modifier + D-Pad Down -> PS Button (Home)
             else if (ds4->buttons & DS4_BUTTON_DPAD_DOWN) {
+                pad->ps_chord_down = generic_hid_is_twin();
                 ds4->buttons &= ~(mod_bit | DS4_BUTTON_DPAD_DOWN);
                 ds4->buttons |= DS4_BUTTON_PS;
                 combo_matched = true;
