@@ -269,7 +269,7 @@ static int parse_descriptor(GenericHidContext *g, const uint8_t *d, int n) {
         !memcmp(d, joystick, sizeof(joystick)) && !memcmp(d + half, joystick, sizeof(joystick)) &&
         d[7] == 1 && d[half + 7] == 2 && !memcmp(d + 8, d + half + 8, half - 8)) {
         g->twin_ps2 = true;
-        daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: waiting for a button on either port");
+        daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: waiting for a button on either port (PS input only)");
     }
     return 1;
 }

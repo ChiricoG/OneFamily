@@ -2076,12 +2076,6 @@ static void send_pad_input(UsbPad *pad, const OrbisPadData* ds4) {
     }
     apply_universal_shortcuts(pad, &out_ds4);
 
-    // The PS4 can disconnect a virtual device from the quick menu while
-    // its USB receiver keeps streaming. Reassert connection once per PS press.
-    if (is_twin_usb() && pad->slot >= 0 &&
-        (out_ds4.buttons & DS4_BUTTON_PS) && !(pad->last.buttons & DS4_BUTTON_PS)) {
-        vpad_reactivate_slot(pad->slot);
-    }
     pad->last = out_ds4;
     if (pad->slot >= 0) {
         vpad_send_data_slot(pad->slot, &out_ds4);

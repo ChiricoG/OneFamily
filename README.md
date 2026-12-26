@@ -145,7 +145,7 @@ In Auto mode, choose a user, then press a button on the other controller for a s
 
 With the standard profile, hold **Select + Start for five seconds** on either controller to disconnect its virtual pad, including the last one. Release all buttons, then press a button to join again. This leaves the USB adapter connected and the wireless handset powered. A short Select + Start still clicks the touchpad on release with the default shortcut settings.
 
-After disconnecting a pad from the PS4 quick menu, try **Select + D-pad Down** to reassert the connection. If the user picker does not return, use the five-second shortcut above to remove the old virtual pad and then reconnect it.
+**Select + D-pad Down** sends the PS button without changing the virtual connection. After disconnecting a pad from the PS4 quick menu, hold **Select + Start** for five seconds to clear the old virtual pad, release both buttons and press Cross to rejoin.
 
 Both ports use the same `0810_0001.ini` mapping. In-game rumble targets each port separately with `rumble = auto` or `rumble = 01 00 00 l r`. The Companion vibration test targets the first controller that joined and is still active.
 

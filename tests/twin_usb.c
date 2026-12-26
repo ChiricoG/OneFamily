@@ -95,14 +95,12 @@ static void test_power(void) {
     uint8_t b[] = {2,127,127,127,127,15,0,0};
     int old_attempts = attempts;
     int old_writes = writes;
-    int old_ps = reactivations[3];
-
-    // A PS press reasserts the existing connection only once, even when held.
+    // PS must only change button state on an already registered pad.
     b[5] = 4;
     b[6] = 16;
     tick(b, 10000);
     tick(b, 10000);
-    assert(reactivations[3] == old_ps + 1 && sent[3].buttons == DS4_BUTTON_PS);
+    assert(reactivations[3] == 0 && sent[3].buttons == DS4_BUTTON_PS);
     // Release Select before Down, as observed on the second port.
     b[6] = 0;
     tick(b, 10000);
@@ -128,7 +126,7 @@ static void test_power(void) {
     assert(!sent[3].buttons);
     b[6] = 0;
     tick(b, 10000);
-    assert(!sent[3].buttons && reactivations[3] == old_ps + 2);
+    assert(!sent[3].buttons && reactivations[3] == 0);
 
     // Staggered Select + Start tap still emits a single touchpad click.
     b[6] = 16;
@@ -309,6 +307,26 @@ static void test_idle_adapter(void) {
     tick(a, 10000);
     assert(s_primary.slot == 1 && s_secondary.slot == -1 && !sent[1].buttons);
     a[6] = 0;
+    tick(a, 10000);
+
+    // On a solo pad, hold PS for three seconds, release and navigate again.
+    before = attempts;
+    a[6] = 16;
+    tick(a, 10000);
+    a[5] = 4;
+    for (int i = 0; i < 300; ++i) {
+        tick(a, 10000);
+        assert(sent[1].buttons == DS4_BUTTON_PS);
+    }
+    a[6] = 0;
+    a[5] = 15;
+    tick(a, 10000);
+    assert(!sent[1].buttons);
+    a[5] = 2;
+    tick(a, 10000);
+    assert(sent[1].buttons == DS4_BUTTON_DPAD_RIGHT);
+    assert(s_primary.slot == 1 && attempts == before && reactivations[1] == 0);
+    a[5] = 15;
     tick(a, 10000);
     a[6] = 48;
     for (int i = 0; i <= 50; ++i) tick(a, 100000);
