@@ -13,4 +13,6 @@ gcc -std=gnu11 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections \
 
 The test uses a hardware descriptor and synthetic reports. It mocks virtual slots, time, profile reads and USB transfers. It checks join deferral, simultaneous input, shortcuts, stale reports, rumble routing, disconnect and single-pad fallback.
 
+The power tests cover the five-second hold boundary, short taps, interrupted input, releasing buttons before wake, deferred joins, reverse-order reconnection and one reactivation per PS press. They cannot verify how the PS4 responds to a reactivation request.
+
 On a console, check the user picker with port 2 idle and then active. Verify separate players in a local multiplayer game, independent in-game rumble and a clean reconnect after unplugging the adapter.

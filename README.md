@@ -141,6 +141,10 @@ Unlike traditional game-specific hooks that only intercept inputs inside running
 
 On the dual PS2 adapter with matching joystick collections (report IDs 1 and 2), connect the first pad to port 1. In Auto mode, select its user and then press a face button on port 2. Allow a few seconds for the second user picker and choose a different user or guest. Unplugging the adapter releases both virtual pads.
 
+With the standard profile, hold **Select + Start for five seconds** to disconnect just that virtual pad. Release all buttons, then press **Cross** or **Select + D-pad Down** to reconnect it. The wake press is consumed. The adapter cannot power off a wireless handset. A short Select + Start still clicks the touchpad on release with the default shortcut settings.
+
+After disconnecting a pad from the PS4 quick menu, try **Select + D-pad Down** to reassert the connection. If the user picker does not return, use the five-second shortcut above to remove the old virtual pad and then reconnect it.
+
 Both ports use the same `0810_0001.ini` mapping. In-game rumble targets each port separately with `rumble = auto` or `rumble = 01 00 00 l r`. The Companion vibration test still targets port 1.
 
 > [!TIP]

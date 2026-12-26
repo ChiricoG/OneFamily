@@ -9,6 +9,7 @@
 #ifndef GENERIC_HID_H
 #define GENERIC_HID_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "ds4.h"
 #include "translator.h"
@@ -45,6 +46,9 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
  * Reset internal generic HID parser state on disconnect.
  */
 void generic_hid_reset(void);
+
+/* True only for the verified two-port PS2 report layout. */
+bool generic_hid_is_twin(void);
 
 /*
  * Get detected button count for the current generic HID controller.

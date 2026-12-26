@@ -232,13 +232,16 @@ typedef struct {
     bool share_combo_active, share_was_down, share_hold_forwarded;
     uint64_t share_down_since_us, share_tap_until_us;
     uint64_t last_report_us;
+    // Only used by the twin adapter. The default state preserves automatic
+    // opening of port 1 on USB attach and button-to-join on port 2.
+    enum { PORT_DEFAULT, PORT_WAIT_RELEASE, PORT_ASLEEP, PORT_JOINING } state;
+    uint64_t retry_us, chord_since_us, touch_until_us;
+    bool suppress_chord, suppress_wake;
 } UsbPad;
 
 enum { USB_SECONDARY_KEY = 1 }; // vpad_slot_open uses key 0 for the primary
 static UsbPad s_primary = { .slot = -1 };
 static UsbPad s_secondary = { .slot = -1 };
-static bool s_join_pending;
-static uint64_t s_join_retry_us;
 
 // Universal per-controller button remapping (Issue #59: supports all native and generic controllers via VVVV_PPPP.ini)
 #define REMAP_BTN_COUNT 17
@@ -430,17 +433,19 @@ void usb_driver_reload_remap(void) {
     usb_driver_load_remap_for_bt();
 }
 
+static bool primary_needs_slot(void) {
+    return s_primary.slot < 0 && s_primary.state == PORT_DEFAULT;
+}
+
 static void close_usb_pads(void) {
     if (s_secondary.slot >= 0) vpad_slot_close(s_secondary.slot);
     if (s_primary.slot >= 0) vpad_slot_close(s_primary.slot);
     s_primary = (UsbPad){ .slot = -1 };
     s_secondary = (UsbPad){ .slot = -1 };
-    s_join_pending = false;
-    s_join_retry_us = 0;
 }
 
 static void close_controller(void) {
-    bool had_vpad = (s_primary.slot >= 0) ? vpad_slot_is_active(s_primary.slot) : false;
+    bool had_vpad = vpad_slot_is_active(s_primary.slot) || vpad_slot_is_active(s_secondary.slot);
     uint16_t closing_vid = g_usb_state.vid;
     uint16_t closing_pid = g_usb_state.pid;
     int had_any_reports = s_logged_first_report;
@@ -1561,7 +1566,7 @@ static int scan_and_open(void) {
                     // Initialize Virtual DualShock 4 (Type 1) ONLY once controller is confirmed ready!
                     // Note: vpad_slot_open may return -16 (EBUSY) during the 2.5s multi-controller settle guard,
                     // in which case usb_driver_poll_step() retries opening without blocking input reads.
-                    if (s_primary.slot < 0) {
+                    if (primary_needs_slot()) {
                         vpad_slot_open(VPAD_SOURCE_USB, &s_primary.slot);
                     }
                     if (s_primary.slot >= 0) {
@@ -2048,6 +2053,12 @@ static void send_pad_input(UsbPad *pad, const OrbisPadData* ds4) {
     }
     apply_universal_shortcuts(pad, &out_ds4);
 
+    // The PS4 can disconnect a virtual device from the quick menu while
+    // its USB receiver keeps streaming. Reassert connection once per PS press.
+    if (generic_hid_is_twin() && pad->slot >= 0 &&
+        (out_ds4.buttons & DS4_BUTTON_PS) && !(pad->last.buttons & DS4_BUTTON_PS)) {
+        vpad_reactivate_slot(pad->slot);
+    }
     pad->last = out_ds4;
     if (pad->slot >= 0) {
         vpad_send_data_slot(pad->slot, &out_ds4);
@@ -2067,55 +2078,110 @@ static void keep_usb_pad_alive(UsbPad *pad, uint64_t now, bool neutral) {
         pad->last.rightStick.x = pad->last.rightStick.y = 128;
     } else {
         update_deferred_share_keepalive(pad, now);
+        if (pad->touch_until_us && now >= pad->touch_until_us) {
+            pad->last.buttons &= ~DS4_BUTTON_TOUCHPAD;
+            pad->touch_until_us = 0;
+        }
     }
     pad->last.timestamp = now;
     vpad_send_data_slot(pad->slot, &pad->last);
 }
 
 static void poll_twin_pads(uint64_t now) {
-    if (!s_join_pending && s_secondary.slot < 0) return;
-    // A pending join can go stale while the user picker is busy.
-    if (s_join_pending && now - s_secondary.last_report_us >= 1000000ULL) {
-        s_secondary = (UsbPad){ .slot = -1 };
-        s_join_pending = false;
-        s_join_retry_us = 0;
-    }
-    // Either port can stop reporting while the other keeps USB reads alive.
+    if (!generic_hid_is_twin()) return;
     UsbPad *pads[] = { &s_primary, &s_secondary };
     for (int i = 0; i < 2; i++) {
         UsbPad *pad = pads[i];
         if (pad->last_report_us && now - pad->last_report_us >= 1000000ULL) {
-            keep_usb_pad_alive(pad, now, true);
+            // Never complete a hold or a pending join on stale input.
+            if (pad->state == PORT_JOINING) {
+                *pad = (UsbPad){ .slot = -1, .state = PORT_ASLEEP };
+            } else {
+                keep_usb_pad_alive(pad, now, true);
+            }
+            continue;
+        }
+        if (pad->state != PORT_JOINING || now < pad->retry_us) continue;
+        if (i == 1 && primary_needs_slot()) continue;
+        int ret = vpad_slot_open_dev(VPAD_SOURCE_USB, i == 0 ? 0 : USB_SECONDARY_KEY, &pad->slot);
+        if (ret != 0 || pad->slot < 0) {
+            // Keep processing releases while the login picker settles.
+            pad->retry_us = now + (ret == -16 ? 250000ULL : 2500000ULL);
+            continue;
+        }
+        pad->state = PORT_DEFAULT;
+        pad->retry_us = 0;
+        daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: port %d joined USB slot %d", i + 1, pad->slot);
+        keep_usb_pad_alive(pad, now, false);
+    }
+}
+
+// A tap keeps the original touchpad shortcut. Decide on release so a long
+// hold never clicks the touchpad or leaves Share/Options pressed in the game.
+static bool twin_power_shortcut(UsbPad *pad, int port, OrbisPadData *ds4, uint64_t now) {
+    const uint32_t chord = DS4_BUTTON_SHARE | DS4_BUTTON_OPTIONS;
+    uint32_t held = ds4->buttons & chord;
+    if (!pad->suppress_chord && held == chord && pad->slot >= 0) {
+        if (!pad->chord_since_us) {
+            pad->chord_since_us = now;
+            pad->share_was_down = pad->share_combo_active = pad->share_hold_forwarded = false;
+            pad->share_tap_until_us = pad->touch_until_us = 0;
+        }
+        if (now - pad->chord_since_us >= 5000000ULL) {
+            send_usb_rumble(port == 1 ? 0 : USB_SECONDARY_KEY, 0, 0);
+            vpad_slot_close(pad->slot);
+            *pad = (UsbPad){ .slot = -1, .state = PORT_WAIT_RELEASE };
+            daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: port %d sleeping", port);
+            daemon_notify("OneFamily: PS2 port %d disconnected. Press X to reconnect.", port);
+            return false;
+        }
+    } else if (pad->chord_since_us) {
+        pad->chord_since_us = 0;
+        pad->suppress_chord = true;
+        if (g_daemon_config.touchpad_combo_modifier == CONFIG_COMBO_MOD_SHARE) {
+            pad->touch_until_us = now + 80000ULL;
         }
     }
-    if (!s_join_pending || s_primary.slot < 0 || now < s_join_retry_us) return;
-    int ret = vpad_slot_open_dev(VPAD_SOURCE_USB, USB_SECONDARY_KEY, &s_secondary.slot);
-    if (ret != 0 || s_secondary.slot < 0) {
-        // The login picker needs time between AddDevice calls. Keep reading
-        // both ports while waiting, including releases of the join button.
-        s_join_retry_us = now + (ret == -16 ? 250000ULL : 2500000ULL);
-        return;
-    }
-    s_join_pending = false;
-    daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: port 2 joined USB slot %d", s_secondary.slot);
-    keep_usb_pad_alive(&s_secondary, now, false);
+    if (pad->chord_since_us || pad->suppress_chord) ds4->buttons &= ~chord;
+    if (!held) pad->suppress_chord = false;
+    if (now < pad->touch_until_us) ds4->buttons |= DS4_BUTTON_TOUCHPAD;
+    else pad->touch_until_us = 0;
+    return true;
 }
 
 static void handle_generic_report(const uint8_t *rx, int len) {
     OrbisPadData ds4 = {0};
     int port = generic_hid_parse_report(rx, len, &ds4, &s_trans_cfg);
     if (!port) return;
-    UsbPad *pad = &s_primary;
-    if (port == 2) {
-        // Empty sockets also produce reports. Require a real button, ignoring
-        // stick drift and the hat, before requesting another login picker.
-        if (s_secondary.slot < 0 && !s_join_pending) {
-            if (!(rx[5] & 0xf0) && !rx[6]) return;
-            s_join_pending = true;
-        }
-        pad = &s_secondary;
+    if (!generic_hid_is_twin()) {
+        send_pad_input(&s_primary, &ds4);
+        return;
     }
-    pad->last_report_us = daemon_sys_time_us();
+
+    UsbPad *pad = port == 1 ? &s_primary : &s_secondary;
+    uint64_t now = daemon_sys_time_us();
+    if (pad->state == PORT_WAIT_RELEASE) {
+        if (!ds4.buttons) pad->state = PORT_ASLEEP;
+        return;
+    }
+    if (pad->state == PORT_ASLEEP) {
+        const uint32_t ps = DS4_BUTTON_SHARE | DS4_BUTTON_DPAD_DOWN;
+        if (!(ds4.buttons & DS4_BUTTON_CROSS) && (ds4.buttons & ps) != ps) return;
+        pad->suppress_wake = true;
+        pad->state = PORT_JOINING;
+    } else if (port == 2 && pad->slot < 0 && pad->state == PORT_DEFAULT) {
+        // Empty sockets also produce reports. Ignore drift and the hat.
+        if (!(rx[5] & 0xf0) && !rx[6]) return;
+        pad->state = PORT_JOINING;
+    }
+    if (pad->suppress_wake) {
+        // Consume the wake press so it cannot confirm the wrong user.
+        if (!ds4.buttons) pad->suppress_wake = false;
+        ds4 = (OrbisPadData){ .connected = 1, .count = 1 };
+        ds4.leftStick.x = ds4.leftStick.y = ds4.rightStick.x = ds4.rightStick.y = 128;
+    }
+    if (!twin_power_shortcut(pad, port, &ds4, now)) return;
+    pad->last_report_us = now;
     send_pad_input(pad, &ds4);
 }
 
@@ -2132,7 +2198,7 @@ void usb_driver_poll_step(void) {
     }
 
     // Retry deferred virtual pad slot open if a settle guard delayed allocation at USB connect
-    if (s_primary.slot < 0) {
+    if (primary_needs_slot()) {
         if (vpad_slot_open(VPAD_SOURCE_USB, &s_primary.slot) == 0 && s_primary.slot >= 0) {
             vpad_send_data_slot(s_primary.slot, &s_primary.last);
             write_status_file(true, g_usb_state.type, g_usb_state.vid, g_usb_state.pid,

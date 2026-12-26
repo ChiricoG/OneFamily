@@ -22,12 +22,14 @@ DaemonConfig g_daemon_config;
 PluginConfig g_config;
 static uint64_t now = 100000;
 static int collections = 2, attempts, writes, closed;
+static int reactivations[VPAD_MAX_SLOTS], disconnects[VPAD_MAX_SLOTS], busy;
 static OrbisPadData sent[VPAD_MAX_SLOTS];
 static const char *profile =
-    "button2=circle\nbutton3=cross\nbutton5=l2\nbutton9=create\n"
+    "button2=circle\nbutton3=cross\nbutton5=l2\nbutton9=create\nbutton10=options\n"
     "lx=x\nly=y\nrx=rz\nry=z\nrumble=01 00 00 l r\n";
 static uint8_t packet[5];
 
+void daemon_notify(const char *fmt, ...) {}
 void daemon_log(int level, const char *fmt, ...) {}
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_open(const char *path, int flags, int mode) { return 1; }
@@ -39,13 +41,17 @@ int daemon_sys_read(int fd, void *buf, size_t n) {
 }
 
 int vpad_slot_open_dev(VPadSource source, uint64_t key, int *slot) {
-    assert(source == VPAD_SOURCE_USB && key == 1);
-    if (++attempts == 1) return -16; // Login picker settle guard
-    *slot = 3;
+    assert(source == VPAD_SOURCE_USB && key <= 1);
+    if (++attempts == 1 || busy) return -16; // Login picker settle guard
+    *slot = key == 1 ? 3 : 1;
     return 0;
 }
 bool vpad_slot_is_active(int slot) { return slot == 1 || slot == 3; }
-void vpad_slot_close(int slot) { closed |= 1 << slot; }
+void vpad_reactivate_slot(int slot) { reactivations[slot]++; }
+void vpad_slot_close(int slot) {
+    closed |= 1 << slot;
+    disconnects[slot]++;
+}
 int vpad_send_data_slot(int slot, const OrbisPadData *data) {
     assert(vpad_slot_is_active(slot));
     sent[slot] = *data;
@@ -77,6 +83,114 @@ static int interrupt_out(libusb_device_handle *h, uint8_t ep, uint8_t *data, int
     return -1;
 }
 
+static void tick(uint8_t *report, uint64_t delta) {
+    now += delta;
+    poll_twin_pads(now);
+    handle_generic_report(report, 8);
+}
+
+static void test_power(void) {
+    uint8_t a[] = {1,127,127,127,127,0x4f,0,0};
+    uint8_t b[] = {2,127,127,127,127,15,0,0};
+    int old_attempts = attempts;
+    int old_writes = writes;
+    int old_ps = reactivations[3];
+
+    // A PS press reasserts the existing connection only once, even when held.
+    b[5] = 4;
+    b[6] = 16;
+    tick(b, 10000);
+    tick(b, 10000);
+    assert(reactivations[3] == old_ps + 1 && sent[3].buttons == DS4_BUTTON_PS);
+    b[5] = 15;
+    b[6] = 0;
+    tick(b, 10000);
+
+    // Staggered Select + Start tap still emits a single touchpad click.
+    b[6] = 16;
+    tick(b, 10000);
+    b[6] = 48;
+    tick(b, 10000);
+    assert(!sent[3].buttons);
+    b[6] = 32;
+    tick(b, 200000);
+    assert(sent[3].buttons == DS4_BUTTON_TOUCHPAD);
+    b[6] = 0;
+    tick(b, 100000);
+    assert(!sent[3].buttons && !closed);
+
+    // Missing reports cancel a hold. Port 1 remains active throughout.
+    b[6] = 48;
+    tick(b, 10000);
+    tick(a, 5100000);
+    tick(b, 10000);
+    for (int i = 0; i < 49; ++i) {
+        tick(a, 50000);
+        tick(b, 50000);
+        assert(!closed && !sent[3].buttons);
+    }
+    tick(b, 99999);
+    assert(!closed);
+    tick(b, 1);
+    assert(disconnects[3] == 1 && closed == (1 << 3));
+    assert(writes == old_writes + 1 && !memcmp(packet, (uint8_t[]){2,0,0,0,0}, 5));
+    assert(s_secondary.slot == -1 && s_primary.slot == 1);
+    assert(sent[1].buttons == DS4_BUTTON_CROSS);
+    tick(b, 200000);
+    b[6] = 16;
+    tick(b, 10000);
+    b[6] = 0;
+    tick(b, 10000);
+    b[5] = 0x2f;
+    tick(b, 10000);
+    assert(s_secondary.state == PORT_ASLEEP && attempts == old_attempts);
+    b[5] = 0x4f;
+    tick(b, 10000);
+    busy = 1;
+    tick(b, 10000);
+    assert(s_secondary.state == PORT_JOINING && s_secondary.slot == -1);
+    busy = 0;
+    tick(b, 250000);
+    assert(s_secondary.slot == 3 && !sent[3].buttons);
+    b[5] = 15;
+    tick(b, 10000);
+    b[5] = 0x2f;
+    tick(b, 10000);
+    assert(sent[3].buttons == DS4_BUTTON_CIRCLE);
+
+    // Close port 1, then both. Rejoin port 2 first, independent of port 1.
+    a[5] = 15;
+    a[6] = 48;
+    tick(a, 10000);
+    for (int i = 0; i < 50; ++i) {
+        tick(b, 50000);
+        tick(a, 50000);
+    }
+    assert(s_primary.slot == -1 && s_primary.state == PORT_WAIT_RELEASE);
+    assert(!primary_needs_slot());
+    assert(packet[0] == 1 && sent[3].buttons == DS4_BUTTON_CIRCLE);
+    a[6] = 0;
+    tick(a, 10000);
+    b[5] = 15;
+    b[6] = 48;
+    tick(b, 10000);
+    for (int i = 0; i < 50; ++i) tick(b, 100000);
+    b[6] = 0;
+    tick(b, 10000);
+    assert(s_primary.state == PORT_ASLEEP && s_secondary.state == PORT_ASLEEP);
+    assert(!primary_needs_slot());
+    assert(disconnects[1] == 1 && disconnects[3] == 2);
+    b[5] = 4;
+    b[6] = 16;
+    tick(b, 10000);
+    tick(b, 10000);
+    assert(s_primary.slot == -1 && s_secondary.slot == 3 && !sent[3].buttons);
+    a[5] = 0x4f;
+    tick(a, 10000);
+    tick(a, 10000);
+    assert(s_primary.slot == 1 && !sent[1].buttons && s_secondary.slot == 3);
+}
+
 int main(void) {
     uint8_t a[] = {1, 127, 127, 0, 127, 0x4f, 1, 0}; // Cross + L2 + left
     uint8_t b[] = {2, 127, 127, 127, 127, 15, 0, 0};
@@ -93,7 +207,7 @@ int main(void) {
     s_primary.slot = 1;
     handle_generic_report(a, 8);
     handle_generic_report(b, 8);
-    assert(!s_join_pending && sent[1].buttons == (DS4_BUTTON_CROSS | DS4_BUTTON_L2));
+    assert(s_secondary.state != PORT_JOINING && sent[1].buttons == (DS4_BUTTON_CROSS | DS4_BUTTON_L2));
     assert(sent[1].analogButtons.l2 == 255 && sent[1].leftStick.x == 0);
 
     b[5] = 0x2f; // Circle
@@ -101,7 +215,7 @@ int main(void) {
     handle_generic_report(b, 8);
     b[0] = 2;
     handle_generic_report(b, 7);
-    assert(!s_join_pending);
+    assert(s_secondary.state != PORT_JOINING);
     handle_generic_report(b, 8);
     poll_twin_pads(now);
     assert(attempts == 1 && s_secondary.slot < 0);
@@ -156,31 +270,37 @@ int main(void) {
     assert(writes == 2 && !memcmp(packet, (uint8_t[]){2,0,0,5,50}, 5));
     send_usb_rumble(1, 0, 0);
     assert(writes == 3 && !memcmp(packet, (uint8_t[]){2,0,0,0,0}, 5));
-    profile = "rumble=auto\n";
+    profile = "button2=circle\nbutton3=cross\nrumble=auto\n";
     generic_hid_reload(0x0810, 1);
     send_usb_rumble(1, 255, 64);
     assert(writes == 4 && !memcmp(packet, (uint8_t[]){2,0,0,127,32}, 5));
+    test_power();
+    int before_disabled = writes;
     profile = "rumble=none\n";
     generic_hid_reload(0x0810, 1);
     send_usb_rumble(1, 255, 255);
-    assert(writes == 4);
+    assert(writes == before_disabled);
 
+    int before_stale = attempts;
+    closed = 0;
     close_usb_pads();
     generic_hid_reset();
-    assert(closed == 10 && !s_join_pending && s_primary.slot == -1 && s_secondary.slot == -1);
+    assert(primary_needs_slot());
+    assert(closed == 10 && s_secondary.state != PORT_JOINING && s_primary.slot == -1 && s_secondary.slot == -1);
     assert(generic_hid_setup(g_dev_handle, 0x0810, 1, 0, control));
     s_primary.slot = 1;
     handle_generic_report(b, 8);
-    assert(s_join_pending);
+    assert(s_secondary.state == PORT_JOINING);
     now += 1000001;
     poll_twin_pads(now);
-    assert(!s_join_pending && attempts == 2);
+    assert(s_secondary.state != PORT_JOINING && attempts == before_stale);
     close_usb_pads();
     generic_hid_reset();
 
     collections = 1;
     assert(generic_hid_setup(g_dev_handle, 0x0810, 1, 0, control));
     OrbisPadData out;
+    assert(!generic_hid_is_twin());
     assert(generic_hid_parse_report(a, 8, &out, &s_trans_cfg) == 1);
     assert(generic_hid_parse_report(b, 8, &out, &s_trans_cfg) == 0);
     collections = 2;

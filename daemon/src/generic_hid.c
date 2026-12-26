@@ -827,6 +827,10 @@ void generic_hid_reset(void) {
     s_state.lx = s_state.ly = s_state.rx = s_state.ry = 128;
 }
 
+bool generic_hid_is_twin(void) {
+    return s_ctx.twin_ps2;
+}
+
 int generic_hid_get_nbuttons(void) {
     return s_ctx.nbuttons > 0 ? s_ctx.nbuttons : 16;
 }
