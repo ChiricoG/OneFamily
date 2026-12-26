@@ -139,13 +139,15 @@ Unlike traditional game-specific hooks that only intercept inputs inside running
 
 **Twin USB Joystick (0810:0001, experimental)**
 
-On the dual PS2 adapter with matching joystick collections (report IDs 1 and 2), connect the first pad to port 1. In Auto mode, select its user and then press a face button on port 2. Allow a few seconds for the second user picker and choose a different user or guest. Unplugging the adapter releases both virtual pads.
+You can leave the adapter connected. With matching joystick collections (report IDs 1 and 2), both ports wait for a button press. Press and release **Cross** on either controller to request the first available virtual pad. The initial press is consumed. Stick movement and the D-pad alone do not trigger login.
 
-With the standard profile, hold **Select + Start for five seconds** to disconnect just that virtual pad. Release all buttons, then press **Cross** or **Select + D-pad Down** to reconnect it. The wake press is consumed. The adapter cannot power off a wireless handset. A short Select + Start still clicks the touchpad on release with the default shortcut settings.
+In Auto mode, choose a user, then press a button on the other controller for a second user or guest. Allow a few seconds between logins. Each controller keeps its physical port for input and vibration regardless of login order.
+
+With the standard profile, hold **Select + Start for five seconds** on either controller to disconnect its virtual pad, including the last one. Release all buttons, then press a button to join again. This leaves the USB adapter connected and the wireless handset powered. A short Select + Start still clicks the touchpad on release with the default shortcut settings.
 
 After disconnecting a pad from the PS4 quick menu, try **Select + D-pad Down** to reassert the connection. If the user picker does not return, use the five-second shortcut above to remove the old virtual pad and then reconnect it.
 
-Both ports use the same `0810_0001.ini` mapping. In-game rumble targets each port separately with `rumble = auto` or `rumble = 01 00 00 l r`. The Companion vibration test still targets port 1.
+Both ports use the same `0810_0001.ini` mapping. In-game rumble targets each port separately with `rumble = auto` or `rumble = 01 00 00 l r`. The Companion vibration test targets the first controller that joined and is still active.
 
 For this adapter, set `rumble_gain = 150` in the profile's `[Rumble]` section to boost both motors on both ports. The default is 100 percent. Use an integer from 0 to 200. Auto mode and the lowercase `l r` tokens saturate independently at 127. A profile reload applies changes to subsequent motor commands. `rumble = none` still disables output.
 

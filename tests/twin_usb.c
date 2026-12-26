@@ -24,6 +24,7 @@ static uint64_t now = 100000;
 static int collections = 2, attempts, writes, closed;
 static int reactivations[VPAD_MAX_SLOTS], disconnects[VPAD_MAX_SLOTS], busy;
 static OrbisPadData sent[VPAD_MAX_SLOTS];
+static bool reverse_slots;
 static const char *profile =
     "button2=circle\nbutton3=cross\nbutton5=l2\nbutton9=create\nbutton10=options\n"
     "lx=x\nly=y\nrx=rz\nry=z\nrumble=01 00 00 l r\n";
@@ -43,7 +44,7 @@ int daemon_sys_read(int fd, void *buf, size_t n) {
 int vpad_slot_open_dev(VPadSource source, uint64_t key, int *slot) {
     assert(source == VPAD_SOURCE_USB && key <= 1);
     if (++attempts == 1 || busy) return -16; // Login picker settle guard
-    *slot = key == 1 ? 3 : 1;
+    *slot = (key == 1) != reverse_slots ? 3 : 1;
     return 0;
 }
 bool vpad_slot_is_active(int slot) { return slot == 1 || slot == 3; }
@@ -164,9 +165,9 @@ static void test_power(void) {
     tick(b, 10000);
     b[6] = 0;
     tick(b, 10000);
-    b[5] = 0x2f;
+    b[5] = 2; // a direction alone must not rejoin
     tick(b, 10000);
-    assert(s_secondary.state == PORT_ASLEEP && attempts == old_attempts);
+    assert(s_secondary.slot == -1 && s_secondary.state == PORT_DEFAULT && attempts == old_attempts);
     b[5] = 0x4f;
     tick(b, 10000);
     busy = 1;
@@ -200,7 +201,7 @@ static void test_power(void) {
     for (int i = 0; i < 50; ++i) tick(b, 100000);
     b[6] = 0;
     tick(b, 10000);
-    assert(s_primary.state == PORT_ASLEEP && s_secondary.state == PORT_ASLEEP);
+    assert(s_primary.slot == -1 && s_secondary.slot == -1);
     assert(!primary_needs_slot());
     assert(disconnects[1] == 1 && disconnects[3] == 2);
     b[5] = 4;
@@ -253,6 +254,75 @@ static void test_gain(void) {
         send_usb_rumble(0, 128, 64);
         assert(packet[3] == 64 && packet[4] == 32);
     }
+}
+
+static void test_idle_adapter(void) {
+    uint8_t a[] = {1,127,127,127,127,15,0,0};
+    uint8_t b[] = {2,127,127,127,127,15,0,0};
+    assert(generic_hid_setup(g_dev_handle, 0x0810, 1, 0, control));
+    assert(!primary_needs_slot());
+    int before = attempts;
+    for (int i = 0; i < 500; ++i) {
+        a[3] = i % 256;
+        b[5] = i % 16;
+        tick(a, 10000);
+        tick(b, 10000);
+    }
+    assert(attempts == before && s_primary.slot == -1 && s_secondary.slot == -1);
+
+    int idle_writes = writes;
+    usb_driver_send_rumble(128, 64);
+    assert(writes == idle_writes);
+
+    // Port 2 wins the first free slot even with both presses queued.
+    reverse_slots = true;
+    busy = 1;
+    b[5] = 0x4f;
+    tick(b, 10000);
+    a[6] = 32;
+    tick(a, 10000);
+    assert(s_secondary.state == PORT_JOINING && s_primary.state == PORT_JOINING);
+    busy = 0;
+    tick(b, 250000);
+    assert(s_secondary.slot == 1 && s_primary.slot < 0 && !sent[1].buttons);
+    tick(a, 10000);
+    assert(s_primary.slot == 3 && !sent[3].buttons);
+    a[6] = 0;
+    b[5] = 15;
+    tick(a, 10000);
+    tick(b, 10000);
+    b[5] = 0x4f;
+    tick(b, 10000);
+    assert(sent[1].buttons == DS4_BUTTON_CROSS && !sent[3].buttons);
+    usb_driver_send_rumble(64, 128);
+    assert(packet[0] == 2 && packet[3] == 32 && packet[4] == 64);
+    send_usb_rumble(1, 128, 255);
+    assert(packet[0] == 2 && packet[3] == 64 && packet[4] == 127);
+    close_usb_pads();
+    generic_hid_reset();
+
+    // A fresh plug with only port 1. Disconnect it while port 2 stays idle.
+    reverse_slots = false;
+    assert(generic_hid_setup(g_dev_handle, 0x0810, 1, 0, control));
+    a[6] = 1;
+    tick(a, 10000);
+    tick(a, 10000);
+    assert(s_primary.slot == 1 && s_secondary.slot == -1 && !sent[1].buttons);
+    a[6] = 0;
+    tick(a, 10000);
+    a[6] = 48;
+    for (int i = 0; i <= 50; ++i) tick(a, 100000);
+    assert(s_primary.slot == -1 && s_secondary.slot == -1 && !primary_needs_slot());
+    before = attempts;
+    a[6] = 0;
+    for (int i = 0; i < 100; ++i) tick(a, 20000);
+    assert(attempts == before && !primary_needs_slot());
+    b[5] = 0x2f;
+    tick(b, 10000);
+    tick(b, 10000);
+    assert(s_primary.slot == -1 && s_secondary.slot == 3);
+    close_usb_pads();
+    generic_hid_reset();
 }
 
 int main(void) {
@@ -362,11 +432,13 @@ int main(void) {
     close_usb_pads();
     generic_hid_reset();
 
+    profile = "button2=circle\nbutton3=cross\nbutton9=create\nbutton10=options\nrumble=auto\n";
+    test_idle_adapter();
     profile = "rumble=01 00 00 l r\nrumble_gain=150\n";
     collections = 1;
     assert(generic_hid_setup(g_dev_handle, 0x0810, 1, 0, control));
     OrbisPadData out;
-    assert(!generic_hid_is_twin());
+    assert(!generic_hid_is_twin() && primary_needs_slot());
     send_usb_rumble(0, 128, 64);
     assert(packet[3] == 64 && packet[4] == 32);
     assert(generic_hid_parse_report(a, 8, &out, &s_trans_cfg) == 1);
