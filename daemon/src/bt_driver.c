@@ -13,6 +13,7 @@
 #include "vpad.h"
 #include "log.h"
 #include "config.h"
+#include "speaker_test_tone.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -106,6 +107,11 @@ static BtDevice s_devices[BT_MAX_DEVICES];
 
 static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, const uint8_t color[3]);
 static int apply_controller_capacity(BtDevice* dev, int restore);
+
+static void speaker_test_poll(uint64_t now_us);
+
+// Speaker test (Issue #154) in progress: address of the controller, 0 = none
+static uint64_t s_spk_address = 0;
 
 static void bt_device_init_entry(BtDevice *dev) {
     if (!dev) return;
@@ -1025,6 +1031,9 @@ static int apply_kernel_allowlist_patch(int restore, uint32_t fw_version) {
 // If capacity cannot be patched on unmapped firmwares, the controller remains safely
 // in 10-byte 0x01 report mode where it operates cleanly without exceeding 22 bytes.
 
+#define BT_REPORT_CAPACITY 78
+#define SPK_REPORT_SIZE    398
+
 struct CapacityRequest {
     uint64_t address;
     uint32_t restore;
@@ -1032,6 +1041,7 @@ struct CapacityRequest {
     uint32_t lock_off;
     uint32_t unlock_off;
     uint32_t ctx_off;
+    uint32_t target;    // 78, or SPK_REPORT_SIZE during the speaker test
 };
 
 struct CapacityArgs {
@@ -1047,7 +1057,8 @@ static int controller_capacity(void* thread, struct CapacityArgs* args) {
     if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
 
     struct CapacityRequest* r = args->request;
-    if (!r->address || (r->address >> 48) || r->restore > 1 || !r->ctx_off) return 22;
+    if (!r->address || (r->address >> 48) || r->restore > 1 || !r->ctx_off ||
+        (r->target != BT_REPORT_CAPACITY && r->target != SPK_REPORT_SIZE)) return 22;
 
     int (*lock)(void) = r->lock_off ? (void*)(base + r->lock_off) : NULL;
     int (*unlock)(int) = r->unlock_off ? (void*)(base + r->unlock_off) : NULL;
@@ -1080,7 +1091,7 @@ static int controller_capacity(void* thread, struct CapacityArgs* args) {
             }
 
             uint32_t* capacity = (void*)(link + 0x1574);
-            if (*capacity != 22 && *capacity != 49 && *capacity != 78) {
+            if (*capacity != 22 && *capacity != 49 && *capacity != 78 && *capacity != SPK_REPORT_SIZE) {
                 continue;
             }
 
@@ -1093,7 +1104,7 @@ static int controller_capacity(void* thread, struct CapacityArgs* args) {
                 if (r->original == 0 || *capacity == 22) {
                     r->original = *capacity;
                 }
-                *capacity = 78;
+                *capacity = r->target;
                 rc = 0;
             }
         }
@@ -1206,7 +1217,8 @@ static int apply_controller_capacity(BtDevice* dev, int restore) {
         .original = restore ? dev->original_capacity : 0U,
         .lock_off = s_discovered_lock,
         .unlock_off = s_discovered_unlock,
-        .ctx_off = ctx_off
+        .ctx_off = ctx_off,
+        .target = BT_REPORT_CAPACITY
     };
     long rc = daemon_syscall(SYS_KEXEC, (long)controller_capacity, (long)&req, 0);
     if (rc == 0) {
@@ -1932,6 +1944,7 @@ void bt_driver_poll_step(void) {
 
     ext_guard_poll(now_us);
     bt_check_timeouts();
+    speaker_test_poll(now_us);
 
     // Feature Report 0x05 request for factory IMU calibration and 0x01 -> 0x31 extended mode switch
     // Strictly gated on dev->capacity_patched (AGENTS.md Section 2.1 & 2.3)
@@ -2354,6 +2367,7 @@ void bt_driver_shutdown(void) {
     daemon_log(LOG_LEVEL_INFO, "Shutting down DualSense Bluetooth Subsystem...");
     s_bt_running = false;
     s_bt_supported = false;
+    s_spk_address = 0; // releasing the devices below restores their capacity
 
     if (s_bt_registered && s_bt_fd >= 0) {
         for (int i = 0; i < s_bt_reg_count; ++i) {
@@ -2407,6 +2421,7 @@ int bt_driver_connected_count(void) {
 static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, const uint8_t color[3]) {
     if (!dev || !dev->connected || s_bt_fd < 0 || !dev->address) return;
     if (g_daemon_config.dualsense_bt_mode == 0 || dev->output_unsupported || !dev->capacity_patched) return;
+    if (dev->address == s_spk_address) return;
 
     dev->last_output_time = daemon_sys_time_us();
     if (color && (color[0] || color[1] || color[2])) {
@@ -2562,6 +2577,181 @@ static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, cons
             dev->output_unsupported = true;
             daemon_log(LOG_LEVEL_WARN, "DualSense BT (0x%llX): disabling output reports after error 0x%lX",
                        (unsigned long long)dev->address, rc);
+        }
+    }
+}
+
+// -------------------------------------------------------------
+// DualSense speaker test over Bluetooth (Issue #154)
+// -------------------------------------------------------------
+// Plays built-in beeps to find out whether the PS4 can carry the controller's audio reports. It runs
+// once when SPK_REQUEST_FILE exists, and only on FW 9.00, where the kernel output path was analysed
+// (Issue #99): the size check against link + 0x1574 is the only limit below 4 KB. The capacity goes back
+// to 78 bytes right after. Part 1 is sound only; part 2 adds vibration through the same reports, which
+// tells a transport problem from an audio one.
+#define SPK_REQUEST_FILE "/data/onefamily/speaker.test"
+#define SPK_FW           0x0900
+#define SPK_INTERVAL_US  10667ULL                       // 512 samples at 48 kHz
+#define SPK_PART_FRAMES  (14 * SPEAKER_TONE_FRAMES)     // about 3 s
+#define SPK_PAUSE_US     1000000ULL
+#define SPK_MAX_FAILURES 20                             // in a row
+
+static struct {
+    uint64_t next_us;
+    uint32_t frame, sent, failed, failed_in_a_row;
+    uint32_t first_error;
+    uint8_t  counter;
+} s_spk;
+
+static long bt_send_output(BtDevice *dev, uint8_t *out, uint32_t size) {
+    out[1] = (uint8_t)((dev->rumble_seq & 0x0F) << 4);
+    dev->rumble_seq = (dev->rumble_seq + 1) & 0x0F;
+    uint32_t crc = bt_calc_crc32(0xA2, out, size - 4);
+    for (unsigned i = 0; i < 4; ++i) out[size - 4 + i] = (uint8_t)(crc >> (8 * i));
+    struct {
+        uint64_t address;
+        void*    buffer;
+        uint64_t size;
+        uint64_t report_id;
+    } req = { dev->address, out, size, out[0] };
+    dev->last_output_time = daemon_sys_time_us();
+    return daemon_syscall(SYS_IOCTL, s_bt_fd, 0x80206232UL, (long)&req);
+}
+
+// Audio fields of the controller state block, which starts at out[3] in report 0x31
+static void speaker_state(uint8_t *state, bool on) {
+    state[0] = 0x80 | 0x20;         // apply audio path and speaker volume
+    state[1] = 0x80 | 0x02;         // apply preamp gain and mute flags
+    state[5] = on ? 0x64 : 0x00;    // speaker volume
+    state[7] = on ? 0x30 : 0x00;    // output path: internal speaker
+    state[9] = 0x00;                // nothing muted
+    state[37] = on ? 0x02 : 0x00;   // preamp gain
+}
+
+static long speaker_route(BtDevice *dev, bool on) {
+    uint8_t out[BT_REPORT_CAPACITY] = { 0x31, 0, 0x10 };
+    speaker_state(out + 3, on);
+    return bt_send_output(dev, out, sizeof(out));
+}
+
+static void speaker_build_frame(uint8_t out[SPK_REPORT_SIZE], uint32_t frame, bool vibrate, uint8_t counter) {
+    static const int8_t sine[32] = { 0, 16, 31, 44, 57, 67, 74, 78, 80, 78, 74, 67, 57, 44, 31, 16, 0, -16, -31, -44, -57, -67, -74, -78, -80, -78, -74, -67, -57, -44, -31, -16 };
+    uint32_t tone = frame % SPEAKER_TONE_FRAMES;
+    memset(out, 0, SPK_REPORT_SIZE);
+    out[0] = 0x36;
+    out[2] = 0x91; out[3] = 7;                          // stream settings
+    out[4] = 0xFE;                                      // microphone off
+    memset(out + 5, 0x30, 5);                           // buffer depth
+    out[10] = counter;
+    out[11] = 0x90; out[12] = 63;                       // controller state
+    speaker_state(out + 13, true);
+    out[76] = 0x92; out[77] = 64;                       // vibration: 32 stereo samples, signed 8 bit, 3 kHz
+    if (vibrate && tone < 12) {
+        for (int i = 0; i < 32; ++i) out[78 + 2 * i] = out[79 + 2 * i] = (uint8_t)sine[i];
+    }
+    out[142] = 0x93; out[143] = SPEAKER_OPUS_BYTES;     // speaker: one Opus frame
+    memcpy(out + 144, speaker_test_tone[tone], SPEAKER_OPUS_BYTES);
+}
+
+static int set_link_capacity(BtDevice *dev, uint32_t target) {
+    struct CapacityRequest req = {
+        .address = dev->address,
+        .original = BT_REPORT_CAPACITY,
+        .lock_off = s_discovered_lock,
+        .unlock_off = s_discovered_unlock,
+        .ctx_off = verified_ctx_off(s_current_fw_bcd),
+        .target = target
+    };
+    return (int)daemon_syscall(SYS_KEXEC, (long)controller_capacity, (long)&req, 0);
+}
+
+static void speaker_test_stop(BtDevice *dev, const char *reason) {
+    long route_rc = -1;
+    int cap_rc = -1;
+    if (dev) {
+        if (dev->connected && dev->capacity_patched) route_rc = speaker_route(dev, false);
+        cap_rc = set_link_capacity(dev, BT_REPORT_CAPACITY);
+    }
+    s_spk_address = 0;
+    daemon_log(LOG_LEVEL_INFO, "Speaker test %s: sent=%u, failed=%u, first_error=0x%08X, route_rc=0x%X, capacity_rc=%d",
+               reason, s_spk.sent, s_spk.failed, s_spk.first_error, (uint32_t)route_rc, cap_rc);
+    daemon_notify("OneFamily: speaker test %s (%u sent, %u failed)", reason, s_spk.sent, s_spk.failed);
+}
+
+static void speaker_test_start(uint64_t now_us) {
+    static uint64_t s_next_check_us = 0;
+    if (now_us < s_next_check_us) return;
+    s_next_check_us = now_us + 2000000ULL;
+
+    BtDevice *dev = NULL;
+    for (int i = 0; i < BT_MAX_DEVICES && !dev; ++i) {
+        if (s_devices[i].address && s_devices[i].connected) dev = &s_devices[i];
+    }
+    if (!dev || !ext_marker_exists(SPK_REQUEST_FILE)) return;
+    // Removed before anything else, so a crash can never repeat the test at the next start
+    daemon_sys_unlink(SPK_REQUEST_FILE);
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
+    if (ext_marker_exists(SPK_REQUEST_FILE)) {
+        s_next_check_us = ~0ULL;
+        daemon_log(LOG_LEVEL_WARN, "Speaker test: cannot delete %s, not started", SPK_REQUEST_FILE);
+        return;
+    }
+    if (s_current_fw_bcd != SPK_FW || !dev->capacity_patched || !dev->initialized_output || dev->output_unsupported) {
+        daemon_log(LOG_LEVEL_WARN, "Speaker test not started: FW 0x%04X, extended=%d, output=%d", s_current_fw_bcd,
+                   dev->capacity_patched, dev->initialized_output && !dev->output_unsupported);
+        daemon_notify("OneFamily: speaker test needs FW 9.00 and DualSense Extended mode");
+        return;
+    }
+
+    memset(&s_spk, 0, sizeof(s_spk));
+    daemon_log(LOG_LEVEL_INFO, "Speaker test: raising the report size to %d bytes", SPK_REPORT_SIZE);
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
+    int rc = set_link_capacity(dev, SPK_REPORT_SIZE);
+    if (rc != 0) {
+        daemon_log(LOG_LEVEL_WARN, "Speaker test not started: capacity_rc=%d", rc);
+        daemon_notify("OneFamily: speaker test could not start");
+        return;
+    }
+    s_spk_address = dev->address;
+    long route_rc = speaker_route(dev, true);
+    s_spk.next_us = now_us + 50000ULL;
+    daemon_log(LOG_LEVEL_INFO, "Speaker test started (route_rc=0x%X)", (uint32_t)route_rc);
+    daemon_notify("OneFamily: speaker test. Part 1: beeps. Part 2: beeps and vibration");
+}
+
+static void speaker_test_poll(uint64_t now_us) {
+    if (!s_spk_address) {
+        speaker_test_start(now_us);
+        return;
+    }
+    BtDevice *dev = bt_dev_find(s_spk_address);
+    if (!dev || !dev->connected || !dev->capacity_patched) {
+        speaker_test_stop(dev, "interrupted");
+        return;
+    }
+    if (now_us > s_spk.next_us + 100000ULL) s_spk.next_us = now_us; // late: continue without a burst
+
+    // The loop runs every 4 ms, so usually one report is due every two or three calls
+    for (int n = 0; n < 2 && now_us >= s_spk.next_us; ++n) {
+        uint8_t out[SPK_REPORT_SIZE];
+        speaker_build_frame(out, s_spk.frame, s_spk.frame >= SPK_PART_FRAMES, s_spk.counter++);
+        uint32_t rc = (uint32_t)bt_send_output(dev, out, sizeof(out));
+        if (rc == 0) {
+            s_spk.sent++;
+            s_spk.failed_in_a_row = 0;
+        } else {
+            if (s_spk.failed++ == 0) s_spk.first_error = rc;
+            // 0x802F3709: report larger than the capacity, retrying cannot help
+            if (rc == 0x802F3709U || ++s_spk.failed_in_a_row >= SPK_MAX_FAILURES) {
+                speaker_test_stop(dev, "failed");
+                return;
+            }
+        }
+        s_spk.next_us += SPK_INTERVAL_US;
+        if (++s_spk.frame == SPK_PART_FRAMES) s_spk.next_us += SPK_PAUSE_US;
+        if (s_spk.frame == 2 * SPK_PART_FRAMES) {
+            speaker_test_stop(dev, "finished");
+            return;
         }
     }
 }
