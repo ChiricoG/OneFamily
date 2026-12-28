@@ -28,6 +28,7 @@ All notable changes to the OneFamily project are documented in this file.
 
 ### Diagnostics
 - **Rumble (Issue #155)**: `onefamily.log` now records the `scePadVirtualDeviceGetRemoteSetting` return code, the motor bytes and the first 32 raw bytes when they change (limited per connection).
+- **`bthid` Code Export (Issue #154)**: Development aid for DualSense speaker audio. If `/data/onefamily/bthid.request` exists at start, the kernel code window already read by the allowlist scan is saved once to `/data/onefamily/bthid_<FW>.bin`. Read-only, and off unless requested. Do not attach this file to public issues.
 - **USB (Issues #143, #151)**: Every USB device is logged once with its interfaces and endpoints, and failures to open or claim a recognized controller are no longer silent.
 
 ---

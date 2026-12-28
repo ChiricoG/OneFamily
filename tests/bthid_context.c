@@ -19,15 +19,21 @@ void daemon_log(int l, const char *f, ...) { if (getenv("VERBOSE")) { va_list a;
 void daemon_notify(const char *f, ...) { notified++; }
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
-static bool *marker(const char *p) { return strstr(p, "pending") ? &pending : strstr(p, "blocked") ? &blocked : NULL; }
+static bool requested;
+static uint32_t exported;
+static bool *marker(const char *p) { return strstr(p, "pending") ? &pending : strstr(p, "blocked") ? &blocked : strstr(p, "request") ? &requested : NULL; }
 int daemon_sys_open(const char *p, int flags, int mode) {
+    if (strstr(p, "bthid_1100.bin")) return 9;
     bool *m = marker(p);
     if (!m) return -1;
     if (flags & 0x0200) { if (readonly_disk) return -1; *m = true; return 5; }
     return *m ? 5 : -1;
 }
 int daemon_sys_close(int fd) { return 0; }
-int daemon_sys_write(int fd, const void *b, size_t n) { return (int)n; }
+int daemon_sys_write(int fd, const void *b, size_t n) {
+    if (fd == 9) { assert(!memcmp(b, image + AOB_SAFE_SCAN_START + exported, n)); exported += n; }
+    return (int)n;
+}
 int daemon_sys_unlink(const char *p) { bool *m = marker(p); if (m) *m = false; return 0; }
 void usb_driver_load_remap_for_bt(void) {}
 long daemon_syscall(long n, ...) {
@@ -35,6 +41,7 @@ long daemon_syscall(long n, ...) {
     if (n == SYS_SYNC || n == SYS_FSYNC) { synced++; return 0; }
     assert(n == SYS_KEXEC);
     if (a == (long)read_bthid_context) return find_bthid_context(image, (struct ContextRequest *)b);
+    if (a == (long)read_code_chunk) return copy_code_chunk(image, (struct CodeReadRequest *)b);
     if (a == (long)controller_capacity) {
         struct CapacityRequest *r = (struct CapacityRequest *)b;
         // The marker must already be on disk whenever a derived offset is used for the first time
@@ -88,6 +95,13 @@ int main(int argc, char **argv) {
     build(0x5A4206, 0x2612550, 0x5A9BF0);
     memcpy(image + 0x5A4206 - 0x7C, image + 0x5A4206 - 0x43, 0x18);                   // two candidates
     put32(0x5A4206 - 0x79, 0x2612550 - (0x5A4206 - 0x7C + 7)); assert(!resolve(0x5A4206, 0x1100, false));
+
+    // Code export: only on request, exactly the scan window, once
+    export_bthid_code(0x1100); assert(!exported);
+    requested = true; export_bthid_code(0x1100);
+    assert(exported == AOB_SAFE_SCAN_END - AOB_SAFE_SCAN_START && !requested);
+    export_bthid_code(0x1100); assert(exported == AOB_SAFE_SCAN_END - AOB_SAFE_SCAN_START);
+    static struct CodeReadRequest out; out.offset = AOB_SAFE_SCAN_END - 1; assert(copy_code_chunk(image, &out) == 22);
 
     // Unverified firmware: nothing is written unless the user opted in
     BtDevice dev; bt_device_init_entry(&dev); dev.address = 0x112233445566;

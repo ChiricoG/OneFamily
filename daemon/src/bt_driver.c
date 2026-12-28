@@ -915,6 +915,68 @@ static void resolve_bthid_context(const uint32_t *offsets, uint32_t pair_count, 
     }
 }
 
+// -------------------------------------------------------------
+// bthid code export for development (Issue #154)
+// -------------------------------------------------------------
+// DualSense speaker audio needs Bluetooth output reports of 142..398 bytes. Before raising the link
+// capacity above 78 bytes we must know how large the kernel buffers are. When the user creates
+// BTHID_REQUEST_FILE, the kernel code window already covered by the allowlist scan is saved to a file
+// once. Nothing is written to kernel memory.
+#define BTHID_REQUEST_FILE "/data/onefamily/bthid.request"
+#define BTHID_CHUNK        4096
+
+struct CodeReadRequest {
+    uint32_t offset;                  // inside AOB_SAFE_SCAN_START .. AOB_SAFE_SCAN_END
+    uint8_t  data[BTHID_CHUNK];       // Output
+};
+
+struct CodeReadArgs {
+    void* function;
+    struct CodeReadRequest* request;
+};
+
+static int copy_code_chunk(const uint8_t *base, struct CodeReadRequest *r) {
+    if (r->offset < AOB_SAFE_SCAN_START || r->offset > AOB_SAFE_SCAN_END - BTHID_CHUNK) return 22;
+    for (uint32_t i = 0; i < BTHID_CHUNK; ++i) r->data[i] = ((const volatile uint8_t*)base)[r->offset + i];
+    return 0;
+}
+
+static int read_code_chunk(void* thread, struct CodeReadArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    return copy_code_chunk((const uint8_t*)base, args->request);
+}
+
+static void export_bthid_code(uint32_t fw_version) {
+    int fd = daemon_sys_open(BTHID_REQUEST_FILE, 0 /* O_RDONLY */, 0);
+    if (fd < 0) return;
+    daemon_sys_close(fd);
+    daemon_sys_unlink(BTHID_REQUEST_FILE); // before reading: never repeated, whatever happens
+
+    char path[64];
+    snprintf(path, sizeof(path), "/data/onefamily/bthid_%04X.bin", fw_version);
+    fd = daemon_sys_open(path, 0x0001 | 0x0200 | 0x0400, 0666);
+    if (fd < 0) {
+        daemon_log(LOG_LEVEL_WARN, "bthid export: cannot create %s", path);
+        return;
+    }
+    static struct CodeReadRequest req; // written from Ring 0: its pages must already be resident
+    bool ok = true;
+    for (uint32_t off = AOB_SAFE_SCAN_START; ok && off < AOB_SAFE_SCAN_END; off += BTHID_CHUNK) {
+        memset(&req, 0, sizeof(req));
+        req.offset = off;
+        ok = daemon_syscall(SYS_KEXEC, (long)read_code_chunk, (long)&req, 0) == 0 &&
+             daemon_sys_write(fd, req.data, BTHID_CHUNK) == BTHID_CHUNK;
+    }
+    daemon_sys_close(fd);
+    if (!ok) daemon_sys_unlink(path);
+    daemon_log(LOG_LEVEL_INFO, "bthid export: %s %s (start=0x%06lX)", path, ok ? "saved" : "FAILED", AOB_SAFE_SCAN_START);
+    daemon_notify(ok ? "OneFamily: bthid code saved to /data/onefamily" : "OneFamily: bthid export failed");
+}
+
 static int apply_kernel_allowlist_patch(int restore, uint32_t fw_version) {
     struct PatchRequest req;
     memset(&req, 0, sizeof(req));
@@ -2245,6 +2307,8 @@ int bt_driver_init(void) {
         s_bt_supported = false;
         return -6;
     }
+
+    export_bthid_code(s_current_fw_bcd);
 
     // 7. Register DualSense devices with Bluetooth driver (ioctl 0x8004622B)
     // The driver keeps one device entry per successful call, not one filter per VID:PID: with a single
