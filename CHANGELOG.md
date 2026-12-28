@@ -2,6 +2,16 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [Unreleased]
+
+### Companion App
+- **Input Tester Slot Flicker (Issue #132)**: Moving the left stick no longer switches the displayed player slot, which made one controller look active on slots 1, 2 and 4. The D-Pad now switches between connected slots only.
+
+### Confirmed on Hardware
+- **Flydigi Vader 5S (Issue #143)**: The start sequence added in v1.2.5-beta1 works on the reporter's PS4.
+
+---
+
 ## [v1.2.5-beta1] - Pre-release (2026-12-28)
 
 > Built and checked against a simulated kernel / `libScePad` only. Needs confirmation on real consoles before v1.2.5.

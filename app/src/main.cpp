@@ -308,7 +308,8 @@ int main() {
         }
 
         uint32_t curButtons = anyButtons;
-        uint32_t justPressed = (curButtons & ~prevButtons) | stickJustPressed;
+        uint32_t physJustPressed = curButtons & ~prevButtons; // real buttons only, no stick emulation
+        uint32_t justPressed = physJustPressed | stickJustPressed;
         prevButtons = curButtons;
 
         // Poll HID controller status every 20 frames (~3 Hz)
@@ -477,11 +478,17 @@ int main() {
 
             if (!tester.testMode) {
                 // D-Pad Left / Right: Switch controller slot under test (do NOT use L2/R2 so triggers can be tested freely)
-                if (justPressed & ORBIS_PAD_BUTTON_LEFT) {
-                    tester.selectedSlot = (tester.selectedSlot + 3) % 4;
-                }
-                if (justPressed & ORBIS_PAD_BUTTON_RIGHT) {
-                    tester.selectedSlot = (tester.selectedSlot + 1) % 4;
+                // Issue #132: the left stick also emulates the D-Pad, so rotating it flashed slots 2 and 4.
+                // Only the real D-Pad switches, and only between connected slots.
+                int slotStep = 0;
+                if (physJustPressed & ORBIS_PAD_BUTTON_LEFT) slotStep = 3;
+                else if (physJustPressed & ORBIS_PAD_BUTTON_RIGHT) slotStep = 1;
+                for (int n = 1; slotStep != 0 && n < 4; n++) {
+                    int next = (tester.selectedSlot + slotStep * n) % 4;
+                    if (tester.slotConnected[next]) {
+                        tester.selectedSlot = next;
+                        break;
+                    }
                 }
 
                 // Square: Start Vibration Test
