@@ -101,6 +101,13 @@ typedef struct {
     uint64_t last_status_write_us;
     uint8_t  last_ev_type;
     long     last_ioctl_rc;
+    // Output and silence diagnostics (Issues #120, #125, #154), per connection
+    uint32_t out_ok, out_busy, out_error;
+    uint32_t last_out_rc;
+    uint8_t  out_logged;
+    uint8_t  silence_count;
+    bool     silent;
+    bool     silence_probed;
 } BtDevice;
 
 static BtDevice s_devices[BT_MAX_DEVICES];
@@ -112,6 +119,51 @@ static void speaker_test_poll(uint64_t now_us);
 
 // Speaker test (Issue #154) in progress: address of the controller, 0 = none
 static uint64_t s_spk_address = 0;
+
+static void bt_link_diag_reset(BtDevice *dev) {
+    dev->reports_seen = 0;
+    dev->out_ok = dev->out_busy = dev->out_error = 0;
+    dev->last_out_rc = 0;
+    dev->out_logged = dev->silence_count = 0;
+    dev->silent = dev->silence_probed = false;
+}
+
+// Counts output results and logs the first one and the first changes. 0x802F3707 means link busy.
+static void bt_note_output(BtDevice *dev, uint32_t rc) {
+    bool first = !dev->out_ok && !dev->out_busy && !dev->out_error;
+    if (rc == 0) dev->out_ok++;
+    else if (rc == 0x802F3707U) dev->out_busy++;
+    else dev->out_error++;
+    if ((first || rc != dev->last_out_rc) && dev->out_logged < 10 && dev->address != s_spk_address) {
+        dev->out_logged++;
+        daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): output result 0x%08X (ok=%u, busy=%u, error=%u)",
+                   (unsigned long long)dev->address, rc, dev->out_ok, dev->out_busy, dev->out_error);
+    }
+    dev->last_out_rc = rc;
+}
+
+// Some connections deliver two input reports and then nothing (Issues #120, #125). Record the state of the
+// link, and ask for the calibration once more: an answer shows that the control channel still works.
+static void bt_check_silence(BtDevice *dev, uint64_t now_us) {
+    if (!dev->address || !dev->connected) return;
+    if (now_us < dev->last_input_time + 3000000ULL) {
+        dev->silent = false;
+        return;
+    }
+    if (dev->silent || dev->silence_count >= 5) return;
+    dev->silent = true;
+    dev->silence_count++;
+    bool probe = dev->capacity_patched && dev->reports_seen < 10 && !dev->silence_probed;
+    daemon_log(LOG_LEVEL_WARN, "DualSense BT (0x%llX): no input for 3 s (reports=%u, last_ev=0x%02X, read_rc=0x%lX, ext=%d, "
+               "output ok=%u busy=%u error=%u last=0x%08X, calibration=%d%s)",
+               (unsigned long long)dev->address, dev->reports_seen, dev->last_ev_type, dev->last_ioctl_rc,
+               dev->extended_mode, dev->out_ok, dev->out_busy, dev->out_error, dev->last_out_rc,
+               dev->calibration_valid, probe ? ", asking again" : "");
+    if (probe) {
+        dev->silence_probed = true;
+        dev->calibration_requested = false;
+    }
+}
 
 static void bt_device_init_entry(BtDevice *dev) {
     if (!dev) return;
@@ -1945,6 +1997,7 @@ void bt_driver_poll_step(void) {
     ext_guard_poll(now_us);
     bt_check_timeouts();
     speaker_test_poll(now_us);
+    for (int i = 0; i < BT_MAX_DEVICES; ++i) bt_check_silence(&s_devices[i], now_us);
 
     // Feature Report 0x05 request for factory IMU calibration and 0x01 -> 0x31 extended mode switch
     // Strictly gated on dev->capacity_patched (AGENTS.md Section 2.1 & 2.3)
@@ -2080,6 +2133,7 @@ void bt_driver_poll_step(void) {
                         existing->output_unsupported = false;
                         existing->last_raw_len = 0;
                         existing->last_ev_type = ev_type;
+                        if (ev_type == 0x18) bt_link_diag_reset(existing);
                         if (ev_type == 0x19 && existing->connected) {
                             bt_dev_mark_away(existing, now_us);
                             bt_write_status_file();
@@ -2569,6 +2623,7 @@ static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, cons
     } req = { dev->address, out, 78, 0x31 };
 
     long rc = daemon_syscall(SYS_IOCTL, s_bt_fd, 0x80206232UL, (long)&req);
+    bt_note_output(dev, (uint32_t)rc);
     if (rc == 0) {
         dev->initialized_output = true;
         dev->output_errors = 0;
@@ -2584,24 +2639,40 @@ static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, cons
 // -------------------------------------------------------------
 // DualSense speaker test over Bluetooth (Issue #154)
 // -------------------------------------------------------------
-// Plays built-in beeps to find out whether the PS4 can carry the controller's audio reports. It runs
-// once when SPK_REQUEST_FILE exists, and only on FW 9.00, where the kernel output path was analysed
-// (Issue #99): the size check against link + 0x1574 is the only limit below 4 KB.
+// Finds out whether the PS4 can carry the controller's audio reports, with built-in beeps. It runs once
+// when SPK_REQUEST_FILE exists, and only on FW 9.00, where the kernel output path was analysed (Issue #99):
+// the size check against link + 0x1574 is the only limit below 4 KB.
 // The same field also limits INPUT reports, which the kernel copies into 128-byte slots without another
-// check. It must therefore never stay above 126: it is raised only around each audio report, and the
-// controller microphone (the only known source of large input reports) is kept off. Part 1 is sound only; part 2 adds vibration through the same reports, which
-// tells a transport problem from an audio one.
+// check. It must therefore never stay above 126: it is raised only around each large report, and the
+// controller microphone (the only known source of large input reports) is kept off.
+//
+// The first run on a console (Issue #154) had 459 of 560 reports refused because the link was busy. Each
+// part therefore repeats a refused report until it is accepted, and logs how long that takes for each size.
 #define SPK_REQUEST_FILE "/data/onefamily/speaker.test"
 #define SPK_FW           0x0900
-#define SPK_INTERVAL_US  10667ULL                       // 512 samples at 48 kHz
-#define SPK_PART_FRAMES  (14 * SPEAKER_TONE_FRAMES)     // about 3 s
-#define SPK_PAUSE_US     1000000ULL
-#define SPK_MAX_FAILURES 20                             // in a row
+#define SPK_INTERVAL_US  10667ULL       // 512 samples at 48 kHz
+#define SPK_PART_US      5000000ULL     // time limit of a part
+#define SPK_PAUSE_US     700000ULL
+#define SPK_BUSY         0x802F3707U
+#define SPK_HAPTIC_SIZE  142
+
+static const struct {
+    const char *name;
+    uint16_t size, reports;
+} spk_parts[] = {
+    { "state only",          BT_REPORT_CAPACITY, 100 },
+    { "vibration only",      SPK_HAPTIC_SIZE,    200 },
+    { "beeps",               SPK_REPORT_SIZE,    14 * SPEAKER_TONE_FRAMES },
+    { "beeps and vibration", SPK_REPORT_SIZE,    14 * SPEAKER_TONE_FRAMES },
+};
+#define SPK_PARTS (sizeof(spk_parts) / sizeof(spk_parts[0]))
 
 static struct {
-    uint64_t next_us;
-    uint32_t frame, sent, failed, failed_in_a_row;
-    uint32_t first_error;
+    uint32_t part, sent, refused, delayed;  // delayed: reports refused at least once
+    uint64_t start_us, next_us;
+    uint64_t accepted_us;                   // last accepted report
+    uint64_t gap_sum_us, gap_max_us;        // time between accepted reports
+    bool     retrying;
     uint8_t  counter;
 } s_spk;
 
@@ -2617,7 +2688,9 @@ static long bt_send_output(BtDevice *dev, uint8_t *out, uint32_t size) {
         uint64_t report_id;
     } req = { dev->address, out, size, out[0] };
     dev->last_output_time = daemon_sys_time_us();
-    return daemon_syscall(SYS_IOCTL, s_bt_fd, 0x80206232UL, (long)&req);
+    long rc = daemon_syscall(SYS_IOCTL, s_bt_fd, 0x80206232UL, (long)&req);
+    bt_note_output(dev, (uint32_t)rc);
+    return rc;
 }
 
 // Audio fields of the controller state block, which starts at out[3] in report 0x31
@@ -2636,23 +2709,40 @@ static long speaker_route(BtDevice *dev, bool on) {
     return bt_send_output(dev, out, sizeof(out));
 }
 
-static void speaker_build_frame(uint8_t out[SPK_REPORT_SIZE], uint32_t frame, bool vibrate, uint8_t counter) {
-    static const int8_t sine[32] = { 0, 16, 31, 44, 57, 67, 74, 78, 80, 78, 74, 67, 57, 44, 31, 16, 0, -16, -31, -44, -57, -67, -74, -78, -80, -78, -74, -67, -57, -44, -31, -16 };
+// Fills one report of the given part. Audio reports are 0x36, vibration alone is 0x32.
+static void speaker_build_report(uint8_t *out, uint32_t part, uint32_t frame, uint8_t counter) {
+    static const int8_t sine[32] = { 0, 16, 31, 44, 57, 67, 74, 78, 80, 78, 74, 67, 57, 44, 31, 16,
+                                     0, -16, -31, -44, -57, -67, -74, -78, -80, -78, -74, -67, -57, -44, -31, -16 };
     uint32_t tone = frame % SPEAKER_TONE_FRAMES;
-    memset(out, 0, SPK_REPORT_SIZE);
-    out[0] = 0x36;
+    uint32_t size = spk_parts[part].size;
+    memset(out, 0, size);
+    if (size == BT_REPORT_CAPACITY) {
+        out[0] = 0x31; out[2] = 0x10;
+        speaker_state(out + 3, true);
+        return;
+    }
     out[2] = 0x91; out[3] = 7;                          // stream settings
     out[4] = 0xFE;                                      // microphone off
     memset(out + 5, 0x30, 5);                           // buffer depth
     out[10] = counter;
-    out[11] = 0x90; out[12] = 63;                       // controller state
-    speaker_state(out + 13, true);
-    out[76] = 0x92; out[77] = 64;                       // vibration: 32 stereo samples, signed 8 bit, 3 kHz
-    if (vibrate && tone < 12) {
-        for (int i = 0; i < 32; ++i) out[78 + 2 * i] = out[79 + 2 * i] = (uint8_t)sine[i];
+    uint32_t at = 11;
+    if (size == SPK_HAPTIC_SIZE) {
+        out[0] = 0x32;
+    } else {
+        out[0] = 0x36;
+        out[at] = 0x90; out[at + 1] = 63;               // controller state
+        speaker_state(out + at + 2, true);
+        at += 65;
     }
-    out[142] = 0x93; out[143] = SPEAKER_OPUS_BYTES;     // speaker: one Opus frame
-    memcpy(out + 144, speaker_test_tone[tone], SPEAKER_OPUS_BYTES);
+    out[at] = 0x92; out[at + 1] = 64;                   // vibration: 32 stereo samples, signed 8 bit, 3 kHz
+    if (part != 2 && tone < 12) {
+        for (int i = 0; i < 32; ++i) out[at + 2 + 2 * i] = out[at + 3 + 2 * i] = (uint8_t)sine[i];
+    }
+    at += 66;
+    if (size == SPK_REPORT_SIZE) {
+        out[at] = 0x93; out[at + 1] = SPEAKER_OPUS_BYTES; // speaker: one Opus frame
+        memcpy(out + at + 2, speaker_test_tone[tone], SPEAKER_OPUS_BYTES);
+    }
 }
 
 static int set_link_capacity(BtDevice *dev, uint32_t target) {
@@ -2670,15 +2760,33 @@ static int set_link_capacity(BtDevice *dev, uint32_t target) {
 #define SPK_ERR_RAISE   0xCA000000U // | capacity error
 #define SPK_ERR_RESTORE 0xCB000000U
 
-static uint32_t speaker_send_audio(BtDevice *dev, uint8_t out[SPK_REPORT_SIZE]) {
+static uint32_t speaker_send(BtDevice *dev, uint8_t *out, uint32_t size) {
+    if (size <= BT_REPORT_CAPACITY) return (uint32_t)bt_send_output(dev, out, size);
     int cap_rc = set_link_capacity(dev, SPK_REPORT_SIZE);
     if (cap_rc != 0) return SPK_ERR_RAISE | ((uint32_t)cap_rc & 0xFFFFFFU);
-    uint32_t rc = (uint32_t)bt_send_output(dev, out, SPK_REPORT_SIZE);
+    uint32_t rc = (uint32_t)bt_send_output(dev, out, size);
     cap_rc = set_link_capacity(dev, BT_REPORT_CAPACITY);
     return cap_rc == 0 ? rc : SPK_ERR_RESTORE | ((uint32_t)cap_rc & 0xFFFFFFU);
 }
 
-static void speaker_test_stop(BtDevice *dev, const char *reason) {
+static void speaker_log_part(uint64_t now_us) {
+    uint32_t gaps = s_spk.sent > 1 ? s_spk.sent - 1 : 1;
+    daemon_log(LOG_LEVEL_INFO, "Speaker test part %u (%s, %u bytes): sent=%u/%u in %llu ms, delayed=%u, refused=%u, "
+               "gap avg=%llu.%llu ms max=%llu ms", s_spk.part + 1, spk_parts[s_spk.part].name, spk_parts[s_spk.part].size,
+               s_spk.sent, spk_parts[s_spk.part].reports, (unsigned long long)((now_us - s_spk.start_us) / 1000ULL),
+               s_spk.delayed, s_spk.refused, (unsigned long long)(s_spk.gap_sum_us / gaps / 1000ULL),
+               (unsigned long long)(s_spk.gap_sum_us / gaps % 1000ULL / 100ULL), (unsigned long long)(s_spk.gap_max_us / 1000ULL));
+}
+
+static void speaker_begin_part(uint32_t part, uint64_t start_us) {
+    uint8_t counter = s_spk.counter;
+    memset(&s_spk, 0, sizeof(s_spk));
+    s_spk.part = part;
+    s_spk.counter = counter;
+    s_spk.start_us = s_spk.next_us = start_us;
+}
+
+static void speaker_test_stop(BtDevice *dev, const char *reason, uint32_t error) {
     long route_rc = -1;
     int cap_rc = -1;
     if (dev) {
@@ -2686,9 +2794,9 @@ static void speaker_test_stop(BtDevice *dev, const char *reason) {
         if (dev->connected && dev->capacity_patched) route_rc = speaker_route(dev, false);
     }
     s_spk_address = 0;
-    daemon_log(LOG_LEVEL_INFO, "Speaker test %s: sent=%u, failed=%u, first_error=0x%08X, route_rc=0x%X, capacity_rc=%d",
-               reason, s_spk.sent, s_spk.failed, s_spk.first_error, (uint32_t)route_rc, cap_rc);
-    daemon_notify("OneFamily: speaker test %s (%u sent, %u failed)", reason, s_spk.sent, s_spk.failed);
+    daemon_log(LOG_LEVEL_INFO, "Speaker test %s: error=0x%08X, route_rc=0x%X, capacity_rc=%d",
+               reason, error, (uint32_t)route_rc, cap_rc);
+    daemon_notify("OneFamily: speaker test %s", reason);
 }
 
 static void speaker_test_start(uint64_t now_us) {
@@ -2716,13 +2824,12 @@ static void speaker_test_start(uint64_t now_us) {
         return;
     }
 
-    memset(&s_spk, 0, sizeof(s_spk));
     s_spk_address = dev->address;
     long route_rc = speaker_route(dev, true);
-    s_spk.next_us = now_us + 50000ULL;
+    speaker_begin_part(0, now_us + 100000ULL);
     daemon_log(LOG_LEVEL_INFO, "Speaker test started (route_rc=0x%X, report size %d)", (uint32_t)route_rc, SPK_REPORT_SIZE);
     daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
-    daemon_notify("OneFamily: speaker test. Part 1: beeps. Part 2: beeps and vibration");
+    daemon_notify("OneFamily: speaker test started (about 20 seconds)");
 }
 
 static void speaker_test_poll(uint64_t now_us) {
@@ -2732,33 +2839,44 @@ static void speaker_test_poll(uint64_t now_us) {
     }
     BtDevice *dev = bt_dev_find(s_spk_address);
     if (!dev || !dev->connected || !dev->capacity_patched) {
-        speaker_test_stop(dev, "interrupted");
+        speaker_test_stop(dev, "interrupted", 0);
         return;
     }
-    if (now_us > s_spk.next_us + 100000ULL) s_spk.next_us = now_us; // late: continue without a burst
 
-    // The loop runs every 4 ms, so usually one report is due every two or three calls
-    for (int n = 0; n < 2 && now_us >= s_spk.next_us; ++n) {
+    if (now_us >= s_spk.next_us && s_spk.sent < spk_parts[s_spk.part].reports) {
         uint8_t out[SPK_REPORT_SIZE];
-        speaker_build_frame(out, s_spk.frame, s_spk.frame >= SPK_PART_FRAMES, s_spk.counter++);
-        uint32_t rc = speaker_send_audio(dev, out);
+        uint32_t size = spk_parts[s_spk.part].size;
+        speaker_build_report(out, s_spk.part, s_spk.sent, s_spk.counter);
+        uint32_t rc = speaker_send(dev, out, size);
         if (rc == 0) {
-            s_spk.sent++;
-            s_spk.failed_in_a_row = 0;
-        } else {
-            if (s_spk.failed++ == 0) s_spk.first_error = rc;
-            // Stop at once if the limit was not restored (stopping tries again) or if the report is larger
-            // than the capacity (0x802F3709), where retrying cannot help
-            if ((rc & 0xFF000000U) == SPK_ERR_RESTORE || rc == 0x802F3709U || ++s_spk.failed_in_a_row >= SPK_MAX_FAILURES) {
-                speaker_test_stop(dev, "failed");
-                return;
+            if (s_spk.sent++ > 0) {
+                uint64_t gap = now_us - s_spk.accepted_us;
+                s_spk.gap_sum_us += gap;
+                if (gap > s_spk.gap_max_us) s_spk.gap_max_us = gap;
             }
-        }
-        s_spk.next_us += SPK_INTERVAL_US;
-        if (++s_spk.frame == SPK_PART_FRAMES) s_spk.next_us += SPK_PAUSE_US;
-        if (s_spk.frame == 2 * SPK_PART_FRAMES) {
-            speaker_test_stop(dev, "finished");
+            s_spk.accepted_us = now_us;
+            s_spk.counter++;
+            s_spk.retrying = false;
+            s_spk.next_us += SPK_INTERVAL_US;
+            // After a delay go on from here: catching up would send bursts
+            if (s_spk.next_us + SPK_INTERVAL_US < now_us) s_spk.next_us = now_us + SPK_INTERVAL_US;
+        } else if (rc == SPK_BUSY) {
+            s_spk.refused++;
+            if (!s_spk.retrying) s_spk.delayed++;
+            s_spk.retrying = true;              // same report again at the next call, 4 ms later
+        } else {
+            speaker_log_part(now_us);
+            speaker_test_stop(dev, "failed", rc);
             return;
+        }
+    }
+
+    if (s_spk.sent == spk_parts[s_spk.part].reports || now_us >= s_spk.start_us + SPK_PART_US) {
+        speaker_log_part(now_us);
+        if (s_spk.part + 1 == SPK_PARTS) {
+            speaker_test_stop(dev, "finished", 0);
+        } else {
+            speaker_begin_part(s_spk.part + 1, now_us + SPK_PAUSE_US);
         }
     }
 }

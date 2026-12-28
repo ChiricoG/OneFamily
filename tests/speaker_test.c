@@ -10,12 +10,12 @@ DaemonConfig g_daemon_config;
 PluginConfig g_config;
 static uint64_t now = 1000000;
 static bool requested, undeletable, shrunk;
-static uint32_t cap, error, kexecs, max_cap, cap_error, restore_error;
-static int audio, state, vibrating, last_seq;
-static uint64_t first_us, last_us, max_gap;
-static char last_log[512];
+static uint32_t cap, error, max_cap, cap_error, restore_error;
+static uint64_t busy_us, busy_until;             // how long the link stays busy after a report
+static int kexecs, sent[4], state, vibrating, last_seq;
+static char last_log[512], all_log[65536];
 
-void daemon_log(int l, const char *f, ...) { va_list a; va_start(a, f); vsnprintf(last_log, sizeof last_log, f, a); va_end(a); if (getenv("VERBOSE")) puts(last_log); }
+void daemon_log(int l, const char *f, ...) { va_list a; va_start(a, f); vsnprintf(last_log, sizeof last_log, f, a); va_end(a); if (strlen(all_log) + strlen(last_log) + 2 < sizeof all_log) { strcat(all_log, last_log); strcat(all_log, "\n"); } if (getenv("VERBOSE")) puts(last_log); }
 void daemon_notify(const char *f, ...) {}
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
@@ -50,28 +50,31 @@ long daemon_syscall(long n, ...) {
     assert(n == SYS_IOCTL && b == 0x80206232L);
     struct { uint64_t address; uint8_t *d; uint64_t size, id; } *r = (void *)c;
     uint8_t *d = r->d;
-    // The large limit also applies to input reports, so it may only be there while an audio report is sent
-    assert((cap == 398) == (r->size == 398 && !shrunk));
-    if (r->size > cap || error) { // a refused report uses up its sequence number
+    // The large limit also applies to input reports, so it may only be there while a large report is sent
+    assert((cap == 398) == (r->size > 78 && !shrunk));
+    if (r->size > cap || error || now < busy_until) { // a refused report uses up its sequence number
         last_seq = d[1] >> 4;
-        return r->size > cap ? 0x802F3709L : (long)error;
+        return r->size > cap ? 0x802F3709L : error ? (long)error : 0x802F3707L;
     }
     uint32_t crc; memcpy(&crc, d + r->size - 4, 4);
     assert(d[0] == r->id && !(d[1] & 0x0F) && crc == crc_reference(d, r->size - 4));
     assert(last_seq < 0 || (d[1] >> 4) == ((last_seq + 1) & 15)); last_seq = d[1] >> 4;
-    if (d[0] == 0x31) { assert(r->size == 78 && d[2] == 0x10); state++; return 0; }
-    assert(d[0] == 0x36 && r->size == 398);
+    busy_until = now + busy_us;
+    int part = (int)s_spk.part;
+    if (d[0] == 0x31) { assert(r->size == 78 && d[2] == 0x10); state++; if (s_spk_address && !part) sent[0]++; return 0; }
     // Blocks are contiguous: header, length, data; the rest up to the CRC is zero
-    static const uint8_t ids[4] = { 0x91, 0x90, 0x92, 0x93 }, len[4] = { 7, 63, 64, 200 };
-    int at = 2;
-    for (int i = 0; i < 4; i++) { assert(d[at] == ids[i] && d[at + 1] == len[i]); at += 2 + len[i]; }
-    for (; at < 394; at++) assert(!d[at]);
-    assert(d[10] == (uint8_t)audio && d[13 + 7] == 0x30 && d[13 + 5] == 0x64);
-    assert(!memcmp(d + 144, speaker_test_tone[audio % SPEAKER_TONE_FRAMES], 200) && d[144] == 0xF4);
-    bool vib = false; for (int i = 78; i < 142; i++) vib |= d[i] != 0;
-    if (vib) { assert(audio >= SPK_PART_FRAMES); vibrating++; }
-    if (!audio) first_us = now; else if (audio != SPK_PART_FRAMES && now - last_us > max_gap) max_gap = now - last_us;
-    last_us = now; audio++;
+    static const uint8_t ids[2][4] = { { 0x91, 0x92 }, { 0x91, 0x90, 0x92, 0x93 } }, len[2][4] = { { 7, 64 }, { 7, 63, 64, 200 } };
+    int audio = d[0] == 0x36, at = 2, vib_at = audio ? 78 : 13;
+    assert(audio ? r->size == 398 && part >= 2 : d[0] == 0x32 && r->size == 142 && part == 1);
+    for (int i = 0; i < (audio ? 4 : 2); i++) { assert(d[at] == ids[audio][i] && d[at + 1] == len[audio][i]); at += 2 + len[audio][i]; }
+    for (; at < (int)r->size - 4; at++) assert(!d[at]);
+    if (audio) {
+        assert(d[13 + 7] == 0x30 && d[13 + 5] == 0x64);
+        assert(!memcmp(d + 144, speaker_test_tone[sent[part] % SPEAKER_TONE_FRAMES], 200) && d[144] == 0xF4); // none skipped
+    }
+    bool vib = false; for (int i = vib_at; i < vib_at + 64; i++) vib |= d[i] != 0;
+    if (vib) { assert(part != 2); vibrating++; }
+    sent[part]++;
     return 0;
 }
 
@@ -80,50 +83,61 @@ static void reset(uint32_t fw) {
     s_current_fw_bcd = fw; s_bt_fd = 3; g_daemon_config.dualsense_bt_mode = 1;
     dev = &s_devices[0]; bt_device_init_entry(dev);
     dev->address = 0x112233445566; dev->connected = dev->capacity_patched = dev->initialized_output = true;
-    dev->original_capacity = 78; cap = 78; error = cap_error = 0; shrunk = false; max_cap = kexecs = 0; undeletable = false;
-    audio = state = vibrating = 0; last_seq = -1; max_gap = 0;
+    dev->original_capacity = 78; cap = 78; error = cap_error = restore_error = 0; shrunk = undeletable = false;
+    max_cap = 0; kexecs = state = vibrating = 0; last_seq = -1; memset(sent, 0, sizeof sent); busy_us = busy_until = 0;
+    all_log[0] = 0;
 }
 static void run(uint64_t us) { for (uint64_t end = now + us; now < end; now += 4000) { speaker_test_poll(now); assert(cap == 78); } }
+static void start(void) { requested = true; while (!s_spk_address) run(4000); sent[0] = 0; }
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     // Not requested: nothing is sent and the capacity never changes
-    reset(0x0900); run(10000000); assert(!kexecs && !audio && !state);
+    reset(0x0900); run(10000000); assert(!kexecs && !state);
 
-    // Requested: runs once, in real time, and restores the capacity
-    requested = true; run(12000000);
-    assert(audio == 2 * SPK_PART_FRAMES && state == 2 && vibrating == 14 * 12);
-    assert(max_cap == 398 && cap == 78 && kexecs == 2 * (uint32_t)audio + 1 && !s_spk_address && !requested);
-    double period = (double)(last_us - first_us - SPK_PAUSE_US) / (audio - 1);
-    printf("reports=%d, average period %.1f us, longest gap %llu us\n", audio, period, (unsigned long long)max_gap);
-    assert(period > 10640 && period < 10700 && max_gap <= 16000);
-    run(10000000); assert(audio == 2 * SPK_PART_FRAMES);
+    // Free link: every part is complete, in real time, and the capacity is restored
+    uint64_t t0; reset(0x0900); start(); t0 = now; while (s_spk_address) run(4000);
+    assert(sent[0] == 100 && sent[1] == 200 && sent[2] == 280 && sent[3] == 280 && !requested);
+    assert(vibrating == 10 * 12 + 14 * 12 && max_cap == 398 && cap == 78);
+    assert(now - t0 < 12500000 && strstr(all_log, "sent=280/280") && strstr(all_log, "gap avg=10.6 ms max=12 ms"));
+    int k = kexecs; run(10000000); assert(kexecs == k);
+
+    // Link busy for 60 ms after each report, as in the first console test: nothing is skipped, only slower
+    reset(0x0900); busy_us = 58000; start(); t0 = now; while (s_spk_address) run(4000);
+    printf("busy link: %d %d %d %d reports in %.1f s\n", sent[0], sent[1], sent[2], sent[3], (now - t0) / 1e6);
+    assert(sent[2] > 75 && sent[3] > 75 && now - t0 < 24000000);
+    assert(strstr(all_log, "gap avg=60.0 ms max=60 ms") && strstr(last_log, "finished"));
 
     // Rumble is held back during the test and works again afterwards
-    reset(0x0900); requested = true; run(2000000); assert(s_spk_address);
-    int s = state; bt_send_rumble_dev(dev, 9, 9, NULL); assert(state == s);
+    reset(0x0900); start(); run(400000); int s = state; bt_send_rumble_dev(dev, 9, 9, NULL); assert(state == s);
     // Controller lost in the middle: stops and restores
     dev->connected = false; run(8000); assert(!s_spk_address && cap == 78);
     dev->connected = true; bt_send_rumble_dev(dev, 9, 9, NULL); assert(state == s + 1);
 
-    // A busy link is retried, a permanent error ends the test, a refused size ends it at once
-    reset(0x0900); requested = true; run(2000000); error = 0x802F3707; run(100000); assert(s_spk_address);
-    s_spk.counter = (uint8_t)audio; s_spk.frame = audio; error = 0; run(100000); assert(s_spk_address);
-    error = 0x802F3707; run(400000); assert(!s_spk_address && cap == 78 && strstr(last_log, "failed") && strstr(last_log, "0x802F3707"));
-    reset(0x0900); requested = true; run(2000000); shrunk = true; run(20000); assert(!s_spk_address && strstr(last_log, "0x802F3709"));
-    // The link is gone from the kernel table: nothing large is sent, the test ends
-    reset(0x0900); requested = true; run(2000000); cap_error = 2; int a = audio; run(400000);
-    assert(!s_spk_address && audio == a && strstr(last_log, "0xCA000002"));
+    // Any error other than "busy" ends the test at once and restores the capacity
+    reset(0x0900); start(); run(400000); error = 0x802F3708; run(40000);
+    assert(!s_spk_address && cap == 78 && strstr(last_log, "failed") && strstr(last_log, "0x802F3708"));
+    reset(0x0900); start(); run(5000000); shrunk = true; run(20000); assert(!s_spk_address && strstr(last_log, "0x802F3709"));
+    reset(0x0900); start(); run(5000000); cap_error = 2; run(20000); assert(!s_spk_address && strstr(last_log, "0xCA000002"));
+    reset(0x0900); start(); run(5000000); restore_error = 5; run(20000);
+    assert(!s_spk_address && cap == 78 && strstr(last_log, "0xCB000005"));
 
-    // The normal limit could not be restored: ends at once and restores it on the way out
-    reset(0x0900); requested = true; run(2000000); restore_error = 5; run(100000);
-    assert(!s_spk_address && cap == 78 && strstr(last_log, "failed=1,") && strstr(last_log, "0xCB000005"));
+    // Two reports, then silence (#120, #125): logged once, with a single new calibration request
+    reset(0x0900); dev->last_input_time = now; dev->reports_seen = 2; dev->calibration_requested = dev->calibration_valid = true;
+    bt_check_silence(dev, now + 2900000); assert(!strstr(all_log, "no input") && dev->calibration_requested);
+    bt_note_output(dev, 0x802F3707); bt_note_output(dev, 0x802F3707); assert(strstr(last_log, "0x802F3707 (ok=0, busy=1"));
+    bt_check_silence(dev, now + 3100000);
+    assert(strstr(last_log, "no input for 3 s (reports=2") && strstr(last_log, "busy=2") && !dev->calibration_requested);
+    dev->calibration_requested = true; all_log[0] = 0;
+    bt_check_silence(dev, now + 3200000); assert(!all_log[0]);
+    dev->last_input_time = now + 4000000; bt_check_silence(dev, now + 4000000);           // input again, then silent again
+    bt_check_silence(dev, now + 7100000); assert(all_log[0] && dev->calibration_requested);
 
     // Other firmwares and Safe Mode: the request is removed and nothing is written
-    reset(0x1250); requested = true; run(5000000); assert(!kexecs && !audio && !requested);
-    reset(0x0900); dev->capacity_patched = false; requested = true; run(5000000); assert(!kexecs && !audio && !requested);
+    reset(0x1250); requested = true; run(5000000); assert(!kexecs && !state && !requested);
+    reset(0x0900); dev->capacity_patched = false; requested = true; run(5000000); assert(!kexecs && !state && !requested);
     // A request file that cannot be deleted never starts the test (last: it turns the check off)
-    reset(0x0900); requested = undeletable = true; run(9000000); assert(!kexecs && !audio);
+    reset(0x0900); requested = undeletable = true; run(9000000); assert(!kexecs && !state);
     puts("speaker_test: OK");
     return 0;
 }

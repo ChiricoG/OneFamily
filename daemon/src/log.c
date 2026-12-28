@@ -76,7 +76,12 @@ void daemon_log(int level, const char *fmt, ...) {
     va_end(args);
 
     char full_msg[600];
-    snprintf(full_msg, sizeof(full_msg), "[%s] %s\n", level_to_str(level), buffer);
+    static uint64_t s_start_us = 0;
+    uint64_t now_us = daemon_sys_time_us();
+    if (s_start_us == 0) s_start_us = now_us;
+    uint64_t ms = (now_us - s_start_us) / 1000ULL; // time since the daemon started
+    snprintf(full_msg, sizeof(full_msg), "[%s] [%llu.%03llu] %s\n", level_to_str(level),
+             (unsigned long long)(ms / 1000ULL), (unsigned long long)(ms % 1000ULL), buffer);
     size_t len = strlen(full_msg);
 
     if (g_log_fd < 0) {

@@ -2,6 +2,18 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [v1.2.5-beta3] - Not released yet
+
+### Diagnostics
+- **Silent DualSense Connections (Issues #120, #125)**: Known problem, not fixed yet: some connections deliver two input reports and then nothing. `onefamily.log` now has timestamps, the first output results of each connection (including "link busy", which was discarded silently), the first input reports of every reconnection, and a summary after 3 seconds without input. The calibration is then requested once more, to check that the controller still answers.
+- **DualSense Speaker Test (Issue #154)**: The first run on FW 9.00 was silent: 459 of 560 reports were refused because the link was busy. The test now repeats a refused report instead of skipping it and measures the wait for 78, 142 and 398 byte reports. Still FW 9.00 only and off unless requested.
+
+### Confirmed on Hardware
+- **Two DualSense Controllers over Bluetooth (Issue #150)**: Working in a game on FW 14.02 (@IceBorz). Connecting them can still take many attempts.
+- **Twin USB Adapter and Multi-Pad Fix (Issue #152)**: Both ports, profile switching and in-game rumble on FW 14.00 (@pedrond654).
+
+---
+
 ## [v1.2.5-beta2] - Pre-release (2026-12-28)
 
 ### Companion App
