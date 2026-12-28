@@ -108,12 +108,15 @@ typedef struct {
     uint8_t  silence_count;
     bool     silent;
     bool     silence_probed;
+    bool     link_logged;
+    uint64_t diag_start_us;   // start of this connection
 } BtDevice;
 
 static BtDevice s_devices[BT_MAX_DEVICES];
 
 static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, const uint8_t color[3]);
 static int apply_controller_capacity(BtDevice* dev, int restore);
+static void bt_log_link_state(BtDevice *dev, const char *when);
 
 static void speaker_test_poll(uint64_t now_us);
 
@@ -125,7 +128,8 @@ static void bt_link_diag_reset(BtDevice *dev) {
     dev->out_ok = dev->out_busy = dev->out_error = 0;
     dev->last_out_rc = 0;
     dev->out_logged = dev->silence_count = 0;
-    dev->silent = dev->silence_probed = false;
+    dev->silent = dev->silence_probed = dev->link_logged = false;
+    dev->diag_start_us = daemon_sys_time_us();
 }
 
 // Counts output results and logs the first one and the first changes. 0x802F3707 means link busy.
@@ -146,6 +150,11 @@ static void bt_note_output(BtDevice *dev, uint32_t rc) {
 // link, and ask for the calibration once more: an answer shows that the control channel still works.
 static void bt_check_silence(BtDevice *dev, uint64_t now_us) {
     if (!dev->address || !dev->connected) return;
+    if (dev->diag_start_us == 0) dev->diag_start_us = now_us;
+    if (!dev->link_logged && now_us >= dev->diag_start_us + 2000000ULL) {
+        dev->link_logged = true;
+        bt_log_link_state(dev, "2 s after connecting"); // to compare working and silent connections
+    }
     if (now_us < dev->last_input_time + 3000000ULL) {
         dev->silent = false;
         return;
@@ -159,6 +168,7 @@ static void bt_check_silence(BtDevice *dev, uint64_t now_us) {
                (unsigned long long)dev->address, dev->reports_seen, dev->last_ev_type, dev->last_ioctl_rc,
                dev->extended_mode, dev->out_ok, dev->out_busy, dev->out_error, dev->last_out_rc,
                dev->calibration_valid, probe ? ", asking again" : "");
+    bt_log_link_state(dev, "silent");
     if (probe) {
         dev->silence_probed = true;
         dev->calibration_requested = false;
@@ -1168,6 +1178,85 @@ static int controller_capacity(void* thread, struct CapacityArgs* args) {
         __asm__ volatile("pushq %0; popfq" :: "r"(flags) : "memory", "cc");
     }
     return rc;
+}
+
+// Read-only copy of the link fields checked by the kernel input path on FW 9.00 before a report reaches
+// /dev/bt (analysis in Issue #154). Used only with a verified context offset.
+struct LinkState {
+    uint32_t flags;       // link + 0x18: bits 22/23 = allowlisted, bit 24 = output busy
+    uint32_t state;       // link + 0x121C: two state bytes, the rest is informative
+    uint64_t timestamp;   // link + 0x1220
+    uint32_t request;     // link + 0x1570: last feature request type
+    uint32_t capacity;    // link + 0x1574
+};
+
+struct LinkStateRequest {
+    uint64_t address;
+    uint32_t lock_off, unlock_off, ctx_off;
+    uint32_t count;             // Output: links with this address
+    struct LinkState links[2];  // Output
+};
+
+struct LinkStateArgs {
+    void* function;
+    struct LinkStateRequest* request;
+};
+
+static inline __attribute__((always_inline)) void copy_link_state(const uint8_t *context, struct LinkStateRequest *r) {
+    for (uint32_t offset = 0x42A8; offset < 0x185A0; offset += 0x1588) {
+        const uint8_t *link = context + offset;
+        if (*(const volatile uint64_t*)(link + 0x30) != r->address) continue;
+        if (r->count < 2) {
+            struct LinkState *s = &r->links[r->count];
+            s->flags = *(const volatile uint32_t*)(link + 0x18);
+            s->state = *(const volatile uint32_t*)(link + 0x121C);
+            s->timestamp = *(const volatile uint64_t*)(link + 0x1220);
+            s->request = *(const volatile uint32_t*)(link + 0x1570);
+            s->capacity = *(const volatile uint32_t*)(link + 0x1574);
+        }
+        r->count++;
+    }
+}
+
+static int read_link_state(void* thread, struct LinkStateArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct LinkStateRequest* r = args->request;
+    if (!r->address || !r->ctx_off || !r->lock_off || !r->unlock_off) return 22;
+
+    int (*lock)(void) = (void*)(base + r->lock_off);
+    int (*unlock)(int) = (void*)(base + r->unlock_off);
+    int rc = lock();
+    if (rc) return rc;
+    const uint8_t* context = *(void**)(base + r->ctx_off);
+    if (context && ((uint64_t)context >> 48) == 0xFFFF) copy_link_state(context, r);
+    unlock(0);
+    return r->count ? 0 : 2;
+}
+
+static void bt_log_link_state(BtDevice *dev, const char *when) {
+    uint32_t ctx_off = verified_ctx_off(s_current_fw_bcd);
+    if (!ctx_off || !s_discovered_lock || !s_discovered_unlock) return;
+    static struct LinkStateRequest req; // written from Ring 0
+    memset(&req, 0, sizeof(req));
+    req.address = dev->address;
+    req.lock_off = s_discovered_lock;
+    req.unlock_off = s_discovered_unlock;
+    req.ctx_off = ctx_off;
+    long rc = daemon_syscall(SYS_KEXEC, (long)read_link_state, (long)&req, 0);
+    if (rc != 0) {
+        daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): link state (%s): rc=%ld",
+                   (unsigned long long)dev->address, when, rc);
+    }
+    for (uint32_t i = 0; rc == 0 && i < req.count && i < 2; ++i) {
+        daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): link state (%s) %u/%u: flags=0x%08X, state=0x%08X, "
+                   "time=0x%llX, request=0x%X, capacity=%u", (unsigned long long)dev->address, when, i + 1, req.count,
+                   req.links[i].flags, req.links[i].state, (unsigned long long)req.links[i].timestamp,
+                   req.links[i].request, req.links[i].capacity);
+    }
 }
 
 // Crash guard for Extended (Experimental): a marker is on disk from before the first kernel write until

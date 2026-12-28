@@ -12,7 +12,7 @@ static uint64_t now = 1000000;
 static bool requested, undeletable, shrunk;
 static uint32_t cap, error, max_cap, cap_error, restore_error;
 static uint64_t busy_us, busy_until;             // how long the link stays busy after a report
-static int kexecs, sent[4], state, vibrating, last_seq;
+static int snapshots, kexecs, sent[4], state, vibrating, last_seq;
 static char last_log[512], all_log[65536];
 
 void daemon_log(int l, const char *f, ...) { va_list a; va_start(a, f); vsnprintf(last_log, sizeof last_log, f, a); va_end(a); if (strlen(all_log) + strlen(last_log) + 2 < sizeof all_log) { strcat(all_log, last_log); strcat(all_log, "\n"); } if (getenv("VERBOSE")) puts(last_log); }
@@ -39,6 +39,18 @@ long daemon_syscall(long n, ...) {
     va_list v; va_start(v, n); long a = va_arg(v, long), b = va_arg(v, long), c = va_arg(v, long); va_end(v);
     if (n == SYS_SYNC || n == SYS_FSYNC) return 0;
     if (n == SYS_KEXEC) {
+        if (a == (long)read_link_state) { // two entries for the same address, one of another controller
+            static uint8_t ctx[0x185A0]; struct LinkStateRequest *q = (struct LinkStateRequest *)b;
+            assert(q->ctx_off == 0x2613DB0 && q->lock_off && q->unlock_off);
+            memset(ctx, 0, sizeof ctx);
+            for (int i = 0; i < 3; i++) {
+                uint8_t *l = ctx + 0x42A8 + (i == 2 ? 13 : i) * 0x1588; uint64_t addr = i == 1 ? 5 : q->address;
+                memcpy(l + 0x30, &addr, 8); uint32_t v = 0x800000 + i; memcpy(l + 0x18, &v, 4);
+                v = 0x0201; memcpy(l + 0x121C, &v, 4); v = 78; memcpy(l + 0x1574, &v, 4);
+            }
+            copy_link_state(ctx, q); snapshots++;
+            return q->count ? 0 : 2;
+        }
         assert(a == (long)controller_capacity);
         struct CapacityRequest *r = (struct CapacityRequest *)b;
         assert(r->ctx_off == 0x2613DB0 && !requested && (r->target == 78 || r->target == 398));
@@ -123,15 +135,19 @@ int main(void) {
     assert(!s_spk_address && cap == 78 && strstr(last_log, "0xCB000005"));
 
     // Two reports, then silence (#120, #125): logged once, with a single new calibration request
-    reset(0x0900); dev->last_input_time = now; dev->reports_seen = 2; dev->calibration_requested = dev->calibration_valid = true;
+    reset(0x0900); dev->diag_start_us = now; s_discovered_lock = 0x5A3000; s_discovered_unlock = 0x5A3080; snapshots = 0; dev->last_input_time = now; dev->reports_seen = 2; dev->calibration_requested = dev->calibration_valid = true;
     bt_check_silence(dev, now + 2900000); assert(!strstr(all_log, "no input") && dev->calibration_requested);
     bt_note_output(dev, 0x802F3707); bt_note_output(dev, 0x802F3707); assert(strstr(last_log, "0x802F3707 (ok=0, busy=1"));
     bt_check_silence(dev, now + 3100000);
-    assert(strstr(last_log, "no input for 3 s (reports=2") && strstr(last_log, "busy=2") && !dev->calibration_requested);
+    assert(snapshots == 2 && strstr(last_log, "(silent) 2/2: flags=0x00800002, state=0x00000201") && strstr(last_log, "capacity=78"));
+    assert(strstr(all_log, "no input for 3 s (reports=2") && strstr(all_log, "busy=2") && !dev->calibration_requested);
     dev->calibration_requested = true; all_log[0] = 0;
     bt_check_silence(dev, now + 3200000); assert(!all_log[0]);
     dev->last_input_time = now + 4000000; bt_check_silence(dev, now + 4000000);           // input again, then silent again
     bt_check_silence(dev, now + 7100000); assert(all_log[0] && dev->calibration_requested);
+
+    // Kernel memory is not read on firmwares without a verified offset
+    s_current_fw_bcd = 0x1402; snapshots = 0; bt_log_link_state(dev, "x"); assert(!snapshots);
 
     // Other firmwares and Safe Mode: the request is removed and nothing is written
     reset(0x1250); requested = true; run(5000000); assert(!kexecs && !state && !requested);
