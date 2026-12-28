@@ -259,6 +259,21 @@ Please **follow the Bug Report template**
 .\build_app.ps1
 ```
 
+### Build Commands (Linux x86_64)
+
+```bash
+# Host tools (Ubuntu / Debian)
+sudo apt-get install clang lld python3 curl dotnet-runtime-8.0
+
+# 1. Download the pinned OpenOrbis toolchain (v0.5.4) into tools/ - first time only
+./scripts/setup_toolchain.sh
+
+# 2. Build the daemon and the Companion App PKG (or only the daemon: ./build.sh daemon)
+./build.sh
+```
+
+`build.sh` always packages the daemon it has just compiled and leaves the tracked `app/assets/payload/onefamily.bin` untouched. For a release, copy `bin/onefamily.bin` over it before committing.
+
 The compiled binaries will be output to:
 - `bin/onefamily.bin` (Daemon payload)
 - `bin/onefamily_companion.pkg` (PS4 Companion Package)
