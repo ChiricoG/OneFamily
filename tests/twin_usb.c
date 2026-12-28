@@ -504,7 +504,11 @@ int main(void) {
     assert(generic_hid_parse_report(a, 8, &out, &s_trans_cfg) == 1);
     assert(generic_hid_parse_report(b, 8, &out, &s_trans_cfg) == 0);
     collections = 2;
+    // Other devices with two identical collections are two-player encoders (#144):
+    // player 1 needs no Cross hold and player 2 is reported as port 2.
     assert(generic_hid_setup(g_dev_handle, 0x1234, 1, 0, control));
-    assert(generic_hid_parse_report(b, 8, &out, &s_trans_cfg) == 0);
+    assert(!generic_hid_is_twin() && generic_hid_is_dual() && primary_needs_slot());
+    assert(generic_hid_parse_report(a, 8, &out, &s_trans_cfg) == 1);
+    assert(generic_hid_parse_report(b, 8, &out, &s_trans_cfg) == 2);
     puts("Twin USB tests passed");
 }

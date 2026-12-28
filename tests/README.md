@@ -20,3 +20,18 @@ The power tests cover the five-second hold boundary, short taps, interrupted inp
 On a console, boot with the adapter attached and leave both pads idle. Verify that no user picker appears. Join with port 2 first, then port 1. Disconnect each in turn, including the last active pad. Verify that both stay idle until another button press. Verify separate players in a local multiplayer game, independent in-game rumble and a clean reconnect after unplugging the adapter.
 
 The shortcut tests cover both PS release orders and independent direction input. Gain tests check every pair of motor values on both ports at 150 percent for auto mode and the single-port template. They also cover invalid values, reload defaults, disabled rumble and single-pad isolation.
+
+## Multiple USB controllers host test
+
+`multi_usb.c` runs the real driver, detection and HID parser on a simulated USB bus. Build it like the test above, adding `daemon/src/controller_detect.c`:
+
+```sh
+gcc -std=gnu11 -O1 -g -w -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -no-pie -fsanitize=address,undefined -Idaemon/include -Iinclude \
+    -idirafter "$OO_PS4_TOOLCHAIN/include" -idirafter "$OO_PS4_TOOLCHAIN/include/orbis/_types" \
+    tests/multi_usb.c daemon/src/generic_hid.c daemon/src/translator.c \
+    daemon/src/controller_detect.c -o /tmp/onefamily-multi
+/tmp/onefamily-multi
+```
+
+It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder and the `multi_usb = 0` setting. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.

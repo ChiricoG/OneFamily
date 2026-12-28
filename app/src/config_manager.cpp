@@ -211,6 +211,8 @@ bool ConfigManager::load() {
                     }
                 } else if (strcasecmp(key.c_str(), "disable_speaker") == 0) {
                     config.disable_speaker = (atoi(val.c_str()) != 0) ? 1 : 0;
+                } else if (strcasecmp(key.c_str(), "multi_usb") == 0) {
+                    config.multi_usb = (atoi(val.c_str()) != 0) ? 1 : 0;
                 } else if (strcasecmp(key.c_str(), "dualsense_bt_mode") == 0 || strcasecmp(key.c_str(), "bt_mode") == 0) {
                     int v = atoi(val.c_str());
                     if (v >= 0 && v < (int)DS_BT_MODE_OPTIONS.size()) config.ds_bt_mode = v;
@@ -279,6 +281,7 @@ bool ConfigManager::save() {
         "enable_notifications = %d\n"
         "back_button_action = %s\n"
         "disable_speaker = %d\n"
+        "multi_usb = %d\n"
         "\n"
         "[Remap]\n"
         "swap_triggers_bumpers = %d\n"
@@ -301,6 +304,7 @@ bool ConfigManager::save() {
         notify_val,
         back_val,
         config.disable_speaker ? 1 : 0,
+        config.multi_usb ? 1 : 0,
         swap_val,
         switch_val,
         config.combo_modifier_index,

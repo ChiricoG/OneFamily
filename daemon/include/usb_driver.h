@@ -19,11 +19,13 @@ typedef struct {
     uint16_t wMaxPacketSize;
 } UsbControllerState;
 
-extern UsbControllerState g_usb_state;
-
 int  usb_driver_init(void);
 void usb_driver_shutdown(void);
 bool usb_driver_is_connected(void);
+// True while any connected controller polls faster than 250 Hz (bInterval 1..3 ms)
+bool usb_driver_has_high_polling(void);
+// Reload the HID mapping of every connected Generic HID controller; false if there is none
+bool usb_driver_reload_hid_profiles(void);
 void usb_driver_poll_step(void);
 void usb_driver_send_rumble(uint8_t large_motor, uint8_t small_motor);
 void usb_driver_reload_remap(void);

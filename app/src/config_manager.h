@@ -21,6 +21,7 @@ struct AppConfig {
     int back_button_index;   // 0 = Share, 1 = Touchpad Click
     int combo_modifier_index;// 0 = Share (Deferred), 1 = L3 Click, 2 = Disabled
     int disable_speaker;     // 0 = Enabled, 1 = Mute USB DS4 Speaker (INI-only)
+    int multi_usb;           // 1 = Up to 4 USB controllers, 0 = First one only (INI-only)
 
     // [DualSense]
     int ds_bt_mode;         // 0=Safe Mode (10-byte Report 0x01), 1=Extended Mode (78-byte Report 0x31)
@@ -47,6 +48,7 @@ struct AppConfig {
         back_button_index = 0;   // Share
         combo_modifier_index = 0;// Share (Deferred)
         disable_speaker = 0;     // Enabled
+        multi_usb = 1;           // Enabled
         ds_bt_mode = 1;          // Extended Mode (78-byte Report 0x31)
         ds_lightbar_mode = 0;
         ds_lightbar_color = 0;

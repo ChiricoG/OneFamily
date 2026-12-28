@@ -21,14 +21,7 @@
 #include <string.h>
 #include "daemon_syscalls.h"
 
-UsbControllerState g_usb_state;
-
 static int g_hUsbd = 0;
-static libusb_device_handle *g_dev_handle = NULL;
-static libusb_device *g_cur_dev = NULL;
-static int g_claimed_interface = -1;
-static int s_claimed_kbd_interface = -1;
-static uint8_t s_xboxone_guide = 0;
 static const char* controller_type_to_str(ControllerType type);
 static const char* controller_type_to_id(ControllerType type);
 
@@ -54,6 +47,8 @@ typedef int32_t (*sceUsbdSetInterfaceAltSetting_t)(libusb_device_handle*, int32_
 typedef int32_t (*sceUsbdGetConfiguration_t)(libusb_device_handle*, int32_t*);
 typedef int32_t (*sceUsbdSetConfiguration_t)(libusb_device_handle*, int32_t);
 typedef int32_t (*sceUsbdGetConfigDescriptor_t)(libusb_device*, uint8_t, struct libusb_config_descriptor**);
+typedef uint8_t (*sceUsbdGetBusNumber_t)(libusb_device*);
+typedef uint8_t (*sceUsbdGetDeviceAddress_t)(libusb_device*);
 
 static sceUsbdInit_t                       p_sceUsbdInit = NULL;
 static sceUsbdExit_t                       p_sceUsbdExit = NULL;
@@ -76,6 +71,8 @@ static sceUsbdSetInterfaceAltSetting_t     p_sceUsbdSetInterfaceAltSetting = NUL
 static sceUsbdGetConfiguration_t           p_sceUsbdGetConfiguration = NULL;
 static sceUsbdSetConfiguration_t           p_sceUsbdSetConfiguration = NULL;
 static sceUsbdGetConfigDescriptor_t        p_sceUsbdGetConfigDescriptor = NULL;
+static sceUsbdGetBusNumber_t               p_sceUsbdGetBusNumber = NULL;
+static sceUsbdGetDeviceAddress_t           p_sceUsbdGetDeviceAddress = NULL;
 
 int32_t usbd_get_active_config_descriptor(libusb_device* dev, struct libusb_config_descriptor** config) {
     if (p_sceUsbdGetActiveConfigDescriptor && p_sceUsbdGetActiveConfigDescriptor(dev, config) == 0 && *config) {
@@ -126,6 +123,8 @@ static int load_usbd(void) {
     daemon_sys_dlsym(g_hUsbd, "sceUsbdGetConfiguration", (void**)&p_sceUsbdGetConfiguration);
     daemon_sys_dlsym(g_hUsbd, "sceUsbdSetConfiguration", (void**)&p_sceUsbdSetConfiguration);
     daemon_sys_dlsym(g_hUsbd, "sceUsbdGetConfigDescriptor", (void**)&p_sceUsbdGetConfigDescriptor);
+    daemon_sys_dlsym(g_hUsbd, "sceUsbdGetBusNumber", (void**)&p_sceUsbdGetBusNumber);
+    daemon_sys_dlsym(g_hUsbd, "sceUsbdGetDeviceAddress", (void**)&p_sceUsbdGetDeviceAddress);
 
     if (p_sceUsbdInit) {
         p_sceUsbdInit();
@@ -134,17 +133,114 @@ static int load_usbd(void) {
     return 0;
 }
 
-static int s_logged_first_report = 0;
-static int s_logged_x360_report = 0;
-static int s_logged_xone_report = 0;
-static int s_logged_generic_report = 0;
-static int s_last_guide_pressed = 0;
-static int s_consecutive_disconnects = 0;
-static int s_consecutive_transfer_errors = 0;
-static int s_consecutive_timeouts = 0;
-static int s_x360_ep_out_stalls = 0;
-static int s_xone_ep_out_stalls = 0;
-static int s_x360_wireless_present = -1;
+// One virtual pad fed by a USB controller. Two-port adapters use two of them.
+typedef struct {
+    int slot;
+    OrbisPadData last;
+    bool share_combo_active, share_was_down, share_hold_forwarded;
+    uint64_t share_down_since_us, share_tap_until_us;
+    uint64_t last_report_us;
+    // Only the twin adapter waits for a deliberate Cross hold before joining.
+    enum { PORT_WAIT_RELEASE, PORT_DEFAULT, PORT_JOINING } state;
+    uint64_t wake_since_us, join_us, retry_us, chord_since_us, touch_until_us;
+    bool suppress_chord, suppress_wake, ps_chord_down;
+} UsbPad;
+
+typedef struct {
+    uint32_t src_bit;
+    uint32_t dst_bit;
+} ButtonRemapRule;
+
+#define MAX_REMAP_RULES 32
+
+// Everything that belongs to one physical USB controller (Issues #137, #144)
+typedef struct {
+    UsbControllerState usb;
+    libusb_device_handle *handle;
+    libusb_device *dev;
+    uint8_t bus, address;
+    int claimed_interface, claimed_kbd_interface;
+    UsbPad primary, secondary;
+    ButtonRemapRule remap_rules[MAX_REMAP_RULES];
+    int remap_rule_count;
+
+    int logged_first_report, logged_x360_report, logged_xone_report, logged_generic_report;
+    uint32_t last_switch_buttons, last_stadia_buttons;
+    int last_guide_pressed;
+    uint8_t xboxone_guide;
+    int consecutive_disconnects, consecutive_transfer_errors, consecutive_timeouts;
+    int x360_ep_out_stalls, xone_ep_out_stalls, ds4_ep_out_stalls;
+    int x360_wireless_present;
+    bool switch_pro_full_mode, switch_pro_clone_handshake_tried;
+
+    // When the controller was connected, to suppress spurious notifications for multi-mode
+    // controllers that re-enumerate (e.g. Trust GXT Muta 542 DS4->Switch Pro).
+    uint64_t connect_time_us;
+    bool is_reenum_ds4; // true when DS4 third-party claimed as re-enum step
+} UsbDevice;
+
+#define USB_DEVICE_INIT { .claimed_interface = -1, .claimed_kbd_interface = -1, .x360_wireless_present = -1, \
+                          .primary = { .slot = -1 }, .secondary = { .slot = -1 } }
+
+static UsbDevice s_devices[USB_MAX_CONTROLLERS] = { [0 ... USB_MAX_CONTROLLERS - 1] = USB_DEVICE_INIT };
+static UsbDevice *s_usb = &s_devices[0];
+
+// The driver code below works on the selected controller through these names.
+#define g_usb_state                        (s_usb->usb)
+#define g_dev_handle                       (s_usb->handle)
+#define g_cur_dev                          (s_usb->dev)
+#define g_claimed_interface                (s_usb->claimed_interface)
+#define s_claimed_kbd_interface            (s_usb->claimed_kbd_interface)
+#define s_primary                          (s_usb->primary)
+#define s_secondary                        (s_usb->secondary)
+#define s_remap_rules                      (s_usb->remap_rules)
+#define s_remap_rule_count                 (s_usb->remap_rule_count)
+#define s_logged_first_report              (s_usb->logged_first_report)
+#define s_logged_x360_report               (s_usb->logged_x360_report)
+#define s_logged_xone_report               (s_usb->logged_xone_report)
+#define s_logged_generic_report            (s_usb->logged_generic_report)
+#define s_last_sw_btn                      (s_usb->last_switch_buttons)
+#define s_last_stadia_btn                  (s_usb->last_stadia_buttons)
+#define s_last_guide_pressed               (s_usb->last_guide_pressed)
+#define s_xboxone_guide                    (s_usb->xboxone_guide)
+#define s_consecutive_disconnects          (s_usb->consecutive_disconnects)
+#define s_consecutive_transfer_errors      (s_usb->consecutive_transfer_errors)
+#define s_consecutive_timeouts             (s_usb->consecutive_timeouts)
+#define s_x360_ep_out_stalls               (s_usb->x360_ep_out_stalls)
+#define s_xone_ep_out_stalls               (s_usb->xone_ep_out_stalls)
+#define s_ds4_ep_out_stalls                (s_usb->ds4_ep_out_stalls)
+#define s_x360_wireless_present            (s_usb->x360_wireless_present)
+#define s_switch_pro_full_mode             (s_usb->switch_pro_full_mode)
+#define s_switch_pro_clone_handshake_tried (s_usb->switch_pro_clone_handshake_tried)
+#define s_usb_connect_time_us              (s_usb->connect_time_us)
+#define s_usb_is_reenum_ds4                (s_usb->is_reenum_ds4)
+
+// Full scan passes left after a topology change while a controller is already connected
+#define USB_EXTRA_SCAN_PASSES 4
+static int s_scan_passes_left = 0;
+
+static void usb_select(int device) {
+    s_usb = &s_devices[device];
+    generic_hid_select(device);
+    translator_select(device);
+}
+
+static int usb_selected(void) {
+    return (int)(s_usb - s_devices);
+}
+
+static int usb_active_count(void) {
+    int count = 0;
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        if (s_devices[i].usb.connected && s_devices[i].handle) count++;
+    }
+    return count;
+}
+
+// Virtual pad device_key: controller index and port (1 or 2). The first controller keeps keys 0 and 1.
+static uint64_t usb_pad_key(int port) {
+    return (uint64_t)usb_selected() * 2 + (port == 2 ? 1 : 0);
+}
 
 static void write_status_file(bool connected, ControllerType type, uint16_t vid, uint16_t pid, const char* name, int nbuttons) {
     daemon_sys_mkdir("/data", 0777);
@@ -166,7 +262,7 @@ static void write_status_file(bool connected, ControllerType type, uint16_t vid,
             vid, pid,
             name ? name : "Unknown",
             nbuttons,
-            connected ? vpad_get_assigned_slot() : 1,
+            (connected && s_primary.slot >= 0) ? vpad_get_assigned_slot_num(s_primary.slot) : 1,
             connected ? vpad_get_assigned_user() : "None"
         );
         daemon_sys_write(fd, buf, len);
@@ -180,22 +276,14 @@ static uint16_t s_failed_cooldown_vid = 0;
 static uint16_t s_failed_cooldown_pid = 0;
 static uint64_t s_failed_cooldown_until_us = 0;
 
-// Track when the current controller was connected to suppress spurious notifications
-// for multi-mode controllers that re-enumerate (e.g. Trust GXT Muta 542 DS4->Switch Pro).
-static uint64_t s_usb_connect_time_us = 0;
-static bool     s_usb_is_reenum_ds4 = false; // true when DS4 third-party claimed as re-enum step
-
 // Track multi-mode Switch Pro / DS4 clones cycling on the USB bus (e.g. GXtrust Muta 542)
 static uint64_t s_last_switch_clone_seen_us = 0;
 static uint64_t s_last_unclaimed_ds4_disconnect_us = 0;
 static int      s_unclaimed_ds4_cycle_count = 0;
 static bool     s_force_claim_cycling_ds4 = false;
-static bool     s_switch_pro_full_mode = false;
-static bool     s_switch_pro_clone_handshake_tried = false;
 static uint16_t s_cached_sony_vid = 0;
 static uint16_t s_cached_sony_pid = 0;
 static int      s_cached_sony_result = -1;
-static int      s_ds4_ep_out_stalls = 0;
 
 // Blacklist of non-gamepad HID devices (e.g. USB headsets/DACs/mice) rejected by generic_hid_setup
 // so scan_and_open does not re-open and detach their kernel driver every 1.5s.
@@ -225,23 +313,6 @@ static void add_rejected_hid_device(uint16_t vid, uint16_t pid) {
     }
 }
 
-// One USB handle can carry two independent virtual pads.
-typedef struct {
-    int slot;
-    OrbisPadData last;
-    bool share_combo_active, share_was_down, share_hold_forwarded;
-    uint64_t share_down_since_us, share_tap_until_us;
-    uint64_t last_report_us;
-    // Only the twin adapter waits for a deliberate Cross hold before joining.
-    enum { PORT_WAIT_RELEASE, PORT_DEFAULT, PORT_JOINING } state;
-    uint64_t wake_since_us, join_us, retry_us, chord_since_us, touch_until_us;
-    bool suppress_chord, suppress_wake, ps_chord_down;
-} UsbPad;
-
-enum { USB_SECONDARY_KEY = 1 }; // vpad_slot_open uses key 0 for the primary
-static UsbPad s_primary = { .slot = -1 };
-static UsbPad s_secondary = { .slot = -1 };
-
 // Universal per-controller button remapping (Issue #59: supports all native and generic controllers via VVVV_PPPP.ini)
 #define REMAP_BTN_COUNT 17
 typedef struct {
@@ -269,14 +340,6 @@ static const RemapButtonDef s_remap_btns[REMAP_BTN_COUNT] = {
     { "down",     DS4_BUTTON_DPAD_DOWN }
 };
 
-typedef struct {
-    uint32_t src_bit;
-    uint32_t dst_bit;
-} ButtonRemapRule;
-
-#define MAX_REMAP_RULES 32
-static ButtonRemapRule s_remap_rules[MAX_REMAP_RULES];
-static int s_remap_rule_count = 0;
 static ButtonRemapRule s_bt_remap_rules[MAX_REMAP_RULES];
 static int s_bt_remap_rule_count = 0;
 
@@ -426,9 +489,14 @@ void usb_driver_apply_bt_remap(OrbisPadData* ds4) {
 }
 
 void usb_driver_reload_remap(void) {
-    if (g_usb_state.connected) {
-        load_controller_remap_ini(g_usb_state.vid, g_usb_state.pid);
+    int previous = usb_selected();
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        usb_select(i);
+        if (g_usb_state.connected) {
+            load_controller_remap_ini(g_usb_state.vid, g_usb_state.pid);
+        }
     }
+    usb_select(previous);
     usb_driver_load_remap_for_bt();
 }
 
@@ -446,6 +514,14 @@ static void close_usb_pads(void) {
     if (s_primary.slot >= 0) vpad_slot_close(s_primary.slot);
     s_primary = (UsbPad){ .slot = -1 };
     s_secondary = (UsbPad){ .slot = -1 };
+}
+
+static const char* controller_friendly_name(ControllerType type, uint16_t vid, uint16_t pid);
+
+static void write_connected_status(void) {
+    write_status_file(true, g_usb_state.type, g_usb_state.vid, g_usb_state.pid,
+                      controller_friendly_name(g_usb_state.type, g_usb_state.vid, g_usb_state.pid),
+                      (g_usb_state.type == CONTROLLER_GENERIC_HID) ? generic_hid_get_nbuttons() : 16);
 }
 
 static void close_controller(void) {
@@ -482,6 +558,7 @@ static void close_controller(void) {
     s_claimed_kbd_interface = -1;
     g_claimed_interface = -1;
     g_cur_dev = NULL;
+    s_usb->bus = s_usb->address = 0;
     g_usb_state.connected = false;
     s_xboxone_guide = 0;
     s_logged_first_report = 0;
@@ -510,6 +587,10 @@ static void close_controller(void) {
                    closing_vid, closing_pid, had_errors);
     }
 
+    if (had_any_reports || had_errors < 25) {
+        s_scan_passes_left = USB_EXTRA_SCAN_PASSES; // it may come straight back while another one is in use
+    }
+
     if (is_reenum_disconnect) {
         daemon_log(LOG_LEVEL_INFO, "Controller disconnected from USB (re-enumeration: personality switch in progress)");
     } else {
@@ -518,6 +599,16 @@ static void close_controller(void) {
             daemon_notify("OneFamily: Controller Disconnected");
         }
     }
+
+    // Keep the Companion App status on a controller that is still connected
+    int closed = usb_selected();
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        if (!s_devices[i].usb.connected || !s_devices[i].handle) continue;
+        usb_select(i);
+        write_connected_status();
+        break;
+    }
+    usb_select(closed);
 }
 
 static int send_init_packet(const uint8_t* pkt, int len) {
@@ -1025,6 +1116,22 @@ typedef struct {
 static UsbDeviceSnapshot s_last_bus_devices[USB_MAX_SNAPSHOT_DEVICES];
 static int s_last_bus_device_count = -1; // -1 = first scan pending
 
+static void get_device_location(libusb_device *dev, uint8_t *bus, uint8_t *address) {
+    *bus = p_sceUsbdGetBusNumber ? p_sceUsbdGetBusNumber(dev) : 0;
+    *address = p_sceUsbdGetDeviceAddress ? p_sceUsbdGetDeviceAddress(dev) : 0;
+}
+
+static bool is_device_in_use(libusb_device *dev) {
+    uint8_t bus, address;
+    get_device_location(dev, &bus, &address);
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        if (!s_devices[i].usb.connected || !s_devices[i].handle) continue;
+        if (s_devices[i].dev == dev) return true;
+        if (address != 0 && s_devices[i].bus == bus && s_devices[i].address == address) return true;
+    }
+    return false;
+}
+
 static const uint8_t s_ds3_output_template[49] = {
     0x01, /* Report ID 0x01 */
     0x00, /* padding */
@@ -1315,6 +1422,16 @@ static int scan_and_open(void) {
         }
         memcpy(s_last_bus_devices, cur_devices, sizeof(cur_devices));
         s_last_bus_device_count = cur_count;
+        s_scan_passes_left = USB_EXTRA_SCAN_PASSES;
+    }
+
+    // With a controller already in use, only look at the devices again after something was plugged in
+    if (usb_active_count() > 0) {
+        if (s_scan_passes_left <= 0) {
+            p_sceUsbdFreeDeviceList(list);
+            return -1;
+        }
+        s_scan_passes_left--;
     }
 
     int found = 0;
@@ -1324,6 +1441,7 @@ static int scan_and_open(void) {
         libusb_device* dev = list[i];
         struct libusb_device_descriptor desc;
         if (p_sceUsbdGetDeviceDescriptor(dev, &desc) != 0) continue;
+        if (is_device_in_use(dev)) continue;
 
         // Skip non-gamepad HID peripherals (USB headsets, DACs, mice) already rejected on this bus session
         if (is_rejected_hid_device(desc.idVendor, desc.idProduct)) {
@@ -1420,6 +1538,7 @@ static int scan_and_open(void) {
 
                     g_dev_handle = h;
                     g_cur_dev = dev;
+                    get_device_location(dev, &s_usb->bus, &s_usb->address);
                     g_claimed_interface = det.interface_num;
                     g_usb_state.connected = true;
                     g_usb_state.vid = desc.idVendor;
@@ -1473,9 +1592,7 @@ static int scan_and_open(void) {
 
                     const char* friendly_name = controller_friendly_name(det.type, desc.idVendor, desc.idProduct);
                     load_controller_remap_ini(desc.idVendor, desc.idProduct);
-                    write_status_file(true, det.type, desc.idVendor, desc.idProduct,
-                                      friendly_name,
-                                      (det.type == CONTROLLER_GENERIC_HID) ? generic_hid_get_nbuttons() : 16);
+                    write_connected_status();
 
                     daemon_log(LOG_LEVEL_INFO, "Controller claimed: %s (VID:0x%04X PID:0x%04X, EP_IN:0x%02X, EP_OUT:0x%02X, interval=%dms, wireless=%d)",
                                friendly_name, desc.idVendor, desc.idProduct, det.ep_in, det.ep_out, det.bInterval, det.is_wireless);
@@ -1571,7 +1688,7 @@ static int scan_and_open(void) {
                     // Note: vpad_slot_open may return -16 (EBUSY) during the 2.5s multi-controller settle guard,
                     // in which case usb_driver_poll_step() retries opening without blocking input reads.
                     if (primary_needs_slot()) {
-                        vpad_slot_open(VPAD_SOURCE_USB, &s_primary.slot);
+                        vpad_slot_open_dev(VPAD_SOURCE_USB, usb_pad_key(1), &s_primary.slot);
                     }
                     if (s_primary.slot >= 0) {
                         vpad_send_data_slot(s_primary.slot, &s_primary.last);
@@ -1585,8 +1702,8 @@ static int scan_and_open(void) {
                         // during re-enumeration. The user will see the notification only after the
                         // controller settles in its final mode (e.g. Switch Pro).
                         daemon_log(LOG_LEVEL_INFO, "OneFamily: %s claimed (re-enumeration: suppressing notification)", friendly_name);
-                    } else if (slot == 2) {
-                        daemon_notify("OneFamily: %s (Player 2)", friendly_name);
+                    } else if (slot >= 2) {
+                        daemon_notify("OneFamily: %s (Player %d)", friendly_name, slot);
                     } else {
                         daemon_notify("OneFamily: %s Connected", friendly_name);
                     }
@@ -1637,7 +1754,17 @@ static void encode_switch_rumble(uint8_t* out, uint8_t motor_large, uint8_t moto
     out[3] = (uint8_t)(lf_amp & 0xFF);
 }
 
+static void send_device_rumble(int port, uint8_t large_motor, uint8_t small_motor);
+
 static void send_usb_rumble(uint64_t key, uint8_t large_motor, uint8_t small_motor) {
+    if (key >= USB_MAX_CONTROLLERS * 2) return;
+    int previous = usb_selected();
+    usb_select((int)(key / 2));
+    send_device_rumble((key & 1) ? 2 : 1, large_motor, small_motor);
+    usb_select(previous);
+}
+
+static void send_device_rumble(int port, uint8_t large_motor, uint8_t small_motor) {
     if (!g_dev_handle || !g_usb_state.connected || !p_sceUsbdInterruptTransfer) {
         return;
     }
@@ -1811,9 +1938,10 @@ static void send_usb_rumble(uint64_t key, uint8_t large_motor, uint8_t small_mot
             p_sceUsbdControlTransfer(g_dev_handle, 0x21, 0x09, 0x0205, g_claimed_interface, (unsigned char*)&pkt, sizeof(pkt), 10);
         }
     } else if (g_usb_state.type == CONTROLLER_GENERIC_HID) {
+        if (port == 2 && generic_hid_is_dual()) return; // arcade encoders have no per-player motors
         generic_hid_send_rumble(g_dev_handle, g_usb_state.vid, g_usb_state.pid,
                                 g_usb_state.endpoint_out, g_claimed_interface,
-                                key == USB_SECONDARY_KEY ? 2 : 1, large_motor, small_motor,
+                                (uint8_t)port, large_motor, small_motor,
                                 p_sceUsbdInterruptTransfer, p_sceUsbdControlTransfer);
     }
 }
@@ -1821,15 +1949,22 @@ static void send_usb_rumble(uint64_t key, uint8_t large_motor, uint8_t small_mot
 // Companion diagnostics have no slot ID. Target the first pad that joined,
 // even if the user picked up the controller on physical port 2 first.
 void usb_driver_send_rumble(uint8_t large_motor, uint8_t small_motor) {
-    uint64_t key = 0;
-    if (is_twin_usb()) {
-        if (s_primary.slot < 0 && s_secondary.slot < 0) return;
-        if (s_secondary.slot >= 0 &&
-            (s_primary.slot < 0 || s_secondary.join_us < s_primary.join_us)) {
-            key = USB_SECONDARY_KEY;
+    int previous = usb_selected();
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        usb_select(i);
+        if (!g_usb_state.connected) continue;
+        int port = 1;
+        if (is_twin_usb()) {
+            if (s_primary.slot < 0 && s_secondary.slot < 0) continue;
+            if (s_secondary.slot >= 0 &&
+                (s_primary.slot < 0 || s_secondary.join_us < s_primary.join_us)) {
+                port = 2;
+            }
         }
+        send_device_rumble(port, large_motor, small_motor);
+        break;
     }
-    send_usb_rumble(key, large_motor, small_motor);
+    usb_select(previous);
 }
 
 static inline uint32_t get_guide_button_mask(void) {
@@ -1856,13 +1991,25 @@ static bool is_current_device_present_on_bus(void) {
         if (list) p_sceUsbdFreeDeviceList(list);
         return false;
     }
+    // Identical controllers share VID:PID: count how many of them this driver holds, so that
+    // unplugging one is noticed while its twin is still on the bus.
+    int same_model = 0, same_on_bus = 0;
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        if (s_devices[i].usb.connected && s_devices[i].usb.vid == g_usb_state.vid &&
+            s_devices[i].usb.pid == g_usb_state.pid) same_model++;
+    }
     bool found = false;
     for (ssize_t i = 0; i < count; i++) {
         struct libusb_device_descriptor desc;
         if (p_sceUsbdGetDeviceDescriptor && p_sceUsbdGetDeviceDescriptor(list[i], &desc) == 0) {
             if (desc.idVendor == g_usb_state.vid && desc.idProduct == g_usb_state.pid) {
-                found = true;
-                break;
+                uint8_t bus, address;
+                get_device_location(list[i], &bus, &address);
+                if (++same_on_bus >= same_model || list[i] == g_cur_dev ||
+                    (address != 0 && bus == s_usb->bus && address == s_usb->address)) {
+                    found = true;
+                    break;
+                }
             }
         } else if (list[i] == g_cur_dev) {
             found = true;
@@ -2124,7 +2271,7 @@ static void poll_twin_pads(uint64_t now) {
     }
     if (!next || now < next->retry_us) return;
     int port = next == &s_primary ? 1 : 2;
-    int ret = vpad_slot_open_dev(VPAD_SOURCE_USB, port == 1 ? 0 : USB_SECONDARY_KEY, &next->slot);
+    int ret = vpad_slot_open_dev(VPAD_SOURCE_USB, usb_pad_key(port), &next->slot);
     if (ret != 0 || next->slot < 0) {
         next->retry_us = now + (ret == -16 ? 250000ULL : 2500000ULL);
         return;
@@ -2147,7 +2294,7 @@ static bool twin_power_shortcut(UsbPad *pad, int port, OrbisPadData *ds4, uint64
             pad->share_tap_until_us = pad->touch_until_us = 0;
         }
         if (now - pad->chord_since_us >= 5000000ULL) {
-            send_usb_rumble(port == 1 ? 0 : USB_SECONDARY_KEY, 0, 0);
+            send_device_rumble(port, 0, 0);
             vpad_slot_close(pad->slot);
             *pad = (UsbPad){ .slot = -1, .state = PORT_WAIT_RELEASE };
             daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: port %d sleeping", port);
@@ -2194,7 +2341,19 @@ static void handle_generic_report(const uint8_t *rx, int len) {
     int port = generic_hid_parse_report(rx, len, &ds4, &s_trans_cfg);
     if (!port) return;
     if (!generic_hid_is_twin()) {
-        send_pad_input(&s_primary, &ds4);
+        if (port == 2 && s_secondary.slot < 0) {
+            // Player 2 of an arcade encoder: ask for a user only once somebody presses a button
+            uint64_t now_p2 = daemon_sys_time_us();
+            if (!ds4.buttons || now_p2 < s_secondary.retry_us) return;
+            int ret = vpad_slot_open_dev(VPAD_SOURCE_USB, usb_pad_key(2), &s_secondary.slot);
+            if (ret != 0 || s_secondary.slot < 0) {
+                s_secondary.slot = -1;
+                s_secondary.retry_us = now_p2 + (ret == -16 ? 250000ULL : 2500000ULL);
+                return;
+            }
+            daemon_log(LOG_LEVEL_INFO, "Two-player encoder: player 2 joined slot %d", s_secondary.slot);
+        }
+        send_pad_input(port == 2 ? &s_secondary : &s_primary, &ds4);
         return;
     }
 
@@ -2219,31 +2378,54 @@ static void handle_generic_report(const uint8_t *rx, int len) {
     send_pad_input(pad, &ds4);
 }
 
+static void poll_controller(int active);
+
 void usb_driver_poll_step(void) {
     uint64_t now_us = daemon_sys_time_us();
+    int active = usb_active_count();
+    int limit = g_daemon_config.multi_usb ? USB_MAX_CONTROLLERS : 1;
 
-    // 1. If disconnected, rescan USB bus at throttled pace (every 1.5 seconds)
-    if (!g_usb_state.connected || g_dev_handle == NULL) {
-        if (now_us - s_last_rescan_us >= 1500000ULL) {
-            s_last_rescan_us = now_us;
+    // 1. Look for new controllers at a throttled pace: every 1.5 s, or 5 s while one is already in use
+    // and nothing was plugged in or unplugged
+    uint64_t rescan_us = (active > 0 && s_scan_passes_left <= 0) ? 5000000ULL : 1500000ULL;
+    if (active < limit && now_us - s_last_rescan_us >= rescan_us) {
+        s_last_rescan_us = now_us;
+        for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+            if (s_devices[i].usb.connected && s_devices[i].handle) continue;
+            s_devices[i] = (UsbDevice)USB_DEVICE_INIT;
+            usb_select(i);
             scan_and_open();
+            break;
         }
-        return;
+        active = usb_active_count();
     }
 
+    // 2. Serve every connected controller
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        if (!s_devices[i].usb.connected || !s_devices[i].handle) continue;
+        usb_select(i);
+        poll_controller(active);
+    }
+}
+
+static void poll_controller(int active) {
+    uint64_t now_us = daemon_sys_time_us();
+
     // Retry deferred virtual pad slot open if a settle guard delayed allocation at USB connect
-    if (primary_needs_slot()) {
-        if (vpad_slot_open(VPAD_SOURCE_USB, &s_primary.slot) == 0 && s_primary.slot >= 0) {
+    if (primary_needs_slot() && now_us >= s_primary.retry_us) {
+        int open_ret = vpad_slot_open_dev(VPAD_SOURCE_USB, usb_pad_key(1), &s_primary.slot);
+        if (open_ret == 0 && s_primary.slot >= 0) {
+            s_primary.retry_us = 0;
             vpad_send_data_slot(s_primary.slot, &s_primary.last);
-            write_status_file(true, g_usb_state.type, g_usb_state.vid, g_usb_state.pid,
-                              controller_friendly_name(g_usb_state.type, g_usb_state.vid, g_usb_state.pid),
-                              (g_usb_state.type == CONTROLLER_GENERIC_HID) ? generic_hid_get_nbuttons() : 16);
+            write_connected_status();
+        } else if (open_ret != -16) {
+            s_primary.retry_us = now_us + 2500000ULL; // e.g. all virtual pads are taken
         }
     }
 
     poll_twin_pads(now_us);
 
-    // 2. Read from connected controller
+    // Read from connected controller
     uint8_t rx[128];
     memset(rx, 0, sizeof(rx));
     int transferred = 0;
@@ -2266,6 +2448,13 @@ void usb_driver_poll_step(void) {
     }
     // Timeout: 8ms for high-polling (bInterval < 4ms) and Xbox One, 16ms for standard 125Hz/250Hz controllers (as in v1.2.1)
     int poll_timeout_ms = (g_usb_state.type == CONTROLLER_XBOXONE || (g_usb_state.bInterval > 0 && g_usb_state.bInterval < 4)) ? 8 : 16;
+    if (active > 1) {
+        // Controllers are read in turn: an idle one must not hold back the others for longer than it
+        // takes to be polled once.
+        int turn_ms = (g_usb_state.bInterval > 0 ? g_usb_state.bInterval : 4) + 2;
+        if (turn_ms > 10) turn_ms = 10;
+        if (turn_ms < poll_timeout_ms) poll_timeout_ms = turn_ms;
+    }
     uint64_t xfer_start_us = daemon_sys_time_us();
     int ret = p_sceUsbdInterruptTransfer(g_dev_handle, g_usb_state.endpoint_in, rx, read_len, &transferred, poll_timeout_ms);
     uint64_t xfer_dur_us = daemon_sys_time_us() - xfer_start_us;
@@ -2552,7 +2741,6 @@ void usb_driver_poll_step(void) {
                     }
                     translator_convert_switch_pro(sw_ptr, &ds4, &s_trans_cfg);
 
-                    static uint32_t s_last_sw_btn = 0;
                     if (ds4.buttons != s_last_sw_btn) {
                         s_last_sw_btn = ds4.buttons;
                         daemon_log(LOG_LEVEL_INFO, "Switch Pro buttons active: 0x%08X", ds4.buttons);
@@ -2634,7 +2822,6 @@ void usb_driver_poll_step(void) {
             if (stadia) {
                 translator_convert_stadia(stadia, &ds4, &s_trans_cfg);
 
-                static uint32_t s_last_stadia_btn = 0;
                 if (ds4.buttons != s_last_stadia_btn) {
                     s_last_stadia_btn = ds4.buttons;
                     daemon_log(LOG_LEVEL_INFO, "Stadia buttons active: 0x%08X", ds4.buttons);
@@ -2840,12 +3027,36 @@ void usb_driver_poll_step(void) {
 }
 
 void usb_driver_shutdown(void) {
-    close_controller();
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        usb_select(i);
+        if (i == 0 || g_usb_state.connected) close_controller();
+    }
     if (p_sceUsbdExit) {
         p_sceUsbdExit();
     }
 }
 
 bool usb_driver_is_connected(void) {
-    return g_usb_state.connected;
+    return usb_active_count() > 0;
+}
+
+bool usb_driver_has_high_polling(void) {
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        const UsbControllerState *usb = &s_devices[i].usb;
+        if (usb->connected && usb->bInterval > 0 && usb->bInterval < 4) return true;
+    }
+    return false;
+}
+
+bool usb_driver_reload_hid_profiles(void) {
+    bool reloaded = false;
+    int previous = usb_selected();
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        usb_select(i);
+        if (!g_usb_state.connected || g_usb_state.type != CONTROLLER_GENERIC_HID) continue;
+        generic_hid_reload(g_usb_state.vid, g_usb_state.pid);
+        reloaded = true;
+    }
+    usb_select(previous);
+    return reloaded;
 }

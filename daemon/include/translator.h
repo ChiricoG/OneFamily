@@ -47,6 +47,10 @@ typedef struct {
  */
 void translator_init(TranslatorConfig* config);
 
+// Select which USB controller the motion fusion state belongs to (0 .. USB_MAX_CONTROLLERS - 1)
+#define USB_MAX_CONTROLLERS 4
+void translator_select(int device);
+
 /*
  * Translate Xbox 360 report to OrbisPadData
  *

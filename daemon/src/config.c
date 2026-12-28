@@ -26,6 +26,7 @@ void daemon_config_init_defaults(DaemonConfig *cfg) {
     cfg->enable_rumble = 1;
     cfg->enable_homebrew = 1;
     cfg->disable_speaker = 0;
+    cfg->multi_usb = 1;
 
     // [Deadzone]
     cfg->stick_deadzone = 15;        // ~12% deadzone
@@ -189,6 +190,8 @@ void daemon_config_load(DaemonConfig *cfg) {
                 cfg->enable_homebrew = parse_int(val, 1);
             } else if (str_case_eq(key, "disable_speaker")) {
                 cfg->disable_speaker = parse_int(val, 0) ? 1 : 0;
+            } else if (str_case_eq(key, "multi_usb")) {
+                cfg->multi_usb = parse_int(val, 1) ? 1 : 0;
             } else if (str_case_eq(key, "stick_deadzone")) {
                 int dz = parse_int(val, 15);
                 if (dz < 0) dz = 0;

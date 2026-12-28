@@ -9,6 +9,12 @@
 #include <string.h>
 #include <orbis/libkernel.h>
 
+static int s_device = 0;
+
+void translator_select(int device) {
+    s_device = (device >= 0 && device < USB_MAX_CONTROLLERS) ? device : 0;
+}
+
 /*
  * Initialize translator with default configuration
  */
@@ -784,14 +790,17 @@ void translator_convert_switch_pro(const SwitchFullReport* sw, OrbisPadData* ds4
     ds4->vel.y = 0.0f;
     ds4->vel.z = 1.0f;
 
-    static MotionFusionState s_sw_fusion;
-    static bool  s_sw_fusion_ready = false;
-    static bool  s_sw_have_last = false;
-    static float s_sw_last_gyro[3];
-    static float s_sw_last_accel[3];
-    if (!s_sw_fusion_ready) {
-        motion_fusion_reset(&s_sw_fusion);
-        s_sw_fusion_ready = true;
+    static struct {
+        MotionFusionState fusion;
+        bool  fusion_ready;
+        bool  have_last;
+        float last_gyro[3];
+        float last_accel[3];
+    } s_sw_state[USB_MAX_CONTROLLERS], *sw_state;
+    sw_state = &s_sw_state[s_device];
+    if (!sw_state->fusion_ready) {
+        motion_fusion_reset(&sw_state->fusion);
+        sw_state->fusion_ready = true;
     }
 
     bool sw_have_motion = false;
@@ -831,17 +840,17 @@ void translator_convert_switch_pro(const SwitchFullReport* sw, OrbisPadData* ds4
             for (int i = 0; i < 3; i++) {
                 sw_gyro[i]  *= inv;
                 sw_accel[i] *= inv;
-                s_sw_last_gyro[i]  = sw_gyro[i];
-                s_sw_last_accel[i] = sw_accel[i];
+                sw_state->last_gyro[i]  = sw_gyro[i];
+                sw_state->last_accel[i] = sw_accel[i];
             }
-            s_sw_have_last = true;
+            sw_state->have_last = true;
             sw_have_motion = true;
         }
-    } else if (sw->report_id == 0x21 && s_sw_have_last) {
+    } else if (sw->report_id == 0x21 && sw_state->have_last) {
         // Subcommand replies carry no IMU data: reuse the last valid sample.
         for (int i = 0; i < 3; i++) {
-            sw_gyro[i]  = s_sw_last_gyro[i];
-            sw_accel[i] = s_sw_last_accel[i];
+            sw_gyro[i]  = sw_state->last_gyro[i];
+            sw_accel[i] = sw_state->last_accel[i];
         }
         sw_have_motion = true;
     }
@@ -853,15 +862,15 @@ void translator_convert_switch_pro(const SwitchFullReport* sw, OrbisPadData* ds4
         ds4->vel.x   = sw_accel[0];
         ds4->vel.y   = sw_accel[1];
         ds4->vel.z   = sw_accel[2];
-        motion_fusion_update(&s_sw_fusion, sw_gyro, sw_accel, sceKernelGetProcessTime());
-        ds4->quat.x = s_sw_fusion.q[0];
-        ds4->quat.y = s_sw_fusion.q[1];
-        ds4->quat.z = s_sw_fusion.q[2];
-        ds4->quat.w = s_sw_fusion.q[3];
+        motion_fusion_update(&sw_state->fusion, sw_gyro, sw_accel, sceKernelGetProcessTime());
+        ds4->quat.x = sw_state->fusion.q[0];
+        ds4->quat.y = sw_state->fusion.q[1];
+        ds4->quat.z = sw_state->fusion.q[2];
+        ds4->quat.w = sw_state->fusion.q[3];
     } else {
         // No usable IMU (clone without sensors, or no data yet): rest pose, restart the fusion.
-        motion_fusion_reset(&s_sw_fusion);
-        s_sw_have_last = false;
+        motion_fusion_reset(&sw_state->fusion);
+        sw_state->have_last = false;
     }
 
     ds4->touch.fingers = 0;
@@ -1413,11 +1422,14 @@ void translator_convert_ds4(const DS4Report* rpt, OrbisPadData* ds4, const Trans
 
     // Motion data (gyro scaled from +/-2000 deg/s full scale to rad/s, accel scaled by 8192 LSB/g)
     const float k_ds4_gyro_scale = (2000.0f * 0.01745329252f) / 32768.0f;
-    static MotionFusionState s_ds4_fusion;
-    static bool s_ds4_fusion_ready = false;
-    if (!s_ds4_fusion_ready) {
-        motion_fusion_reset(&s_ds4_fusion);
-        s_ds4_fusion_ready = true;
+    static struct {
+        MotionFusionState fusion;
+        bool fusion_ready;
+    } s_ds4_state[USB_MAX_CONTROLLERS], *ds4_state;
+    ds4_state = &s_ds4_state[s_device];
+    if (!ds4_state->fusion_ready) {
+        motion_fusion_reset(&ds4_state->fusion);
+        ds4_state->fusion_ready = true;
     }
     ds4->quat.x = 0.0f;
     ds4->quat.y = 0.0f;
@@ -1436,13 +1448,13 @@ void translator_convert_ds4(const DS4Report* rpt, OrbisPadData* ds4, const Trans
 
         float ds4_gyro[3]  = { ds4->acell.x, ds4->acell.y, ds4->acell.z };
         float ds4_accel[3] = { ds4->vel.x, ds4->vel.y, ds4->vel.z };
-        motion_fusion_update(&s_ds4_fusion, ds4_gyro, ds4_accel, sceKernelGetProcessTime());
-        ds4->quat.x = s_ds4_fusion.q[0];
-        ds4->quat.y = s_ds4_fusion.q[1];
-        ds4->quat.z = s_ds4_fusion.q[2];
-        ds4->quat.w = s_ds4_fusion.q[3];
+        motion_fusion_update(&ds4_state->fusion, ds4_gyro, ds4_accel, sceKernelGetProcessTime());
+        ds4->quat.x = ds4_state->fusion.q[0];
+        ds4->quat.y = ds4_state->fusion.q[1];
+        ds4->quat.z = ds4_state->fusion.q[2];
+        ds4->quat.w = ds4_state->fusion.q[3];
     } else {
-        motion_fusion_reset(&s_ds4_fusion);
+        motion_fusion_reset(&ds4_state->fusion);
         ds4->acell.x = 0.0f;
         ds4->acell.y = 0.0f;
         ds4->acell.z = 0.0f;

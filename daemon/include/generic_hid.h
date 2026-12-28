@@ -47,6 +47,14 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
  */
 void generic_hid_reset(void);
 
+/*
+ * Select which USB controller the following calls refer to (0 .. USB_MAX_CONTROLLERS - 1).
+ */
+void generic_hid_select(int device);
+
+/* True for a two-player encoder exposing two identical collections (Issue #144). */
+bool generic_hid_is_dual(void);
+
 /* True only for the verified two-port PS2 report layout. */
 bool generic_hid_is_twin(void);
 

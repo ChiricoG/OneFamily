@@ -9,7 +9,6 @@
 #include "config.h"
 #include "log.h"
 #include "daemon_syscalls.h"
-#include "generic_hid.h"
 #include "onefamily_version.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -131,8 +130,7 @@ int main(int argc, char *argv[]) {
                 daemon_sys_close(reload_fd);
                 daemon_sys_unlink("/data/onefamily/onefamily.reload");
                 daemon_sys_unlink("/user/data/onefamily/onefamily.reload");
-                if (g_usb_state.connected && g_usb_state.type == CONTROLLER_GENERIC_HID) {
-                    generic_hid_reload(g_usb_state.vid, g_usb_state.pid);
+                if (usb_driver_reload_hid_profiles()) {
                     daemon_notify("OneFamily: HID Profile Reloaded");
                 }
                 usb_driver_reload_remap();
@@ -149,7 +147,7 @@ int main(int argc, char *argv[]) {
         }
 
         // Smart sleep: skip redundant usleep when a high-polling USB xfer already paced the tick
-        bool high_poll_usb = (g_usb_state.connected && g_usb_state.bInterval > 0 && g_usb_state.bInterval < 4);
+        bool high_poll_usb = usb_driver_has_high_polling();
         uint64_t target_loop_us = high_poll_usb ? 1000ULL : 4000ULL;
         uint64_t elapsed_us = daemon_sys_time_us() - loop_start_us;
         if (!high_poll_usb && elapsed_us < target_loop_us) {

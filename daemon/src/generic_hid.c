@@ -88,6 +88,7 @@ typedef struct {
     /* HID Application Collection classification */
     uint8_t     is_gamepad;
     bool        twin_ps2;
+    uint8_t     dual_rid[2];            /* Report IDs of players 1 and 2, 0 = single player */
 } GenericHidContext;
 
 typedef struct {
@@ -103,9 +104,20 @@ typedef struct {
     uint8_t rid;
 } hid_globals;
 
-static GenericHidContext s_ctx;
-static GenericPadState   s_state;
-static int               s_configured = 0;
+/* One instance per USB controller; the names below refer to the selected one. */
+static struct {
+    GenericHidContext ctx;
+    GenericPadState   state;
+    int               configured;
+} s_instances[USB_MAX_CONTROLLERS], *s_inst = &s_instances[0];
+
+#define s_ctx        (s_inst->ctx)
+#define s_state      (s_inst->state)
+#define s_configured (s_inst->configured)
+
+void generic_hid_select(int device) {
+    s_inst = &s_instances[(device >= 0 && device < USB_MAX_CONTROLLERS) ? device : 0];
+}
 
 /* ---- Descriptor Parsing ---- */
 
@@ -151,6 +163,9 @@ static int parse_descriptor(GenericHidContext *g, const uint8_t *d, int n) {
     int nusages = 0, has_range = 0;
     uint16_t offset[256];
     uint16_t out_offset[256];
+    int collection_depth = 0, joysticks = 0;    /* top-level joystick/gamepad collections */
+    uint8_t joystick_rid[2] = { 0, 0 };
+    bool in_joystick = false, joystick_split = false;
 
     memset(&gl, 0, sizeof gl);
     memset(offset, 0, sizeof offset);
@@ -212,14 +227,26 @@ static int parse_descriptor(GenericHidContext *g, const uint8_t *d, int n) {
                 if (page == 0x01 && (usage == 0x04 || usage == 0x05 || usage == 0x08)) {
                     // Generic Desktop: 4=Joystick, 5=Gamepad, 8=Multi-axis Controller
                     g->is_gamepad = 1;
+                    if (collection_depth == 0) {
+                        in_joystick = true;
+                        joysticks++;
+                    }
                 } else if (page == 0x02) {
                     // Simulation Controls (Flight Sim, Automobile Wheel/Pedals)
                     g->is_gamepad = 1;
                 }
+                collection_depth++;
+            } else if (tag == 12) { /* End Collection */
+                if (collection_depth > 0 && --collection_depth == 0) in_joystick = false;
             } else if (tag == 8) { /* input */
                 uint16_t *off = &offset[gl.rid];
                 uint32_t bits = gl.size * gl.count;
                 if (*off + bits > MAX_REPORT_BITS) return 0;
+                if (in_joystick && joysticks <= 2) {
+                    uint8_t *joystick = &joystick_rid[joysticks - 1];
+                    if (*joystick == 0) *joystick = gl.rid;
+                    else if (*joystick != gl.rid) joystick_split = true;
+                }
                 if (!(val & 1)) { /* data, not constant padding */
                     for (uint32_t k = 0; k < gl.count; k++) {
                         uint32_t u;
@@ -270,6 +297,15 @@ static int parse_descriptor(GenericHidContext *g, const uint8_t *d, int n) {
         d[7] == 1 && d[half + 7] == 2 && !memcmp(d + 8, d + half + 8, half - 8)) {
         g->twin_ps2 = true;
         daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter: waiting for a 500 ms Cross hold on either port");
+    } else if (joysticks == 2 && !joystick_split && joystick_rid[0] && joystick_rid[1] &&
+               joystick_rid[0] != joystick_rid[1] && g->nbuttons > 0 &&
+               offset[joystick_rid[0]] == offset[joystick_rid[1]]) {
+        // Two-player arcade encoders (e.g. Xin-Mo Dual Arcade) describe each player as a joystick of
+        // its own, with the same report layout and a different Report ID (Issue #144).
+        g->dual_rid[0] = joystick_rid[0];
+        g->dual_rid[1] = joystick_rid[1];
+        daemon_log(LOG_LEVEL_INFO, "Generic HID: two-player encoder (Report IDs %u and %u), player 2 joins on its first button",
+                   g->dual_rid[0], g->dual_rid[1]);
     }
     return 1;
 }
@@ -765,16 +801,20 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
         s_ctx.is_gamepad = 1;
     }
 
-    static uint8_t report_desc[256];
+    static uint8_t report_desc[1024];
     int desc_len = 0;
 
     // Only query report descriptor for unmapped controllers that are not legacy/fragile chipsets
     if (ctrl_transfer && !has_builtin && !is_legacy_hid) {
         // GET_DESCRIPTOR: type 0x22 (HID Report Descriptor), bmRequestType 0x81 (Standard, In, Interface)
-        desc_len = ctrl_transfer(h, 0x81, 0x06, 0x2200, (uint16_t)iface, report_desc, sizeof(report_desc), 500);
+        desc_len = ctrl_transfer(h, 0x81, 0x06, 0x2200, (uint16_t)iface, report_desc, 256, 500);
         if (desc_len <= 0) {
             // Fallback: bmRequestType 0x80 (Standard, In, Device), wIndex = 0
-            desc_len = ctrl_transfer(h, 0x80, 0x06, 0x2200, 0, report_desc, sizeof(report_desc), 500);
+            desc_len = ctrl_transfer(h, 0x80, 0x06, 0x2200, 0, report_desc, 256, 500);
+        } else if (desc_len == 256) {
+            // Possibly truncated: ask again for the whole descriptor, keeping the first answer on failure
+            int full_len = ctrl_transfer(h, 0x81, 0x06, 0x2200, (uint16_t)iface, report_desc, sizeof(report_desc), 500);
+            if (full_len > 256) desc_len = full_len;
         }
         // Universal HID Wake-up: Send SET_IDLE (bmRequestType: 0x21, bRequest: 0x0A, wValue: 0, wIndex: iface)
         // Many microcontroller pads/dongles stay in low-power idle until a SET_IDLE arrives.
@@ -840,12 +880,17 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
 
 void generic_hid_reset(void) {
     s_ctx.twin_ps2 = false;
+    s_ctx.dual_rid[0] = s_ctx.dual_rid[1] = 0;
     memset(&s_state, 0, sizeof(s_state));
     s_state.lx = s_state.ly = s_state.rx = s_state.ry = 128;
 }
 
 bool generic_hid_is_twin(void) {
     return s_ctx.twin_ps2;
+}
+
+bool generic_hid_is_dual(void) {
+    return s_ctx.dual_rid[0] != 0;
 }
 
 int generic_hid_get_nbuttons(void) {
@@ -992,6 +1037,11 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
         // put_field stores the first collection. Both ports use that layout
         // and carry full snapshots, unlike ordinary split HID reports.
         rid = 1;
+        s_state = (GenericPadState){ .lx = 128, .ly = 128, .rx = 128, .ry = 128 };
+    } else if (s_ctx.dual_rid[0]) {
+        if (rid != s_ctx.dual_rid[0] && rid != s_ctx.dual_rid[1]) return 0;
+        port = (rid == s_ctx.dual_rid[0]) ? 1 : 2;
+        rid = s_ctx.dual_rid[0];
         s_state = (GenericPadState){ .lx = 128, .ly = 128, .rx = 128, .ry = 128 };
     }
 
