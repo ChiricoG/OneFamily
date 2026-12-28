@@ -29,6 +29,9 @@ All notable changes to the OneFamily project are documented in this file.
 ### DualSense Boot-Time Connect (Issue #120)
 - **Virtual Pad Subsystem Ready Before Bluetooth**: `libSceMbus` and `libScePad` are initialized before `/dev/bt` is opened, so a DualSense that reconnects during boot no longer lands in the middle of their initialization. Candidate fix, to be confirmed on FW 12.00.
 
+### Documentation
+- **DualSense Speaker Audio (Issue #154)**: The README listed speaker audio over Bluetooth as available. It is not: it is now marked as in development, and the speaker volume setting has no audible effect yet.
+
 ### Diagnostics
 - **Rumble (Issue #155)**: `onefamily.log` now records the `scePadVirtualDeviceGetRemoteSetting` return code, the motor bytes and the first 32 raw bytes when they change (limited per connection).
 - **`bthid` Code Export (Issue #154)**: Development aid for DualSense speaker audio. If `/data/onefamily/bthid.request` exists at start, the kernel code window already read by the allowlist scan is saved once to `/data/onefamily/bthid_<FW>.bin`. Read-only, and off unless requested. Do not attach this file to public issues.
