@@ -2,7 +2,7 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
-## [v1.2.5-beta3] - 2026-12-28
+## [v1.2.5-beta3] - Pre-release (2026-12-28)
 
 ### Diagnostics
 - **Silent DualSense Connections (Issues #120, #125)**: Known problem, not fixed yet: some connections deliver two input reports and then nothing. `onefamily.log` now has timestamps, the first output results of each connection (including "link busy", which was discarded silently), the first input reports of every reconnection, and a summary after 3 seconds without input. The calibration is then requested once more, to check that the controller still answers. On firmwares with a verified `bthid` offset, the log also shows the link fields that the kernel checks before delivering input (read-only, analysis by @MaCHeaMaRoBi).
