@@ -6,6 +6,9 @@ All notable changes to the OneFamily project are documented in this file.
 
 > Built and checked against a simulated kernel / `libScePad` only. Needs confirmation on real consoles before v1.2.5.
 
+### Flydigi Vader 5S (Issue #143)
+- **Start Sequence**: The wired Vader 5S (`37D7:2801`) kept leaving the USB bus because it only received the GIP Power On command. It now gets identify ACK, LED, authentication and Power On, repeated while it stays silent. Candidate fix based on the user's log and on the order used by community drivers, to be confirmed on hardware.
+
 ### Multiple USB Controllers (Issues #137, #144)
 - **Up to 4 USB Controllers at Once**: Each controller has its own driver state, virtual pad and rumble, including identical models. Unplugging one leaves the others working. With a single controller, timing is unchanged. `multi_usb = 0` in `onefamily.ini` restores the previous behaviour.
 - **Two-Player Arcade Encoders**: Encoders that expose one joystick collection per player (e.g. Xin-Mo Dual Arcade) get a second pad when player 2 presses a button. Encoders that use one USB interface per player are not supported yet.

@@ -10,7 +10,7 @@ DaemonConfig g_daemon_config;
 PluginConfig g_config;
 static uint64_t now = 10000000;
 
-enum { XINPUT, ARCADE, KEYBOARD };
+enum { XINPUT, ARCADE, KEYBOARD, GIP };
 typedef struct { bool plugged; int kind; uint8_t address; uint16_t vid, pid; uint8_t report[20]; int len; bool open; int writes; uint8_t out[8]; } Fake;
 static Fake bus[6];
 static libusb_device *listed[6];
@@ -62,21 +62,24 @@ int vpad_slot_open_dev(VPadSource source, uint64_t key, int *slot) {
 void vpad_slot_close(int slot) { pads[slot].active = false; }
 int vpad_send_data_slot(int slot, const OrbisPadData *d) { assert(pads[slot].active); pads[slot].data = *d; return 0; }
 
-static struct libusb_endpoint_descriptor eps[3][2] = {
+static struct libusb_endpoint_descriptor eps[4][2] = {
     {{.bEndpointAddress = 0x81, .bmAttributes = 3, .wMaxPacketSize = 32, .bInterval = 4},
      {.bEndpointAddress = 0x02, .bmAttributes = 3, .wMaxPacketSize = 32, .bInterval = 8}},
     {{.bEndpointAddress = 0x81, .bmAttributes = 3, .wMaxPacketSize = 8, .bInterval = 10}},
     {{.bEndpointAddress = 0x81, .bmAttributes = 3, .wMaxPacketSize = 8, .bInterval = 10}},
+    {{.bEndpointAddress = 0x81, .bmAttributes = 3, .wMaxPacketSize = 64, .bInterval = 4},
+     {.bEndpointAddress = 0x01, .bmAttributes = 3, .wMaxPacketSize = 64, .bInterval = 4}},
 };
-static struct libusb_interface_descriptor alts[3] = {
+static struct libusb_interface_descriptor alts[4] = {
     {.bNumEndpoints = 2, .bInterfaceClass = 0xFF, .bInterfaceSubClass = 0x5D, .bInterfaceProtocol = 1, .endpoint = eps[0]},
     {.bNumEndpoints = 1, .bInterfaceClass = 3, .endpoint = eps[1]},
     {.bNumEndpoints = 1, .bInterfaceClass = 3, .bInterfaceSubClass = 1, .bInterfaceProtocol = 1, .endpoint = eps[2]},
+    {.bNumEndpoints = 2, .bInterfaceClass = 0xFF, .bInterfaceSubClass = 0x47, .bInterfaceProtocol = 0xD0, .endpoint = eps[3]},
 };
-static struct libusb_interface ifaces[3] = {{&alts[0], 1}, {&alts[1], 1}, {&alts[2], 1}};
-static struct libusb_config_descriptor cfgs[3] = {
+static struct libusb_interface ifaces[4] = {{&alts[0], 1}, {&alts[1], 1}, {&alts[2], 1}, {&alts[3], 1}};
+static struct libusb_config_descriptor cfgs[4] = {
     {.bNumInterfaces = 1, .interface = &ifaces[0]}, {.bNumInterfaces = 1, .interface = &ifaces[1]},
-    {.bNumInterfaces = 1, .interface = &ifaces[2]}};
+    {.bNumInterfaces = 1, .interface = &ifaces[2]}, {.bNumInterfaces = 1, .interface = &ifaces[3]}};
 
 static ssize_t get_list(libusb_device ***out) {
     int n = 0; list_calls++;
@@ -105,10 +108,12 @@ static int32_t control(libusb_device_handle *h, uint8_t t, uint8_t r, uint16_t v
     return -1;
 }
 static uint32_t max_timeout;
+static uint8_t gip[64];
+static int gip_n;
 static int32_t interrupt(libusb_device_handle *h, uint8_t ep, uint8_t *d, int32_t n, int32_t *done, uint32_t to) {
     Fake *f = (Fake *)h; *done = 0;
     if (!f->plugged) return (int32_t)0x80240004;
-    if (!(ep & 0x80)) { f->writes++; memset(f->out, 0, 8); memcpy(f->out, d, n < 8 ? n : 8); *done = n; return 0; }
+    if (!(ep & 0x80)) { if (f->kind == GIP && gip_n < 64) gip[gip_n++] = d[0]; f->writes++; memset(f->out, 0, 8); memcpy(f->out, d, n < 8 ? n : 8); *done = n; return 0; }
     if (to > max_timeout) max_timeout = to;
     if (!f->len) { now += to * 1000; return (int32_t)0x80240007; }
     memcpy(d, f->report, f->len); *done = f->len; f->len = 0; now += 500; return 0;
@@ -201,6 +206,22 @@ int main(void) {
     g_daemon_config.multi_usb = 0;
     plug(0, XINPUT, 11, 0x3537, 0x1098); plug(1, XINPUT, 12, 0x3537, 0x1098); run(20000000);
     assert(usb_active_count() == 1 && pad_count() == 1);
+
+    // Flydigi Vader 5S (#143): full start sequence, repeated while silent and on announce, never twice at once
+    bus[0].plugged = bus[1].plugged = false; run(300000);
+    plug(4, GIP, 13, 0x37D7, 0x2801); run(2000000);
+    assert(usb_active_count() == 1 && gip_n >= 4 && !memcmp(gip, "\x01\x0A\x06\x05", 4));
+    run(20000000); assert(gip_n == 4 * 6);
+    memset(bus[4].report, 0, 20); bus[4].report[0] = 0x02; bus[4].report[1] = 0x20; bus[4].len = 20;
+    run(50000); assert(gip_n == 4 * 7);
+    bus[4].len = 20; run(50000); assert(gip_n == 4 * 7);
+    memset(bus[4].report, 0, 20); bus[4].report[0] = 0x20; bus[4].report[3] = 14; bus[4].report[4] = 0x10; bus[4].len = 20;
+    run(50000); assert(pads[0].active && pads[0].data.buttons == DS4_BUTTON_CROSS);
+    bus[4].plugged = false; run(100000);
+    // Any other GIP controller still gets Power On only
+    gip_n = 0; plug(4, GIP, 14, 0x045E, 0x0B12); run(2000000);
+    assert(usb_active_count() == 1 && gip[0] == 0x05 && !memchr(gip, 0x06, gip_n));
+    bus[4].plugged = false; run(100000);
 
     // Rest mode: the first transfer after suspend fails and everything is released
     bus[0].plugged = bus[1].plugged = false; run(50000);

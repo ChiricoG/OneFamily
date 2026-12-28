@@ -176,6 +176,8 @@ typedef struct {
     // When the controller was connected, to suppress spurious notifications for multi-mode
     // controllers that re-enumerate (e.g. Trust GXT Muta 542 DS4->Switch Pro).
     uint64_t connect_time_us;
+    uint64_t gip_init_us;   // last GIP start sequence sent to a Flydigi Vader 5S
+    int gip_init_retries;
     bool is_reenum_ds4; // true when DS4 third-party claimed as re-enum step
 } UsbDevice;
 
@@ -629,7 +631,42 @@ static int send_gip_ack(const uint8_t* pkt, int len) {
 
 static uint8_t s_gip_init_seq = 1;
 
+// Flydigi Vader 5S (Issue #143): leaves the USB bus and comes back in a loop when it only gets the
+// Power On command. It expects identify ACK, LED, authentication done, then Power On.
+#define VADER5S_GUARD_US   300000ULL
+#define VADER5S_RETRY_US  1000000ULL
+#define VADER5S_RETRIES   5
+
+static bool is_vader5s(void) {
+    return g_usb_state.vid == 0x37D7 && g_usb_state.pid == 0x2801;
+}
+
+static void send_vader5s_start(void) {
+    uint64_t now = daemon_sys_time_us();
+    if (s_usb->gip_init_us != 0 && now - s_usb->gip_init_us < VADER5S_GUARD_US) return;
+
+    uint8_t ack_identify[] = { 0x01, 0x20, s_gip_init_seq++, 0x09, 0x00, 0x04, 0x20, 0x3A, 0x00, 0x00, 0x00, 0x80, 0x00 };
+    uint8_t led_on[]       = { 0x0A, 0x20, s_gip_init_seq++, 0x03, 0x00, 0x01, 0x14 };
+    uint8_t auth_done[]    = { 0x06, 0x20, s_gip_init_seq++, 0x02, 0x01, 0x00 };
+    uint8_t power_on[]     = { 0x05, 0x20, s_gip_init_seq++, 0x01, 0x00 };
+    int r[4];
+    r[0] = send_init_packet(ack_identify, sizeof(ack_identify));
+    daemon_sys_usleep(10000);
+    r[1] = send_init_packet(led_on, sizeof(led_on));
+    daemon_sys_usleep(10000);
+    r[2] = send_init_packet(auth_done, sizeof(auth_done));
+    daemon_sys_usleep(10000);
+    r[3] = send_init_packet(power_on, sizeof(power_on));
+    s_usb->gip_init_us = daemon_sys_time_us();
+    daemon_log(LOG_LEVEL_INFO, "Flydigi Vader 5S start sequence sent (ack=0x%X, led=0x%X, auth=0x%X, power=0x%X)",
+               r[0], r[1], r[2], r[3]);
+}
+
 static void send_gip_announce_response(void) {
+    if (is_vader5s()) {
+        send_vader5s_start();
+        return;
+    }
     uint8_t start_cmd[] = { 0x05, 0x20, s_gip_init_seq++, 0x01, 0x00 };
     send_init_packet(start_cmd, sizeof(start_cmd));
     if (g_usb_state.vid == 0x045E) {
@@ -646,6 +683,12 @@ static void send_gip_announce_response(void) {
 static void init_gip_controller(void) {
     daemon_log(LOG_LEVEL_INFO, "Sending GIP initialization handshake (VID=0x%04X, PID=0x%04X)...",
                g_usb_state.vid, g_usb_state.pid);
+
+    if (is_vader5s()) {
+        send_vader5s_start();
+        s_xone_ep_out_stalls = 0;
+        return;
+    }
 
     // PowerA MOGA XP-Ultra (0x20D6:0x4005 - Issue #23 & AGENTS.md Section 4.3):
     // Only send standard GIP power-on without proprietary PowerA init/rumble packets that stall EP_IN.
@@ -2424,6 +2467,12 @@ static void poll_controller(int active) {
     }
 
     poll_twin_pads(now_us);
+
+    if (is_vader5s() && !s_logged_first_report && s_usb->gip_init_retries < VADER5S_RETRIES &&
+        now_us - s_usb->gip_init_us >= VADER5S_RETRY_US) {
+        s_usb->gip_init_retries++;
+        send_vader5s_start();
+    }
 
     // Read from connected controller
     uint8_t rx[128];
