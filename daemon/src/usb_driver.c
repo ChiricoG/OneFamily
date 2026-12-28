@@ -1334,6 +1334,8 @@ static int scan_and_open(void) {
         // Skip USB Hubs (Class 0x09) and Mass Storage (Class 0x08)
         if (desc.bDeviceClass == 0x09 || desc.bDeviceClass == 0x08) continue;
 
+        controller_log_interfaces(dev, &desc);
+
         DetectedController det;
         memset(&det, 0, sizeof(det));
         if (controller_identify(dev, &desc, &det)) {
@@ -1346,8 +1348,18 @@ static int scan_and_open(void) {
                 continue; // Leave USB port free for charging, do not claim or stall
             }
 
+            // Report open / claim failures once per device: the scan retries them continuously
+            static uint32_t s_failed_logged = 0;
+            uint32_t vid_pid = ((uint32_t)desc.idVendor << 16) | desc.idProduct;
+
             libusb_device_handle* h = NULL;
-            if (p_sceUsbdOpen(dev, &h) == 0 && h != NULL) {
+            int open_ret = p_sceUsbdOpen(dev, &h);
+            if (open_ret != 0 && s_failed_logged != vid_pid) {
+                s_failed_logged = vid_pid;
+                daemon_log(LOG_LEVEL_WARN, "Device 0x%04X:0x%04X recognized but sceUsbdOpen failed (0x%08X)",
+                           desc.idVendor, desc.idProduct, open_ret);
+            }
+            if (open_ret == 0 && h != NULL) {
 
                 // Probe Microsoft OS String Descriptor (Index 0xEE "MSFT100"):
                 // Skip MS OS probe for Nintendo VID 0x057E (stalls official Switch Pro EP0 before string check)
@@ -1387,7 +1399,8 @@ static int scan_and_open(void) {
                     p_sceUsbdDetachKernelDriver(h, det.interface_num);
                 }
 
-                if (p_sceUsbdClaimInterface(h, det.interface_num) == 0) {
+                int claim_ret = p_sceUsbdClaimInterface(h, det.interface_num);
+                if (claim_ret == 0) {
                     if (det.alt_setting > 0 && p_sceUsbdSetInterfaceAltSetting) {
                         int as_ret = p_sceUsbdSetInterfaceAltSetting(h, det.interface_num, det.alt_setting);
                         daemon_log(LOG_LEVEL_INFO, "SetInterfaceAltSetting(IF=%d, alt=%d) = 0x%08X", det.interface_num, det.alt_setting, as_ret);
@@ -1564,6 +1577,11 @@ static int scan_and_open(void) {
                         daemon_notify("OneFamily: %s Connected", friendly_name);
                     }
                 } else {
+                    if (s_failed_logged != vid_pid) {
+                        s_failed_logged = vid_pid;
+                        daemon_log(LOG_LEVEL_WARN, "Device 0x%04X:0x%04X recognized but ClaimInterface(%d) failed (0x%08X)",
+                                   desc.idVendor, desc.idProduct, det.interface_num, claim_ret);
+                    }
                     p_sceUsbdClose(h);
                 }
             }

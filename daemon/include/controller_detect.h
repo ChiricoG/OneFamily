@@ -57,6 +57,9 @@ int controller_detect_by_descriptor(libusb_device* dev, DetectedController* out)
  */
 int controller_identify(libusb_device* dev, const struct libusb_device_descriptor* desc, DetectedController* out);
 
+// Log every interface and endpoint of a device, once per VID:PID (Issues #143, #151)
+void controller_log_interfaces(libusb_device* dev, const struct libusb_device_descriptor* desc);
+
 // Dynamically resolved USB config descriptor helpers (implemented in hooks.c)
 int32_t usbd_get_active_config_descriptor(libusb_device* dev, struct libusb_config_descriptor** config);
 void usbd_free_config_descriptor(struct libusb_config_descriptor* config);

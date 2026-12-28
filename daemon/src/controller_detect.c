@@ -453,6 +453,39 @@ static int detect_ds3_endpoints(libusb_device* dev, DetectedController* out) {
     return found;
 }
 
+void controller_log_interfaces(libusb_device* dev, const struct libusb_device_descriptor* desc) {
+    static LoggedVidPid s_dumped[MAX_LOGGED_SKIP_DEVS];
+    static int s_dumped_count = 0;
+    if (!dev || !desc || s_dumped_count >= MAX_LOGGED_SKIP_DEVS) return;
+    for (int i = 0; i < s_dumped_count; i++) {
+        if (s_dumped[i].vid == desc->idVendor && s_dumped[i].pid == desc->idProduct) return;
+    }
+    s_dumped[s_dumped_count].vid = desc->idVendor;
+    s_dumped[s_dumped_count].pid = desc->idProduct;
+    s_dumped_count++;
+
+    struct libusb_config_descriptor* cfg = NULL;
+    if (usbd_get_active_config_descriptor(dev, &cfg) != 0 || !cfg) {
+        daemon_log(LOG_LEVEL_WARN, "USB 0x%04X:0x%04X: configuration descriptor unavailable", desc->idVendor, desc->idProduct);
+        return;
+    }
+    for (int i = 0; i < cfg->bNumInterfaces; i++) {
+        const struct libusb_interface* intf = &cfg->interface[i];
+        for (int a = 0; a < intf->num_altsetting; a++) {
+            const struct libusb_interface_descriptor* alt = &intf->altsetting[a];
+            daemon_log(LOG_LEVEL_INFO, "USB 0x%04X:0x%04X IF %d alt %d: class=%02X/%02X/%02X endpoints=%d",
+                       desc->idVendor, desc->idProduct, alt->bInterfaceNumber, alt->bAlternateSetting,
+                       alt->bInterfaceClass, alt->bInterfaceSubClass, alt->bInterfaceProtocol, alt->bNumEndpoints);
+            for (int k = 0; k < alt->bNumEndpoints; k++) {
+                const struct libusb_endpoint_descriptor* ep = &alt->endpoint[k];
+                daemon_log(LOG_LEVEL_INFO, "    EP 0x%02X attr=0x%02X maxPkt=%d interval=%d",
+                           ep->bEndpointAddress, ep->bmAttributes, ep->wMaxPacketSize, ep->bInterval);
+            }
+        }
+    }
+    usbd_free_config_descriptor(cfg);
+}
+
 int controller_identify(libusb_device* dev, const struct libusb_device_descriptor* desc, DetectedController* out) {
     if (!dev || !desc || !out) return 0;
     memset(out, 0, sizeof(*out));

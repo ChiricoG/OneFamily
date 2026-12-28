@@ -30,6 +30,9 @@ extern "C" {
 // Multi-Slot Device Lifecycle
 int  vpad_slot_open(VPadSource source, int *out_slot);
 int  vpad_slot_open_dev(VPadSource source, uint64_t device_key, int *out_slot);
+
+// Load libSceMbus / libScePad and resolve the virtual device API (idempotent, 0 on success)
+int  vpad_ensure_subsystem(void);
 void vpad_slot_close(int slot);
 void vpad_slot_close_dev(VPadSource source, uint64_t device_key);
 bool vpad_slot_is_active(int slot);

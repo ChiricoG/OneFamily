@@ -27,6 +27,10 @@ int daemon_sys_dlsym(int handle, const char *symbol, void **out_addr);
 // Resolves libkernel functions dynamically (safe from dynamic link issues)
 void daemon_kernel_init(void);
 int daemon_kernel_get_handle(void);
+// 1 = module already mapped in the host process, 0 = not mapped, -1 = module list unavailable
+int daemon_kernel_is_module_loaded(const char *name);
+// Loads a system module and runs its module_start (sceKernelLoadStartModule)
+int daemon_kernel_load_start_module(const char *path, int *out_handle);
 int daemon_kernel_notify(const char *message);
 int daemon_kernel_thread_create(void *out_thread, void *(*func)(void*), void *arg, const char *name);
 

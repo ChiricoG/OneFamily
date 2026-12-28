@@ -2,6 +2,26 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [v1.2.5-beta1] - Pre-release (2026-12-28)
+
+> Built and checked against a simulated kernel / `libScePad` only. Needs confirmation on real consoles before v1.2.5.
+
+### Multiple DualSense Controllers over Bluetooth (Issues #150, #152)
+- **Second DualSense No Longer Silent**: `bt_driver_init()` registers up to 4 DualSense entries again. The `/dev/bt` registration ioctl keeps one device entry per call, so the single registration used since v1.2.2-beta6 left every DualSense after the first one connected but without input. The DualSense Edge entry is registered second, so a full table can never lock it out.
+- **`scePadSetConnection` Limited to a Lone Virtual Pad**: The call is skipped while another virtual pad is active, because on FW 14.00 it silenced the other pad or routed the new one to the first user (analysis by @pedrond654, #152). Behaviour with a single controller is unchanged.
+
+### nexHEN Support (Issues #140, #153)
+- **Fixed Freeze in `sceMbusInit()`**: `libSceIpmi` and `libSceRegMgr` are loaded before `libSceMbus`, `libScePad` and `libSceUserService` when the host process does not have them, using `sceKernelLoadStartModule` so their `module_start` runs (root cause and original fix by @ItsJokerZz). Under GoldHEN, where both are already loaded, the loading path is unchanged.
+
+### DualSense Boot-Time Connect (Issue #120)
+- **Virtual Pad Subsystem Ready Before Bluetooth**: `libSceMbus` and `libScePad` are initialized before `/dev/bt` is opened, so a DualSense that reconnects during boot no longer lands in the middle of their initialization. Candidate fix, to be confirmed on FW 12.00.
+
+### Diagnostics
+- **Rumble (Issue #155)**: `onefamily.log` now records the `scePadVirtualDeviceGetRemoteSetting` return code, the motor bytes and the first 32 raw bytes when they change (limited per connection).
+- **USB (Issues #143, #151)**: Every USB device is logged once with its interfaces and endpoints, and failures to open or claim a recognized controller are no longer silent.
+
+---
+
 ## [v1.2.4] - Official Release (2026-12-24)
 
 ### Critical System & Payload Stability (Issue #147)

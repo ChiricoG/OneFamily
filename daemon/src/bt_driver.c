@@ -1944,6 +1944,13 @@ int bt_driver_init(void) {
         return -1;
     }
 
+    // Bring up libSceMbus / libScePad before opening /dev/bt. Loading them lazily on the first input
+    // report blocks the Bluetooth read path in the middle of a boot-time connect (Issue #120).
+    int vpad_rc = vpad_ensure_subsystem();
+    if (vpad_rc != 0) {
+        daemon_log(LOG_LEVEL_WARN, "DualSense BT: virtual pad subsystem not ready yet (rc=%d), retrying on connect", vpad_rc);
+    }
+
     // 2. Open /dev/bt device node
     s_bt_fd = daemon_sys_open("/dev/bt", 2 /* O_RDWR */, 0);
     daemon_log(LOG_LEVEL_INFO, "open_hid (/dev/bt) = %d", s_bt_fd);
@@ -2008,7 +2015,8 @@ int bt_driver_init(void) {
     }
 
     // 7. Register DualSense devices with Bluetooth driver (ioctl 0x8004622B)
-    // Register the (VID, PID) filter on s_bt_fd once (multiplexing up to 4 controllers by MAC address)
+    // The driver keeps one device entry per successful call, not one filter per VID:PID: with a single
+    // registration a second DualSense connects but its reports are never delivered (Issues #29, #150).
     s_bt_reg_count = 0;
     if (bt_register_pair(SONY_VID, SONY_DUALSENSE_PID, "dualsense") == 0) {
         s_bt_reg_count = 1;
@@ -2017,6 +2025,12 @@ int bt_driver_init(void) {
     s_bt_edge_reg_count = 0;
     if (bt_register_pair(SONY_VID, SONY_DUALSENSE_EDGE_PID, "dualsense_edge") == 0) {
         s_bt_edge_reg_count = 1;
+    }
+
+    // Remaining DualSense entries come after the Edge one, so a full table can never lock the Edge out.
+    while (s_bt_reg_count > 0 && s_bt_reg_count < BT_MAX_DEVICES) {
+        if (bt_register_pair(SONY_VID, SONY_DUALSENSE_PID, "dualsense (extra slot)") != 0) break;
+        ++s_bt_reg_count;
     }
 
     if (s_bt_reg_count == 0 && s_bt_edge_reg_count == 0) {
@@ -2033,8 +2047,8 @@ int bt_driver_init(void) {
 
     s_bt_running = true;
     s_bt_supported = true;
-    daemon_log(LOG_LEVEL_INFO, "DualSense Bluetooth Subsystem initialized (FW 0x%04X, reg_count=%d)",
-               s_current_fw_bcd, s_bt_reg_count);
+    daemon_log(LOG_LEVEL_INFO, "DualSense Bluetooth Subsystem initialized (FW 0x%04X, reg_count=%d, edge_reg_count=%d)",
+               s_current_fw_bcd, s_bt_reg_count, s_bt_edge_reg_count);
     return 0;
 }
 

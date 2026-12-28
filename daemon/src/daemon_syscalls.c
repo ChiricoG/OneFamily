@@ -213,6 +213,54 @@ int daemon_kernel_get_handle(void) {
     return s_hKernel;
 }
 
+int daemon_kernel_is_module_loaded(const char *name) {
+    // Layout of OrbisKernelModuleInfo (0x160 bytes)
+    struct {
+        uint64_t size;
+        char     name[256];
+        uint8_t  segments[4][16];
+        uint32_t segment_count;
+        uint8_t  fingerprint[20];
+    } info;
+    _Static_assert(sizeof(info) == 0x160, "sys_dynlib_get_info expects a 0x160 byte structure");
+
+    static int handles[256];
+    int count = 0;
+    if (!name || daemon_syscall(592, handles, 256, &count) != 0 || count <= 0) return -1;
+    if (count > 256) count = 256;
+
+    size_t len = strlen(name);
+    int readable = 0;
+    for (int i = 0; i < count; i++) {
+        memset(&info, 0, sizeof(info));
+        info.size = sizeof(info);
+        if (daemon_syscall(593, handles[i], &info) != 0) continue;
+        readable++;
+        // Match the base name with or without its .sprx / .prx extension
+        if (strncmp(info.name, name, len) == 0 && (info.name[len] == '\0' || info.name[len] == '.')) {
+            return 1;
+        }
+    }
+    return readable > 0 ? 0 : -1;
+}
+
+int daemon_kernel_load_start_module(const char *path, int *out_handle) {
+    static int (*p_load_start)(const char *, size_t, const void *, uint32_t, void *, int *) = NULL;
+
+    int kernel = daemon_kernel_get_handle();
+    if (!p_load_start && kernel != 0) {
+        daemon_sys_dlsym(kernel, "sceKernelLoadStartModule", (void**)&p_load_start);
+    }
+    if (!p_load_start) return -1;
+
+    int started = 0;
+    int handle = p_load_start(path, 0, NULL, 0, NULL, &started);
+    daemon_log(LOG_LEVEL_INFO, "sceKernelLoadStartModule(%s) = 0x%X (start result 0x%X)", path, handle, started);
+    if (handle <= 0) return -1;
+    if (out_handle) *out_handle = handle;
+    return 0;
+}
+
 int daemon_kernel_notify(const char *message) {
     daemon_kernel_init();
     if (!p_send_notif || !message) return -1;

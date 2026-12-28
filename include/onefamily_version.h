@@ -8,11 +8,11 @@
 
 #define ONEFAMILY_VERSION_MAJOR     1
 #define ONEFAMILY_VERSION_MINOR     2
-#define ONEFAMILY_VERSION_PATCH     4
-#define ONEFAMILY_VERSION_RAW       "1.2.4"
-#define ONEFAMILY_VERSION_STRING    "v1.2.4"
-#define ONEFAMILY_VERSION_SFO       "01.24"
-#define ONEFAMILY_VERSION_TITLE     "Stability, FW 14.00/14.02 & Controller Compatibility"
-#define ONEFAMILY_VERSION_FULL      "v1.2.4 (Stability, FW 14.00/14.02 & Controller Compatibility)"
+#define ONEFAMILY_VERSION_PATCH     5
+#define ONEFAMILY_VERSION_RAW       "1.2.5-beta1"
+#define ONEFAMILY_VERSION_STRING    "v1.2.5-beta1"
+#define ONEFAMILY_VERSION_SFO       "01.25"
+#define ONEFAMILY_VERSION_TITLE     "Multi-DualSense, nexHEN Support & Diagnostics"
+#define ONEFAMILY_VERSION_FULL      "v1.2.5-beta1 (Multi-DualSense, nexHEN Support & Diagnostics)"
 
 #endif // ONEFAMILY_VERSION_H

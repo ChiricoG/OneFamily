@@ -107,6 +107,12 @@ typedef struct {
     uint64_t ps_pulse_until_us;
     bool ps_pulse_active;
     uint8_t synth_touch_id;
+    // Rumble path diagnostics (Issue #155)
+    bool remote_logged;
+    int last_remote_ret;
+    uint8_t last_remote[32];
+    uint8_t logged_motor_changes;
+    uint8_t logged_other_changes;
 } VPadSlotState;
 
 static VPadSlotState g_slots[VPAD_MAX_SLOTS];
@@ -263,12 +269,20 @@ static inline int abs_diff(int a, int b) {
     return d < 0 ? -d : d;
 }
 
+// Set when the host process lacks the IPC libraries (nexHEN). Raw syscall 594 maps a module without
+// running its module_start, so every library is then loaded through sceKernelLoadStartModule instead.
+static bool s_use_load_start = false;
+
 static int load_prx(const char *name, int *out_h) {
     char path[256];
     int h = 0;
 
     // 1. Try full system library path
     snprintf(path, sizeof(path), "/system/common/lib/%s", name);
+    if (s_use_load_start && daemon_kernel_load_start_module(path, &h) == 0) {
+        *out_h = h;
+        return 0;
+    }
     if (daemon_sys_load_prx(path, &h) >= 0 && h != 0) {
         *out_h = h;
         return 0;
@@ -283,8 +297,34 @@ static int load_prx(const char *name, int *out_h) {
     return -1;
 }
 
+// libSceMbus, libScePad and libSceUserService talk to system services through libSceIpmi and read
+// libSceRegMgr. GoldHEN's ScePartyDaemon host already has both mapped, but under nexHEN they are missing
+// and sceMbusInit() never returns (Issues #140, #153 - root cause and original fix by @ItsJokerZz).
+static void ensure_ipc_dependencies(void) {
+    static const char *const names[] = { "libSceIpmi", "libSceRegMgr" };
+    static bool s_checked = false;
+    if (s_checked) return;
+    s_checked = true;
+
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        int present = daemon_kernel_is_module_loaded(names[i]);
+        daemon_log(LOG_LEVEL_INFO, "Dependency %s: %s", names[i],
+                   present > 0 ? "already loaded" : (present == 0 ? "missing, loading" : "unknown, loading"));
+        if (present > 0) continue;
+
+        s_use_load_start = true;
+        char file[64];
+        int h = 0;
+        snprintf(file, sizeof(file), "%s.sprx", names[i]);
+        if (load_prx(file, &h) != 0) {
+            daemon_log(LOG_LEVEL_WARN, "Failed to load %s", file);
+        }
+    }
+}
+
 static void init_user_service(void) {
     if (g_hUserService == 0) {
+        ensure_ipc_dependencies();
         if (load_prx("libSceUserService.sprx", &g_hUserService) == 0 && g_hUserService != 0) {
             daemon_log(LOG_LEVEL_INFO, "libSceUserService.sprx loaded successfully (handle=0x%X)", g_hUserService);
             daemon_sys_dlsym(g_hUserService, "sceUserServiceInitialize", (void**)&p_sceUserServiceInitialize);
@@ -320,6 +360,26 @@ static void init_hid_control(void) {
 
 static inline bool is_valid_dev_id(int64_t id) {
     return (id > 0 && (uint32_t)id != 0xFFFFFFFFU);
+}
+
+static bool another_vpad_active(int slot) {
+    for (int i = 0; i < VPAD_MAX_SLOTS; i++) {
+        if (i != slot && g_slots[i].active) return true;
+    }
+    return false;
+}
+
+// scePadSetConnection acts on more than the given handle once several virtual pads exist: on FW 14.00
+// (h, 0) silences the remaining pad and (h, 1) routes the new pad to the first user (Issue #152, found
+// by @pedrond654). It stays in use for a lone pad, whose user picker depends on it (Issues #74, #76).
+static void set_connection_if_alone(int slot, int handle, int connected) {
+    if (!p_scePadSetConnection) return;
+    if (another_vpad_active(slot)) {
+        daemon_log(LOG_LEVEL_INFO, "scePadSetConnection(0x%X, %d) skipped: another virtual pad is active", handle, connected);
+        return;
+    }
+    int r = p_scePadSetConnection(handle, connected);
+    daemon_log(LOG_LEVEL_INFO, "scePadSetConnection(0x%X, %d) = 0x%08X", handle, connected, r);
 }
 
 static bool is_our_virtual_handle(int32_t h) {
@@ -665,11 +725,7 @@ void vpad_reactivate_slot(int slot) {
     if (slot < 0 || slot >= VPAD_MAX_SLOTS || !g_slots[slot].active || g_slots[slot].handle < 0) {
         return;
     }
-    if (p_scePadSetConnection) {
-        int r = p_scePadSetConnection(g_slots[slot].handle, 1);
-        daemon_log(LOG_LEVEL_INFO, "vpad_reactivate_slot(%d): scePadSetConnection(0x%X, 1) = 0x%08X",
-                   slot, g_slots[slot].handle, r);
-    }
+    set_connection_if_alone(slot, g_slots[slot].handle, 1);
 }
 
 int vpad_get_assigned_slot(void) {
@@ -706,8 +762,8 @@ void vpad_check_user_rebind(ConfigMode mode) {
             s_last_login_count = num_logged_in;
             for (int i = 0; i < VPAD_MAX_SLOTS; i++) {
                 if (g_slots[i].active && g_slots[i].handle >= 0) {
-                    if (g_daemon_config.mode != CONFIG_MODE_AUTO && p_scePadSetConnection) {
-                        p_scePadSetConnection(g_slots[i].handle, 1);
+                    if (g_daemon_config.mode != CONFIG_MODE_AUTO) {
+                        set_connection_if_alone(i, g_slots[i].handle, 1);
                     }
                     if (mode == CONFIG_MODE_AUTO) {
                         if (num_logged_in == 0) {
@@ -723,7 +779,9 @@ void vpad_check_user_rebind(ConfigMode mode) {
     }
 }
 
-static int vpad_ensure_subsystem(void) {
+int vpad_ensure_subsystem(void) {
+    ensure_ipc_dependencies();
+
     // 1. Mandatory: libSceMbus must be loaded prior to libScePad
     if (g_hMbus == 0) {
         if (load_prx("libSceMbus.sprx", &g_hMbus) < 0) {
@@ -882,10 +940,7 @@ int vpad_slot_open_dev(VPadSource source, uint64_t device_key, int *out_slot) {
     daemon_log(LOG_LEVEL_INFO, "Virtual DS4 Slot %d (%s, dev_key=0x%llX) registered with handle=0x%X",
                slot, source == VPAD_SOURCE_BT ? "Bluetooth" : "USB", (unsigned long long)device_key, vHandle);
 
-    if (p_scePadSetConnection) {
-        int r = p_scePadSetConnection(vHandle, 1);
-        daemon_log(LOG_LEVEL_INFO, "scePadSetConnection(0x%X, 1) = 0x%08X", vHandle, r);
-    }
+    set_connection_if_alone(slot, vHandle, 1);
 
     // In AUTO mode, SceLoginMgr opens "Who is using this controller?" natively on SCE_MBUS_EVENT_DEVICE_ADDED;
     // never emit an automatic PS button pulse here (Issue #101).
@@ -935,9 +990,7 @@ void vpad_slot_close(int slot) {
             neutral.vel.z = 1.0f;
             p_scePadVirtualDeviceInsertData(handle, &neutral);
         }
-        if (p_scePadSetConnection) {
-            p_scePadSetConnection(handle, 0);
-        }
+        set_connection_if_alone(slot, handle, 0);
         // Issue #118: Do NOT call sceMbusDisconnectDevice(handle) here — handle is a libScePad
         // virtual handle rather than an Mbus deviceId, and calling sceMbusDisconnectDevice with it
         // disrupts native DualShock 4 PS button routing on FW 13.50+.
@@ -1150,6 +1203,36 @@ void vpad_set_rumble_callback(vpad_rumble_cb_t cb) {
     g_rumble_cb = cb;
 }
 
+// Logs what the OS delivers to the virtual pad: the return code whenever it changes, the first motor
+// transitions and the first changes of any other byte (in case a firmware uses different offsets).
+static void log_remote_setting(int slot, int ret, const uint8_t *setting) {
+    VPadSlotState *s = &g_slots[slot];
+    bool ret_changed = !s->remote_logged || ret != s->last_remote_ret;
+    bool motors = setting[3] != s->last_remote[3] || setting[4] != s->last_remote[4];
+    bool other = memcmp(setting, s->last_remote, sizeof(s->last_remote)) != 0;
+    if (!ret_changed && !other) return;
+
+    bool log = ret_changed;
+    if (motors && s->logged_motor_changes < 20) {
+        s->logged_motor_changes++;
+        log = true;
+    } else if (!motors && other && s->logged_other_changes < 10) {
+        s->logged_other_changes++;
+        log = true;
+    }
+    if (log) {
+        char hex[sizeof(s->last_remote) * 2 + 1];
+        for (size_t i = 0; i < sizeof(s->last_remote); i++) {
+            snprintf(hex + i * 2, 3, "%02X", setting[i]);
+        }
+        daemon_log(LOG_LEVEL_INFO, "GetRemoteSetting(slot=%d) = 0x%08X, motors large=%u small=%u, raw=%s",
+                   slot, ret, setting[3], setting[4], hex);
+    }
+    s->remote_logged = true;
+    s->last_remote_ret = ret;
+    memcpy(s->last_remote, setting, sizeof(s->last_remote));
+}
+
 void vpad_poll_rumble(void) {
     uint64_t now_pulse = daemon_sys_time_us();
     for (int i = 0; i < VPAD_MAX_SLOTS; i++) {
@@ -1183,6 +1266,7 @@ void vpad_poll_rumble(void) {
         uint8_t setting[128];
         memset(setting, 0, sizeof(setting));
         int ret = p_scePadVirtualDeviceGetRemoteSetting(g_slots[i].handle, setting);
+        log_remote_setting(i, ret, setting);
         if (ret == 0) {
             uint8_t lg = setting[3];
             uint8_t sm = setting[4];
