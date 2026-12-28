@@ -48,7 +48,7 @@ const std::vector<std::string> ConfigManager::COMBO_MODIFIER_OPTIONS = {
 };
 
 const std::vector<std::string> ConfigManager::DS_BT_MODE_OPTIONS = {
-    "Safe Mode (10-Byte)", "Extended (78-Byte)"
+    "Safe Mode (10-Byte)", "Extended (78-Byte)", "Extended (Experim.)"
 };
 
 const std::vector<std::string> ConfigManager::DS_LIGHTBAR_OPTIONS = {

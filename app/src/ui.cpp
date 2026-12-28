@@ -1362,7 +1362,7 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
         "White LEDs below the touchpad indicating assigned player slot.",
         "In-game audio volume for the DualSense internal speaker (0% - 100%).",
         "Remap the physical microphone mute button to Touchpad Click.",
-        "Safe Mode (10-byte) avoids kernel packet drops; Extended (78-byte) enables BT triggers/gyro."
+        "Extended: BT rumble/gyro/triggers. Experimental: unverified FW, may crash the PS4."
     };
 
     const ImageRGBA* cardIcons[TOTAL_CARDS] = {
@@ -1626,8 +1626,12 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
         if (status.extended_mode) {
             snprintf(ffbStr, sizeof(ffbStr), "Force Feedback: Dual Motors + Trigger Effects");
         } else if (status.capacity_unsupported && status.fw_bcd != 0) {
-            snprintf(ffbStr, sizeof(ffbStr), "Force Feedback: Safe Mode (FW %X.%02X not mapped for 0x31)",
-                     (status.fw_bcd >> 8) & 0xFF, status.fw_bcd & 0xFF);
+            const char* why = status.experimental_extended == 2 ? "Experimental off: crashed" :
+                              status.experimental_extended == 1 ? "FW %X.%02X: try Experimental" :
+                                                                  "FW %X.%02X not mapped for 0x31";
+            char reason[64];
+            snprintf(reason, sizeof(reason), why, (status.fw_bcd >> 8) & 0xFF, status.fw_bcd & 0xFF);
+            snprintf(ffbStr, sizeof(ffbStr), "Force Feedback: Safe Mode (%s)", reason);
         } else {
             snprintf(ffbStr, sizeof(ffbStr), "Force Feedback: Disabled in Safe Mode (FW/config limit)");
         }

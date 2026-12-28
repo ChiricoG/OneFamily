@@ -35,3 +35,17 @@ gcc -std=gnu11 -O1 -g -w -ffunction-sections -fdata-sections -Wl,--gc-sections \
 ```
 
 It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder and the `multi_usb = 0` setting. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.
+
+## bthid context and Extended (Experimental) host test
+
+`bthid_context.c` runs the context resolver on a synthetic code image laid out like FW 9.00 and checks the crash guard. Kernel calls are simulated.
+
+```sh
+gcc -std=gnu11 -O1 -g -w -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -no-pie -fsanitize=address,undefined -Idaemon/include -Iinclude \
+    -idirafter "$OO_PS4_TOOLCHAIN/include" -idirafter "$OO_PS4_TOOLCHAIN/include/orbis/_types" \
+    tests/bthid_context.c daemon/src/translator.c -lm -o /tmp/onefamily-ctx
+/tmp/onefamily-ctx && /tmp/onefamily-ctx crash
+```
+
+On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52), `onefamily.log` must contain `bthid context: ... (matches the verified offset)`. Check this before trusting the experimental mode on other firmwares.

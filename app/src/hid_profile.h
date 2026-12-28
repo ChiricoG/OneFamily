@@ -29,13 +29,14 @@ struct HidStatus {
     bool battery_charging;
     bool extended_mode;
     bool capacity_unsupported;
+    int experimental_extended;   // 0 = not available, 1 = available, 2 = disabled after a crash
     uint32_t fw_bcd;
     int device_count;
     std::vector<DualSenseDeviceInfo> devices;
 
     HidStatus() : connected(false), type("none"), vid(0), pid(0), name("Unknown"),
                   nbuttons(16), player_slot(1), user_name("Player 1"), battery_pct(100),
-                  battery_charging(false), extended_mode(true), capacity_unsupported(false),
+                  battery_charging(false), extended_mode(true), capacity_unsupported(false), experimental_extended(0),
                   fw_bcd(0), device_count(0) {}
 };
 

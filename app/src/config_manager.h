@@ -24,7 +24,7 @@ struct AppConfig {
     int multi_usb;           // 1 = Up to 4 USB controllers, 0 = First one only (INI-only)
 
     // [DualSense]
-    int ds_bt_mode;         // 0=Safe Mode (10-byte Report 0x01), 1=Extended Mode (78-byte Report 0x31)
+    int ds_bt_mode;         // 0=Safe Mode (10-byte Report 0x01), 1=Extended Mode (78-byte Report 0x31), 2=Extended on unverified firmwares
     int ds_lightbar_mode;   // 0=Game Sync, 1=Static Color, 2=Battery, 3=Off
     int ds_lightbar_color;  // 0=PlayStation Blue, 1=Red, 2=Green, 3=Purple, 4=Cyan, 5=White
     int ds_brightness;      // 0=High, 1=Medium, 2=Low

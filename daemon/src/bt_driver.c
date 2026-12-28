@@ -27,7 +27,9 @@
 #define SYS_OPEN      5
 #define SYS_CLOSE     6
 #define SYS_KEXEC     11
+#define SYS_SYNC      36
 #define SYS_IOCTL     54
+#define SYS_FSYNC     95
 #define SYS_KQUEUE    362
 #define SYS_KEVENT    363
 
@@ -41,6 +43,8 @@ static bool s_bt_supported = false;
 static uint32_t s_current_fw_bcd = 0x1250;
 static uint32_t s_discovered_lock = 0;
 static uint32_t s_discovered_unlock = 0;
+static uint32_t s_derived_ctx_off = 0;   // bthid context found by resolve_bthid_context(), 0 = not found
+static bool     s_ext_blocked = false;   // Extended (Experimental) crashed the console earlier
 
 // DualSense IMU Calibration & 3D Motion Orientation State
 typedef struct {
@@ -766,6 +770,151 @@ static int patch_allowlist(void* thread, struct PatchArgs* args) {
     return 0;
 }
 
+// -------------------------------------------------------------
+// bthid Context Resolver (Issues #107, #117, #128, #133, #149)
+// -------------------------------------------------------------
+// The allowlist function starts by looking up its link in the bthid context. On FW 9.00 (Issue #99):
+//   VID0-0x43  48 8D 05 disp32   lea  ctx_global(%rip), %rax
+//   VID0-0x34  48 8B 38          mov  (%rax), %rdi
+//   VID0-0x31  E8 rel32          call lookup(ctx, 1, address)
+// where VID0 is the first allowlist VID, which the daemon already locates on every firmware. The
+// context global is therefore read from the instruction that uses it, never guessed or scanned for.
+// This only reads kernel code, inside the window already covered by the allowlist scan.
+
+#define CTX_FOUND_CODE     0x01  // lea / mov / call sequence, exactly once
+#define CTX_FOUND_LOOKUP   0x02  // called function walks the known link array
+#define CTX_FOUND_CAPACITY 0x04  // capacity field (link + 0x1574) used near the allowlist (informative)
+#define CTX_FOUND_REQUIRED (CTX_FOUND_CODE | CTX_FOUND_LOOKUP)
+#define CTX_CODE_WINDOW    0x80
+
+struct ContextRequest {
+    uint32_t anchor;       // first VID of the allowlist cluster
+    uint32_t cluster_end;  // last VID of the allowlist cluster
+    uint32_t ctx_off;      // Output: offset of the context global
+    uint32_t lookup_off;   // Output: offset of the link lookup function
+    uint32_t found;        // Output: CTX_FOUND_*
+    uint8_t  code[CTX_CODE_WINDOW]; // Output: code before the anchor, for the log
+};
+
+struct ContextArgs {
+    void* function;
+    struct ContextRequest* request;
+};
+
+static inline uint32_t code_u32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static int find_bthid_context(const uint8_t *base, struct ContextRequest *r) {
+    r->ctx_off = r->lookup_off = r->found = 0;
+    if (r->anchor < AOB_SAFE_SCAN_START + CTX_CODE_WINDOW || r->cluster_end < r->anchor ||
+        r->cluster_end + 0x1000 > AOB_SAFE_SCAN_END) return 22;
+
+    uint32_t start = r->anchor - CTX_CODE_WINDOW;
+    for (uint32_t i = 0; i < CTX_CODE_WINDOW; ++i) r->code[i] = base[start + i];
+
+    unsigned matches = 0;
+    for (uint32_t lea = 0; lea + 0x30 <= CTX_CODE_WINDOW; ++lea) {
+        const uint8_t *c = r->code;
+        if (c[lea] != 0x48 || c[lea + 1] != 0x8D || c[lea + 2] != 0x05) continue;
+        int64_t ctx = (int64_t)start + lea + 7 + (int32_t)code_u32(c + lea + 3);
+        // The global lives in the kernel data segment and is a pointer
+        if (ctx < 0x1800000 || ctx > 0x3000000 || (ctx & 7)) continue;
+
+        for (uint32_t mov = lea + 7; mov <= lea + 0x18 && mov + 0x10 <= CTX_CODE_WINDOW; ++mov) {
+            if (c[mov] != 0x48 || c[mov + 1] != 0x8B || c[mov + 2] != 0x38) continue;
+            for (uint32_t call = mov + 3; call <= mov + 0xB; ++call) {
+                if (c[call] != 0xE8) continue;
+                int64_t lookup = (int64_t)start + call + 5 + (int32_t)code_u32(c + call + 1);
+                if (lookup < (int64_t)AOB_SAFE_SCAN_START || lookup + 0x200 > (int64_t)AOB_SAFE_SCAN_END) continue;
+                r->ctx_off = (uint32_t)ctx;
+                r->lookup_off = (uint32_t)lookup;
+                ++matches;
+                break;
+            }
+            break;
+        }
+    }
+    if (matches != 1) {
+        r->ctx_off = r->lookup_off = 0;
+        return 2;
+    }
+    r->found |= CTX_FOUND_CODE;
+
+    // Link array: starts at 0x42A8, stride 0x1588, ends at 0x185A0, address at link + 0x30
+    for (uint32_t i = 0; i < 0x180; ++i) {
+        uint32_t v = code_u32(base + r->lookup_off + i);
+        if (v == 0x1588 || v == 0x42A8 || v == 0x42D8 || v == 0x185A0) {
+            r->found |= CTX_FOUND_LOOKUP;
+            break;
+        }
+    }
+    for (uint32_t a = r->anchor - 0x100; a + 4 <= r->cluster_end + 0x1000; ++a) {
+        if (code_u32(base + a) == 0x1574) {
+            r->found |= CTX_FOUND_CAPACITY;
+            break;
+        }
+    }
+    return 0;
+}
+
+static int read_bthid_context(void* thread, struct ContextArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    return find_bthid_context((const uint8_t*)base, args->request);
+}
+
+// Context offsets confirmed on real consoles (0 = none for this firmware)
+static uint32_t verified_ctx_off(uint32_t fw_version) {
+    switch (fw_version) {
+        case 0x0900: return 0x2613DB0U;
+        case 0x1250:
+        case 0x1302:
+        case 0x1304:
+        case 0x1350:
+        case 0x1352: return 0x2612550U;
+        default:     return 0;
+    }
+}
+
+static void resolve_bthid_context(const uint32_t *offsets, uint32_t pair_count, uint32_t fw_version) {
+    struct ContextRequest req;
+    memset(&req, 0, sizeof(req));
+    s_derived_ctx_off = 0;
+
+    // FW 13.52 lists an isolated comparison before the cluster: skip it like the allowlist scan does
+    for (uint32_t i = 0; i + 4 < pair_count; ++i) {
+        uint32_t d01 = offsets[2 * (i + 1)] - offsets[2 * i];
+        if (d01 >= 0x400 && d01 <= 0x1000) {
+            req.anchor = offsets[2 * i];
+            req.cluster_end = offsets[2 * (i + 4)];
+            break;
+        }
+    }
+    if (!req.anchor) return;
+
+    long rc = daemon_syscall(SYS_KEXEC, (long)read_bthid_context, (long)&req, 0);
+    uint32_t verified = verified_ctx_off(fw_version);
+    bool complete = (rc == 0 && (req.found & CTX_FOUND_REQUIRED) == CTX_FOUND_REQUIRED);
+    daemon_log(LOG_LEVEL_INFO, "[FW 0x%04X] bthid context: rc=%ld, anchor=0x%06X, ctx=0x%07X, lookup=0x%06X, found=0x%X (%s)",
+               fw_version, rc, req.anchor, req.ctx_off, req.lookup_off, req.found,
+               !complete ? "not usable" :
+               !verified ? "derived, not verified on this firmware" :
+               verified == req.ctx_off ? "matches the verified offset" : "DIFFERS from the verified offset");
+    if (complete) {
+        s_derived_ctx_off = req.ctx_off;
+    } else {
+        for (uint32_t i = 0; i < CTX_CODE_WINDOW; i += 32) {
+            char hex[65];
+            for (uint32_t j = 0; j < 32; ++j) snprintf(hex + 2 * j, 3, "%02X", req.code[i + j]);
+            daemon_log(LOG_LEVEL_INFO, "  code[-0x%02X] %s", CTX_CODE_WINDOW - i, hex);
+        }
+    }
+}
+
 static int apply_kernel_allowlist_patch(int restore, uint32_t fw_version) {
     struct PatchRequest req;
     memset(&req, 0, sizeof(req));
@@ -789,6 +938,7 @@ static int apply_kernel_allowlist_patch(int restore, uint32_t fw_version) {
     if (ret == 0 && !restore) {
         s_discovered_lock = req.discovered_lock;
         s_discovered_unlock = req.discovered_unlock;
+        resolve_bthid_context(req.discovered_offsets, req.pair_count, fw_version);
     }
 
     if (ret == 0 && req.is_dynamic && !restore) {
@@ -895,22 +1045,98 @@ static int controller_capacity(void* thread, struct CapacityArgs* args) {
     return rc;
 }
 
+// Crash guard for Extended (Experimental): a marker is on disk from before the first kernel write until
+// the console has survived for a while. If it is still there at the next start, the console crashed and
+// the mode stays off until the user selects it again.
+#define EXT_PENDING_FILE   "/data/onefamily/extended.pending"
+#define EXT_BLOCKED_FILE   "/data/onefamily/extended.blocked"
+#define EXT_GUARD_US       30000000ULL
+
+static bool     s_ext_armed = false;
+static bool     s_ext_succeeded = false;
+static bool     s_ext_proven = false;
+static uint64_t s_ext_last_attempt_us = 0;
+
+static bool ext_write_marker(const char *path) {
+    int fd = daemon_sys_open(path, 0x0001 | 0x0200 | 0x0400, 0666);
+    if (fd < 0) return false;
+    bool ok = (daemon_sys_write(fd, "1\n", 2) == 2);
+    if (daemon_syscall(SYS_FSYNC, (long)fd, 0L, 0L) != 0) ok = false;
+    daemon_sys_close(fd);
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
+    return ok;
+}
+
+static bool ext_marker_exists(const char *path) {
+    int fd = daemon_sys_open(path, 0 /* O_RDONLY */, 0);
+    if (fd < 0) return false;
+    daemon_sys_close(fd);
+    return true;
+}
+
+static bool experimental_extended_enabled(void) {
+    return g_daemon_config.dualsense_bt_mode == 2 && !s_ext_blocked;
+}
+
+static bool ext_guard_arm(void) {
+    if (s_ext_proven) return true;
+    if (!s_ext_armed) {
+        if (!ext_write_marker(EXT_PENDING_FILE)) {
+            daemon_log(LOG_LEVEL_WARN, "DualSense BT: crash guard not writable, Extended (Experimental) stays off");
+            daemon_sys_unlink(EXT_PENDING_FILE);
+            return false;
+        }
+        s_ext_armed = true;
+        s_ext_succeeded = false;
+        daemon_log(LOG_LEVEL_INFO, "DualSense BT: trying Extended (Experimental) with derived context 0x%07X", s_derived_ctx_off);
+    }
+    s_ext_last_attempt_us = daemon_sys_time_us();
+    return true;
+}
+
+static void ext_guard_poll(uint64_t now_us) {
+    if (!s_ext_armed || now_us - s_ext_last_attempt_us < EXT_GUARD_US) return;
+    daemon_sys_unlink(EXT_PENDING_FILE);
+    s_ext_armed = false;
+    if (s_ext_succeeded) {
+        s_ext_proven = true;
+        daemon_log(LOG_LEVEL_INFO, "DualSense BT: Extended (Experimental) stable on FW 0x%04X with context 0x%07X",
+                   s_current_fw_bcd, s_derived_ctx_off);
+    }
+}
+
+// Called at start and whenever the settings change
+static void ext_guard_refresh(void) {
+    static bool s_checked = false;
+    if (!s_checked) {
+        s_checked = true;
+        if (ext_marker_exists(EXT_PENDING_FILE)) {
+            ext_write_marker(EXT_BLOCKED_FILE);
+            daemon_sys_unlink(EXT_PENDING_FILE);
+            daemon_log(LOG_LEVEL_WARN, "DualSense BT: the console stopped while trying Extended (Experimental), using Safe Mode");
+            if (g_daemon_config.dualsense_bt_mode == 2) {
+                daemon_notify("OneFamily: Extended (Experimental) disabled after a crash");
+            }
+        }
+        s_ext_blocked = ext_marker_exists(EXT_BLOCKED_FILE);
+    }
+    if (s_ext_blocked && g_daemon_config.dualsense_bt_mode != 2) {
+        daemon_sys_unlink(EXT_BLOCKED_FILE);
+        s_ext_blocked = false;
+    }
+}
+
 static int apply_controller_capacity(BtDevice* dev, int restore) {
     if (!dev || !dev->address) return -1;
     // Strict Firmware Safe Gate (Issues #85, #86, #95, #99 & AGENTS.md Section 2.1):
     // Whitelist verified bthid context globals only (0x2613DB0 for FW 9.00, 0x2612550 for FW 12.50..13.52).
-    // All other firmwares never dereference in Ring 0 and operate safely in 10-byte Report 0x01 mode.
-    uint32_t ctx_off = 0;
-    if (s_current_fw_bcd == 0x0900) {
-        ctx_off = 0x2613DB0U;
-    } else if (s_current_fw_bcd == 0x1250 ||
-               s_current_fw_bcd == 0x1302 ||
-               s_current_fw_bcd == 0x1304 ||
-               s_current_fw_bcd == 0x1350 ||
-               s_current_fw_bcd == 0x1352) {
-        ctx_off = 0x2612550U;
-    } else {
-        return -1;
+    // All other firmwares never dereference in Ring 0 and operate safely in 10-byte Report 0x01 mode,
+    // unless the user opts in to Extended (Experimental) and the context was derived from kernel code.
+    uint32_t ctx_off = verified_ctx_off(s_current_fw_bcd);
+    if (!ctx_off) {
+        if (!s_derived_ctx_off || (!restore && !experimental_extended_enabled())) return -1;
+        ctx_off = s_derived_ctx_off;
+        if (!restore && !ext_guard_arm()) return -1;
     }
     struct CapacityRequest req = {
         .address = dev->address,
@@ -923,6 +1149,7 @@ static int apply_controller_capacity(BtDevice* dev, int restore) {
     long rc = daemon_syscall(SYS_KEXEC, (long)controller_capacity, (long)&req, 0);
     if (rc == 0) {
         if (!restore) {
+            s_ext_succeeded = true;
             if (req.original != 78 || dev->original_capacity == 0) {
                 dev->original_capacity = req.original;
             }
@@ -1011,10 +1238,13 @@ static void bt_write_status_file(void) {
             "battery_charging = %d\n"
             "extended_mode = %d\n"
             "capacity_unsupported = %d\n"
+            "experimental_extended = %d\n"
             "fw_bcd = 0x%04X\n"
             "count = %d\n",
             count > 0 ? 1 : 0,
-            first_slot, first_batt, first_chg, first_ext, first_cap_unsup, s_current_fw_bcd, count);
+            first_slot, first_batt, first_chg, first_ext, first_cap_unsup,
+            s_ext_blocked ? 2 : (s_derived_ctx_off != 0 && !verified_ctx_off(s_current_fw_bcd)) ? 1 : 0,
+            s_current_fw_bcd, count);
 
         for (int i = 0; i < BT_MAX_DEVICES && offset < (int)sizeof(buf) - 140; ++i) {
             if (s_devices[i].connected) {
@@ -1237,7 +1467,7 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
                        (unsigned long long)dev->address, dev->vpad_slot, slot_num);
             vpad_reactivate_slot(dev->vpad_slot);
             dev->last_calibration_attempt = daemon_sys_time_us();
-            if (g_daemon_config.dualsense_bt_mode == 1 && !dev->capacity_patched && !dev->capacity_unsupported) {
+            if (g_daemon_config.dualsense_bt_mode >= 1 && !dev->capacity_patched && !dev->capacity_unsupported) {
                 if (apply_controller_capacity(dev, 0) == -1) {
                     dev->capacity_unsupported = true;
                 }
@@ -1261,7 +1491,7 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
             daemon_log(LOG_LEVEL_INFO, "controller_connected: DualSense BT 0x%llX (Slot %d, Player %d)",
                        (unsigned long long)dev->address, dev->vpad_slot, slot_num);
 
-            if (g_daemon_config.dualsense_bt_mode == 1) {
+            if (g_daemon_config.dualsense_bt_mode >= 1) {
                 int cap_rc = apply_controller_capacity(dev, 0);
                 dev->last_capacity_attempt = daemon_sys_time_us();
                 if (cap_rc == 0) {
@@ -1285,7 +1515,7 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
     }
 
     uint64_t now_cap = daemon_sys_time_us();
-    if (dev->connected && g_daemon_config.dualsense_bt_mode == 1 &&
+    if (dev->connected && g_daemon_config.dualsense_bt_mode >= 1 &&
         !dev->capacity_patched && !dev->capacity_unsupported &&
         (dev->last_capacity_attempt == 0 || (now_cap - dev->last_capacity_attempt) >= 1000000ULL)) {
         dev->last_capacity_attempt = now_cap;
@@ -1638,13 +1868,14 @@ void bt_driver_poll_step(void) {
     }
     s_last_poll_step_us = now_us;
 
+    ext_guard_poll(now_us);
     bt_check_timeouts();
 
     // Feature Report 0x05 request for factory IMU calibration and 0x01 -> 0x31 extended mode switch
     // Strictly gated on dev->capacity_patched (AGENTS.md Section 2.1 & 2.3)
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {
         BtDevice *dev = &s_devices[i];
-        if (g_daemon_config.dualsense_bt_mode == 1 && dev->connected && dev->address &&
+        if (g_daemon_config.dualsense_bt_mode >= 1 && dev->connected && dev->address &&
             dev->capacity_patched && !dev->calibration_requested &&
             (now_us - dev->last_calibration_attempt >= 1000000ULL)) {
             dev->last_calibration_attempt = now_us;
@@ -1666,7 +1897,7 @@ void bt_driver_poll_step(void) {
     // Strictly gated on devices where controller_capacity (78-byte output report size) is active.
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {
         BtDevice *dev = &s_devices[i];
-        if (g_daemon_config.dualsense_bt_mode == 1 && dev->connected && dev->address && dev->capacity_patched && !dev->output_unsupported) {
+        if (g_daemon_config.dualsense_bt_mode >= 1 && dev->connected && dev->address && dev->capacity_patched && !dev->output_unsupported) {
             uint64_t interval = dev->initialized_output ? 2500000ULL : 20000ULL;
             if (now_us - dev->last_output_time >= interval) {
                 bt_send_rumble_dev(dev, 0, 0, dev->last_color);
@@ -1908,6 +2139,7 @@ void bt_driver_poll_step(void) {
 int bt_driver_init(void) {
     daemon_log(LOG_LEVEL_INFO, "Initializing DualSense Bluetooth Subsystem (up to %d controllers)...", BT_MAX_DEVICES);
     bt_devices_reset();
+    ext_guard_refresh();
 
     // 1. Verify firmware version (sceKernelGetSystemSwVersion)
     struct {
@@ -2292,6 +2524,10 @@ void bt_driver_send_rumble(uint8_t large, uint8_t small, const uint8_t color[3])
 
 void bt_driver_refresh_settings(void) {
     usb_driver_load_remap_for_bt();
+    ext_guard_refresh();
+    if (experimental_extended_enabled() && s_derived_ctx_off) {
+        for (int i = 0; i < BT_MAX_DEVICES; ++i) s_devices[i].capacity_unsupported = false;
+    }
     uint8_t default_color[3] = { 0, 112, 209 };
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {
         if (s_devices[i].connected) {

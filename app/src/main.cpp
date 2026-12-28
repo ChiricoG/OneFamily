@@ -607,7 +607,7 @@ int main() {
                 } else if (dsSelectedCard == 7) {
                     cfg.ds_mute_action ^= 1; dsChanged = true;
                 } else if (dsSelectedCard == 8) {
-                    cfg.ds_bt_mode ^= 1; dsChanged = true;
+                    if (cfg.ds_bt_mode > 0) { cfg.ds_bt_mode--; dsChanged = true; }
                 }
                 if (dsChanged) {
                     configMgr.save();
@@ -652,7 +652,9 @@ int main() {
                 } else if (dsSelectedCard == 7) {
                     cfg.ds_mute_action ^= 1; dsChanged = true;
                 } else if (dsSelectedCard == 8) {
-                    cfg.ds_bt_mode ^= 1; dsChanged = true;
+                    if (cfg.ds_bt_mode < (int)ConfigManager::DS_BT_MODE_OPTIONS.size() - 1) {
+                        cfg.ds_bt_mode++; dsChanged = true;
+                    }
                 }
                 if (dsChanged) {
                     configMgr.save();

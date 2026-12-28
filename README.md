@@ -219,6 +219,12 @@ Power-cycle the DualSense once the PS4 home screen is up (hold the **PS** button
 
 Extended 78-byte Bluetooth mode (`0x31`, required for wireless rumble, lightbar control, adaptive triggers, gyro, and touchpad) requires a verified kernel `bthid` context offset for your exact PS4 firmware (`FW 9.00`, `12.50`, `13.02`, `13.04`, `13.50`, `13.52`). On other firmware versions (such as `9.60`, `10.01`, `11.00`, `11.02`, `12.00`, `12.52`, `14.00`, `14.02`), OneFamily automatically stays in **Safe Mode (`0x01`, 10-byte)** to prevent kernel panics and packet drops while keeping all buttons, sticks, D-Pad, triggers, and the PS button working reliably.
 
+On those firmwares you can opt in to **Companion App → DualSense → Bluetooth Stream Mode → Extended (Experimental)** (`dualsense_bt_mode = 2`). OneFamily then uses the context address it reads from the kernel code of your console. This has not been verified on your firmware and **may crash the console**: save your game first. If the console crashes while the mode is being tried, OneFamily goes back to Safe Mode at the next start; to try again, select another mode and then Experimental. Please report the result with your `onefamily.log`, so the offset can be added to the verified list.
+
+### Several USB controllers at the same time
+
+Up to 4 USB controllers work at the same time, each as its own virtual DualShock 4. Two-player arcade encoders that expose both players in one USB interface are supported: player 2 joins on the first button press. Controllers are read in turn, so with two or more connected the latency can be a few milliseconds higher. To go back to a single controller, add `multi_usb = 0` to `/data/onefamily/onefamily.ini`.
+
 ### PS2 Classics games (Start / Select on PS3, Xbox, Switch, or HID controllers)
 
 PS2 Classics on PS4 map PS2 **START** to the **right side of the DualShock 4 touchpad** and PS2 **SELECT** to the **left side of the touchpad** rather than Options/Share. Use the built-in universal touchpad zone shortcuts:

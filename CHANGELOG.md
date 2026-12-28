@@ -6,6 +6,16 @@ All notable changes to the OneFamily project are documented in this file.
 
 > Built and checked against a simulated kernel / `libScePad` only. Needs confirmation on real consoles before v1.2.5.
 
+### Multiple USB Controllers (Issues #137, #144)
+- **Up to 4 USB Controllers at Once**: Each controller has its own driver state, virtual pad and rumble, including identical models. Unplugging one leaves the others working. With a single controller, timing is unchanged. `multi_usb = 0` in `onefamily.ini` restores the previous behaviour.
+- **Two-Player Arcade Encoders**: Encoders that expose one joystick collection per player (e.g. Xin-Mo Dual Arcade) get a second pad when player 2 presses a button. Encoders that use one USB interface per player are not supported yet.
+
+### Twin USB Joystick Adapter (Issue #152)
+- **Both Ports of `0810:0001` PS2 Adapters**: Independent pads and rumble for the two ports, joining with a 500 ms Cross hold (contributed by @pedrond654).
+
+### DualSense Extended Mode on More Firmwares (Issues #107, #117, #128, #133, #149)
+- **Extended (Experimental)**: New opt-in Bluetooth Stream Mode for firmwares without a verified `bthid` offset. The address is read from the kernel instruction that uses it instead of being guessed. If the console crashes while the mode is being tried, OneFamily returns to Safe Mode at the next start. The existing modes behave as before.
+
 ### Multiple DualSense Controllers over Bluetooth (Issues #150, #152)
 - **Second DualSense No Longer Silent**: `bt_driver_init()` registers up to 4 DualSense entries again. The `/dev/bt` registration ioctl keeps one device entry per call, so the single registration used since v1.2.2-beta6 left every DualSense after the first one connected but without input. The DualSense Edge entry is registered second, so a full table can never lock it out.
 - **`scePadSetConnection` Limited to a Lone Virtual Pad**: The call is skipped while another virtual pad is active, because on FW 14.00 it silenced the other pad or routed the new one to the first user (analysis by @pedrond654, #152). Behaviour with a single controller is unchanged.
