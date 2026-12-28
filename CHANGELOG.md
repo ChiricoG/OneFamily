@@ -2,15 +2,16 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
-## [v1.2.5-beta2] - Not released yet
+## [v1.2.5-beta2] - Pre-release (2026-12-28)
 
 ### Companion App
 - **Input Tester Slot Flicker (Issue #132)**: Moving the left stick no longer switches the displayed player slot, which made one controller look active on slots 1, 2 and 4. The D-Pad now switches between connected slots only.
 
 ### Diagnostics
-- **DualSense Speaker Test (Issue #154)**: Development aid, FW 9.00 only and off unless requested. If `/data/onefamily/speaker.test` exists while a DualSense is connected in Extended mode, OneFamily plays built-in beeps on the controller once, then beeps with vibration. The link report size is raised from 78 to 398 bytes during the test (about 7 seconds) and restored afterwards. It writes to kernel memory and has never run on a console: it may crash it. Game audio is not supported yet.
+- **DualSense Speaker Test (Issue #154)**: Development aid, FW 9.00 only and off unless requested. If `/data/onefamily/speaker.test` exists while a DualSense is connected in Extended mode, OneFamily plays built-in beeps on the controller once, then beeps with vibration. The link report size is raised from 78 to 398 bytes only while each audio report is sent, because the kernel applies the same limit to input reports (analysis by @MaCHeaMaRoBi, #99). It writes to kernel memory and has never run on a console: it may crash it. Game audio is not supported yet.
 
 ### Confirmed on Hardware
+- **`bthid` Address Detection**: On FW 9.00 the address read from the kernel code matches the verified one (log by @MaCHeaMaRoBi, #99). Extended (Experimental) itself is still unconfirmed on other firmwares.
 - **Flydigi Vader 5S (Issue #143)**: The start sequence added in v1.2.5-beta1 works on the reporter's PS4.
 
 ---

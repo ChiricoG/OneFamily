@@ -2586,8 +2586,10 @@ static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, cons
 // -------------------------------------------------------------
 // Plays built-in beeps to find out whether the PS4 can carry the controller's audio reports. It runs
 // once when SPK_REQUEST_FILE exists, and only on FW 9.00, where the kernel output path was analysed
-// (Issue #99): the size check against link + 0x1574 is the only limit below 4 KB. The capacity goes back
-// to 78 bytes right after. Part 1 is sound only; part 2 adds vibration through the same reports, which
+// (Issue #99): the size check against link + 0x1574 is the only limit below 4 KB.
+// The same field also limits INPUT reports, which the kernel copies into 128-byte slots without another
+// check. It must therefore never stay above 126: it is raised only around each audio report, and the
+// controller microphone (the only known source of large input reports) is kept off. Part 1 is sound only; part 2 adds vibration through the same reports, which
 // tells a transport problem from an audio one.
 #define SPK_REQUEST_FILE "/data/onefamily/speaker.test"
 #define SPK_FW           0x0900
@@ -2665,12 +2667,23 @@ static int set_link_capacity(BtDevice *dev, uint32_t target) {
     return (int)daemon_syscall(SYS_KEXEC, (long)controller_capacity, (long)&req, 0);
 }
 
+#define SPK_ERR_RAISE   0xCA000000U // | capacity error
+#define SPK_ERR_RESTORE 0xCB000000U
+
+static uint32_t speaker_send_audio(BtDevice *dev, uint8_t out[SPK_REPORT_SIZE]) {
+    int cap_rc = set_link_capacity(dev, SPK_REPORT_SIZE);
+    if (cap_rc != 0) return SPK_ERR_RAISE | ((uint32_t)cap_rc & 0xFFFFFFU);
+    uint32_t rc = (uint32_t)bt_send_output(dev, out, SPK_REPORT_SIZE);
+    cap_rc = set_link_capacity(dev, BT_REPORT_CAPACITY);
+    return cap_rc == 0 ? rc : SPK_ERR_RESTORE | ((uint32_t)cap_rc & 0xFFFFFFU);
+}
+
 static void speaker_test_stop(BtDevice *dev, const char *reason) {
     long route_rc = -1;
     int cap_rc = -1;
     if (dev) {
+        cap_rc = set_link_capacity(dev, BT_REPORT_CAPACITY); // first: nothing else may run with the larger limit
         if (dev->connected && dev->capacity_patched) route_rc = speaker_route(dev, false);
-        cap_rc = set_link_capacity(dev, BT_REPORT_CAPACITY);
     }
     s_spk_address = 0;
     daemon_log(LOG_LEVEL_INFO, "Speaker test %s: sent=%u, failed=%u, first_error=0x%08X, route_rc=0x%X, capacity_rc=%d",
@@ -2704,18 +2717,11 @@ static void speaker_test_start(uint64_t now_us) {
     }
 
     memset(&s_spk, 0, sizeof(s_spk));
-    daemon_log(LOG_LEVEL_INFO, "Speaker test: raising the report size to %d bytes", SPK_REPORT_SIZE);
-    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
-    int rc = set_link_capacity(dev, SPK_REPORT_SIZE);
-    if (rc != 0) {
-        daemon_log(LOG_LEVEL_WARN, "Speaker test not started: capacity_rc=%d", rc);
-        daemon_notify("OneFamily: speaker test could not start");
-        return;
-    }
     s_spk_address = dev->address;
     long route_rc = speaker_route(dev, true);
     s_spk.next_us = now_us + 50000ULL;
-    daemon_log(LOG_LEVEL_INFO, "Speaker test started (route_rc=0x%X)", (uint32_t)route_rc);
+    daemon_log(LOG_LEVEL_INFO, "Speaker test started (route_rc=0x%X, report size %d)", (uint32_t)route_rc, SPK_REPORT_SIZE);
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
     daemon_notify("OneFamily: speaker test. Part 1: beeps. Part 2: beeps and vibration");
 }
 
@@ -2735,14 +2741,15 @@ static void speaker_test_poll(uint64_t now_us) {
     for (int n = 0; n < 2 && now_us >= s_spk.next_us; ++n) {
         uint8_t out[SPK_REPORT_SIZE];
         speaker_build_frame(out, s_spk.frame, s_spk.frame >= SPK_PART_FRAMES, s_spk.counter++);
-        uint32_t rc = (uint32_t)bt_send_output(dev, out, sizeof(out));
+        uint32_t rc = speaker_send_audio(dev, out);
         if (rc == 0) {
             s_spk.sent++;
             s_spk.failed_in_a_row = 0;
         } else {
             if (s_spk.failed++ == 0) s_spk.first_error = rc;
-            // 0x802F3709: report larger than the capacity, retrying cannot help
-            if (rc == 0x802F3709U || ++s_spk.failed_in_a_row >= SPK_MAX_FAILURES) {
+            // Stop at once if the limit was not restored (stopping tries again) or if the report is larger
+            // than the capacity (0x802F3709), where retrying cannot help
+            if ((rc & 0xFF000000U) == SPK_ERR_RESTORE || rc == 0x802F3709U || ++s_spk.failed_in_a_row >= SPK_MAX_FAILURES) {
                 speaker_test_stop(dev, "failed");
                 return;
             }

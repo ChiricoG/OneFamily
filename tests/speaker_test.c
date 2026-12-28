@@ -9,8 +9,8 @@
 DaemonConfig g_daemon_config;
 PluginConfig g_config;
 static uint64_t now = 1000000;
-static bool requested, undeletable;
-static uint32_t cap, error, kexecs, max_cap;
+static bool requested, undeletable, shrunk;
+static uint32_t cap, error, kexecs, max_cap, cap_error, restore_error;
 static int audio, state, vibrating, last_seq;
 static uint64_t first_us, last_us, max_gap;
 static char last_log[512];
@@ -42,12 +42,16 @@ long daemon_syscall(long n, ...) {
         assert(a == (long)controller_capacity);
         struct CapacityRequest *r = (struct CapacityRequest *)b;
         assert(r->ctx_off == 0x2613DB0 && !requested && (r->target == 78 || r->target == 398));
-        kexecs++; cap = r->target; if (cap > max_cap) max_cap = cap;
+        if (cap_error && r->target == 398) return cap_error;
+        if (restore_error && r->target == 78) { uint32_t e = restore_error; restore_error = 0; return e; }
+        kexecs++; cap = shrunk ? 78 : r->target; if (cap > max_cap) max_cap = cap;
         return 0;
     }
     assert(n == SYS_IOCTL && b == 0x80206232L);
     struct { uint64_t address; uint8_t *d; uint64_t size, id; } *r = (void *)c;
     uint8_t *d = r->d;
+    // The large limit also applies to input reports, so it may only be there while an audio report is sent
+    assert((cap == 398) == (r->size == 398 && !shrunk));
     if (r->size > cap || error) { // a refused report uses up its sequence number
         last_seq = d[1] >> 4;
         return r->size > cap ? 0x802F3709L : (long)error;
@@ -76,10 +80,10 @@ static void reset(uint32_t fw) {
     s_current_fw_bcd = fw; s_bt_fd = 3; g_daemon_config.dualsense_bt_mode = 1;
     dev = &s_devices[0]; bt_device_init_entry(dev);
     dev->address = 0x112233445566; dev->connected = dev->capacity_patched = dev->initialized_output = true;
-    dev->original_capacity = 78; cap = 78; error = 0; max_cap = kexecs = 0; undeletable = false;
+    dev->original_capacity = 78; cap = 78; error = cap_error = 0; shrunk = false; max_cap = kexecs = 0; undeletable = false;
     audio = state = vibrating = 0; last_seq = -1; max_gap = 0;
 }
-static void run(uint64_t us) { for (uint64_t end = now + us; now < end; now += 4000) speaker_test_poll(now); }
+static void run(uint64_t us) { for (uint64_t end = now + us; now < end; now += 4000) { speaker_test_poll(now); assert(cap == 78); } }
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -89,14 +93,14 @@ int main(void) {
     // Requested: runs once, in real time, and restores the capacity
     requested = true; run(12000000);
     assert(audio == 2 * SPK_PART_FRAMES && state == 2 && vibrating == 14 * 12);
-    assert(max_cap == 398 && cap == 78 && kexecs == 2 && !s_spk_address && !requested);
+    assert(max_cap == 398 && cap == 78 && kexecs == 2 * (uint32_t)audio + 1 && !s_spk_address && !requested);
     double period = (double)(last_us - first_us - SPK_PAUSE_US) / (audio - 1);
     printf("reports=%d, average period %.1f us, longest gap %llu us\n", audio, period, (unsigned long long)max_gap);
     assert(period > 10640 && period < 10700 && max_gap <= 16000);
     run(10000000); assert(audio == 2 * SPK_PART_FRAMES);
 
     // Rumble is held back during the test and works again afterwards
-    reset(0x0900); requested = true; run(2000000); assert(s_spk_address && cap == 398);
+    reset(0x0900); requested = true; run(2000000); assert(s_spk_address);
     int s = state; bt_send_rumble_dev(dev, 9, 9, NULL); assert(state == s);
     // Controller lost in the middle: stops and restores
     dev->connected = false; run(8000); assert(!s_spk_address && cap == 78);
@@ -106,7 +110,14 @@ int main(void) {
     reset(0x0900); requested = true; run(2000000); error = 0x802F3707; run(100000); assert(s_spk_address);
     s_spk.counter = (uint8_t)audio; s_spk.frame = audio; error = 0; run(100000); assert(s_spk_address);
     error = 0x802F3707; run(400000); assert(!s_spk_address && cap == 78 && strstr(last_log, "failed") && strstr(last_log, "0x802F3707"));
-    reset(0x0900); requested = true; run(2000000); cap = 78; run(20000); assert(!s_spk_address && strstr(last_log, "0x802F3709"));
+    reset(0x0900); requested = true; run(2000000); shrunk = true; run(20000); assert(!s_spk_address && strstr(last_log, "0x802F3709"));
+    // The link is gone from the kernel table: nothing large is sent, the test ends
+    reset(0x0900); requested = true; run(2000000); cap_error = 2; int a = audio; run(400000);
+    assert(!s_spk_address && audio == a && strstr(last_log, "0xCA000002"));
+
+    // The normal limit could not be restored: ends at once and restores it on the way out
+    reset(0x0900); requested = true; run(2000000); restore_error = 5; run(100000);
+    assert(!s_spk_address && cap == 78 && strstr(last_log, "failed=1,") && strstr(last_log, "0xCB000005"));
 
     // Other firmwares and Safe Mode: the request is removed and nothing is written
     reset(0x1250); requested = true; run(5000000); assert(!kexecs && !audio && !requested);

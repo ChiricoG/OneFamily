@@ -52,6 +52,6 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 ## DualSense speaker test host test (Issue #154)
 
-`speaker_test.c` runs the one-shot speaker test against a simulated `/dev/bt` that enforces the link capacity. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It checks the report layout, CRC, sequence numbers, timing, the restored capacity, and that nothing is written on other firmwares, in Safe Mode or when the request file cannot be deleted. It cannot tell whether the controller plays the sound.
+`speaker_test.c` runs the one-shot speaker test against a simulated `/dev/bt` that enforces the link capacity. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It checks the report layout, CRC, sequence numbers, timing, that the larger limit is only there while an audio report is sent, and that nothing is written on other firmwares, in Safe Mode or when the request file cannot be deleted. It cannot tell whether the controller plays the sound.
 
 `gen_speaker_tone.c` generates `daemon/include/speaker_test_tone.h` (needs `libopus-dev`) and checks the result by decoding it.
