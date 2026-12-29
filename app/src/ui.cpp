@@ -43,6 +43,8 @@ static const Color COLOR_RED         = { 255, 104, 104 };
 static const Color COLOR_CARD        = { 13, 21, 36 };
 static const Color COLOR_CARD_BORDER = { 32, 48, 74 };
 static const Color COLOR_SELECTED    = { 18, 46, 88 };
+static const Color COLOR_RED_CARD    = { 44, 18, 24 };
+static const Color COLOR_YELLOW_CARD = { 44, 37, 16 };
 static const Color COLOR_GREEN_CARD  = { 12, 48, 40 };
 static const Color COLOR_WELL        = { 26, 38, 60 };    // bars, value fields, inactive buttons
 static const Color COLOR_OFF         = { 78, 94, 118 };
@@ -406,6 +408,10 @@ void UI::draw_footer(Scene2D* scene, IconId icon, const std::string& title, cons
     draw_text(scene, desc, fontFooter, MARGIN_L + 48, cy + 13, maxW, descColor);
 }
 
+static bool needs_restart(HealthState state) {
+    return state == HEALTH_RESTART || state == HEALTH_OLD_RUNNING;
+}
+
 void UI::render_sidebar(Scene2D* scene, int currentTabId, bool dualsenseConnected, bool hidConnected, const PkgUpdater* updater) {
     struct SidebarTab { int tabId; const char* label; IconId icon; bool shown; };
     const SidebarTab tabs[] = {
@@ -434,12 +440,21 @@ void UI::render_sidebar(Scene2D* scene, int currentTabId, bool dualsenseConnecte
 
     // Version, or the available update
     int bottom = CONTENT_Y + CONTENT_H;
+    if (health.state != HEALTH_RUNNING) {
+        bool restart = needs_restart(health.state);
+        Color color = restart ? COLOR_YELLOW : COLOR_RED;
+        draw_panel(scene, MARGIN_L, bottom - 84, SIDEBAR_W, 84, 14, restart ? COLOR_YELLOW_CARD : COLOR_RED_CARD, color, 1);
+        draw_icon(scene, restart ? ICON_REFRESH : ICON_FAIL, MARGIN_L + PAD + 16, bottom - 42, color);
+        draw_text(scene, restart ? "Restart needed" : "Not running", fontValue, MARGIN_L + PAD + 50, bottom - 55, SIDEBAR_W - 90, COLOR_WHITE);
+        draw_text(scene, "Help is in Info", fontFooter, MARGIN_L + PAD + 50, bottom - 29, SIDEBAR_W - 90, color);
+        bottom -= 94;
+    }
     if (update) {
         draw_panel(scene, MARGIN_L, bottom - 84, SIDEBAR_W, 84, 14, COLOR_GREEN_CARD, COLOR_GREEN, 1);
         draw_icon(scene, ICON_DOWNLOAD, MARGIN_L + PAD + 16, bottom - 42, COLOR_GREEN);
         draw_text(scene, "Update available", fontValue, MARGIN_L + PAD + 50, bottom - 55, SIDEBAR_W - 90, COLOR_WHITE);
         draw_text(scene, updater->get_latest_version(), fontFooter, MARGIN_L + PAD + 50, bottom - 29, SIDEBAR_W - 90, COLOR_GREEN);
-    } else {
+    } else if (health.state == HEALTH_RUNNING) {
         draw_text(scene, ONEFAMILY_VERSION_STRING, fontFooter, MARGIN_L + 4, bottom - 10, SIDEBAR_W, COLOR_TEXT_DIM);
     }
 }
@@ -860,11 +875,20 @@ void UI::render_info(Scene2D* scene, const PkgUpdater* updater) {
     int x = CONTENT_X, w = CONTENT_W, y = CONTENT_Y, textX = x + PAD + 48, textW = w - 2 * PAD - 48;
     const int h = 174;
 
-    draw_card(scene, x, y, w, h);
-    draw_card_title(scene, ICON_INFO, "OneFamily Companion", x, y, w);
-    draw_text(scene, "Version " ONEFAMILY_VERSION_FULL, fontCardDesc, textX, y + 76, textW, COLOR_BLUE_BRIGHT);
+    if (health.state != HEALTH_RUNNING) {
+        bool restart = needs_restart(health.state);
+        Color color = restart ? COLOR_YELLOW : COLOR_RED;
+        draw_panel(scene, x, y, w, h, 14, restart ? COLOR_YELLOW_CARD : COLOR_RED_CARD, color, 2);
+        draw_icon(scene, restart ? ICON_REFRESH : ICON_FAIL, x + PAD + 16, y + 36, color);
+        draw_text(scene, restart ? "Restart the PS4 to use this version" : "OneFamily is not running", fontCardTitle, textX, y + 36, textW, COLOR_WHITE);
+        draw_text(scene, "Press Cross to see what was found and what to do.", fontCardDesc, textX, y + 76, textW, COLOR_TEXT);
+    } else {
+        draw_card(scene, x, y, w, h);
+        draw_card_title(scene, ICON_INFO, "OneFamily Companion", x, y, w);
+        draw_text(scene, "Version " ONEFAMILY_VERSION_FULL, fontCardDesc, textX, y + 76, textW, COLOR_BLUE_BRIGHT);
+    }
     draw_text(scene, "Developed by ChiricoG and the OneFamily contributors", fontCardDesc, textX, y + 107, textW, COLOR_TEXT_DIM);
-    draw_text(scene, "github.com/ChiricoG/OneFamily", fontCardDesc, textX, y + 138, textW, COLOR_TEXT_DIM);
+    draw_text(scene, health.state == HEALTH_RUNNING ? "github.com/ChiricoG/OneFamily" : "github.com/ChiricoG/OneFamily   \xE2\x80\xA2   " ONEFAMILY_VERSION_STRING, fontCardDesc, textX, y + 138, textW, COLOR_TEXT_DIM);
     y += h + GAP;
 
     // Update
@@ -929,8 +953,9 @@ void UI::render_info(Scene2D* scene, const PkgUpdater* updater) {
         draw_text(scene, shortcuts[i].action, fontCardDesc, textX + 350, y + 76 + i * 31, textW - 350, COLOR_TEXT_DIM);
     }
 
-    Hint hints[4] = { { BTN_L1, BTN_R1, "Tabs", false } };
+    Hint hints[5] = { { BTN_L1, BTN_R1, "Tabs", false } };
     int count = 1;
+    if (health.state != HEALTH_RUNNING) hints[count++] = Hint{ BTN_CROSS, BTN_NONE, "Help", true };
     if (state == UPDATER_UPDATE_AVAILABLE) hints[count++] = Hint{ BTN_TRIANGLE, BTN_NONE, "Download update", true };
     hints[count++] = Hint{ BTN_SQUARE, BTN_NONE, "Reinstall payload", false };
     hints[count++] = Hint{ BTN_OPTIONS, BTN_NONE, "Exit", false };
@@ -992,7 +1017,7 @@ void UI::render_wizard(Scene2D* scene, const InstallResult& res, int frameID) {
     };
     const char* const done[4] = {
         "Turn the PS4 off and on again.",
-        "Start GoldHEN. Settings > PayLoader > Enable AutoRun must be on.",
+        "Start GoldHEN 2.4b18.10 or newer. Settings > GoldHEN > PayLoader > Enable AutoRun must be on.",
         "OneFamily starts by itself in the background.",
         res.isUpdate ? "Open this app at any time to change the settings." : "Connect your controller by USB or with its wireless adapter, and play."
     };
@@ -1007,4 +1032,107 @@ void UI::render_wizard(Scene2D* scene, const InstallResult& res, int frameID) {
     const Hint hints[] = { { BTN_CROSS, BTN_NONE, "Close", true } };
     draw_footer(scene, ICON_INFO, ONEFAMILY_VERSION_STRING, ok ? std::string("Setup complete") : res.detailMessage.empty() ? std::string("Setup not complete") : res.detailMessage,
                 ok ? COLOR_TEXT_DIM : COLOR_RED, hints, 1);
+}
+
+// =============================================================================
+// OneFamily does not answer
+// =============================================================================
+void UI::render_checking(Scene2D* scene, int frame) {
+    if (!scene) return;
+    psBg.update(0.01666f);
+    psBg.render(scene, cached_bg);
+    draw_brand(scene);
+    // Usually the answer comes at once: no text that only flashes
+    if (frame > 40) draw_page_title(scene, "One moment", "Checking if OneFamily is running", CONTENT_W);
+}
+
+void UI::render_health(Scene2D* scene, const HealthReport& report) {
+    if (!scene) return;
+    psBg.update(0.01666f);
+    psBg.render(scene, cached_bg);
+    toast = NULL;
+    draw_brand(scene);
+
+    enum { DONE, WAIT, FAILED };
+    struct { int status; const char* name; std::string text; } checks[4] = {
+        { DONE, "Payload", "Installed (" ONEFAMILY_VERSION_STRING ")" },
+        { DONE, "Automatic start", "Listed in /data/GoldHEN/payloads.ini" },
+        { DONE, "PS4 restart", "Done after the installation" },
+        { FAILED, "OneFamily", "" }
+    };
+    if (!report.autorunOn) {
+        checks[1].status = FAILED;
+        checks[1].text = "Switched off in /data/GoldHEN/payloads.ini";
+    }
+
+    static const char* const TURN_OFF_ON = "Turn the PS4 off and on again, then start GoldHEN.";
+    static const char* const GOLDHEN = "Use GoldHEN 2.4b18.10 or newer. Older versions cannot start payloads by themselves.";
+    static const char* const AUTORUN = "Turn on Settings > GoldHEN > PayLoader > Enable AutoRun.";
+    static const char* const MESSAGE = "The message \"OneFamily Daemon Active\" shows that it works.";
+    const char *title, *desc, *footer, *steps[4] = { TURN_OFF_ON, GOLDHEN, AUTORUN, MESSAGE };
+    if (needs_restart(report.state)) {
+        bool old = report.state == HEALTH_OLD_RUNNING;
+        title = "Restart the PS4";
+        desc = old ? "The old version is still running. The new one starts after a restart." : "OneFamily is installed. It starts after a restart.";
+        footer = "Waiting for a restart";
+        checks[2].status = checks[3].status = WAIT;
+        checks[2].text = "Not yet since the installation";
+        checks[3].text = !old ? "Starts after the restart" : report.runningVersion.empty() ? "The old version is still running" : report.runningVersion + " is still running";
+    } else if (report.state == HEALTH_STOPPED) {
+        title = "OneFamily has stopped";
+        desc = "It started after the last restart, but it does not answer any more.";
+        footer = "Controllers do not work until it starts again";
+        checks[2].text = "OneFamily had started after it";
+        checks[3].text = "Started, then stopped";
+        steps[0] = "Before a restart, copy /data/onefamily/onefamily.log to a PC or a USB drive.";
+        steps[1] = TURN_OFF_ON;
+        steps[2] = "If it happens again, open a ticket on github.com/ChiricoG/OneFamily/issues";
+        steps[3] = "Attach the log and write your PS4 firmware and GoldHEN version.";
+    } else {
+        title = "OneFamily is not running";
+        desc = report.restartKnown ? "GoldHEN did not start it after the last restart." : "It must be started by GoldHEN after each restart.";
+        footer = "Controllers do not work until it starts";
+        checks[3].text = "Not started by GoldHEN";
+        if (!report.restartKnown) {
+            checks[2].status = WAIT;
+            checks[2].text = "Not known. If you have not restarted yet, do it first";
+            checks[3].text = "Does not answer";
+        }
+        steps[0] = GOLDHEN;
+        steps[1] = AUTORUN;
+        steps[2] = TURN_OFF_ON;
+    }
+    if (!report.autorunOn && report.state != HEALTH_STOPPED) {
+        steps[0] = "In /data/GoldHEN/payloads.ini write this line below [AutoRun]:  /data/payloads/onefamily.bin = 1";
+        steps[1] = "Use GoldHEN 2.4b18.10 or newer, with Settings > GoldHEN > PayLoader > Enable AutoRun on.";
+        steps[2] = TURN_OFF_ON;
+    }
+
+    draw_page_title(scene, title, desc, CONTENT_W);
+    int x = MARGIN_L, w = MARGIN_R - MARGIN_L, y = CONTENT_Y, h = 332;
+    draw_card(scene, x, y, w, h);
+    draw_text(scene, "What was checked", fontCardTitle, x + PAD + 8, y + 42, w - 80, COLOR_WHITE);
+    for (int i = 0; i < 4; i++) {
+        int cy = y + 102 + i * 58, status = checks[i].status;
+        if (status == WAIT) draw_ring(scene, x + PAD + 22, cy, 12, 2, COLOR_YELLOW);
+        else draw_icon(scene, status == DONE ? ICON_OK : ICON_FAIL, x + PAD + 22, cy, status == DONE ? COLOR_GREEN : COLOR_RED);
+        draw_text(scene, checks[i].name, fontCardTitle, x + PAD + 60, cy, 260, COLOR_WHITE);
+        draw_text(scene, checks[i].text, fontCardDesc, x + 360, cy, w - 400, status == DONE ? COLOR_TEXT : status == WAIT ? COLOR_YELLOW : COLOR_RED);
+    }
+
+    y += h + GAP;
+    h = CONTENT_Y + CONTENT_H - y;
+    draw_card(scene, x, y, w, h);
+    draw_text(scene, "What to do", fontCardTitle, x + PAD + 8, y + 42, w - 80, COLOR_WHITE);
+    for (int i = 0; i < 4; i++) {
+        int cy = y + 108 + i * 74;
+        draw_circle(scene, x + PAD + 26, cy, 24, COLOR_SELECTED);
+        draw_text_centered(scene, format("%d", i + 1), fontCardTitle, x + PAD + 26, cy, 40, COLOR_WHITE);
+        draw_text(scene, steps[i], fontSubtitle, x + PAD + 74, cy, w - 140, COLOR_TEXT);
+    }
+
+    const Hint hints[] = {
+        { BTN_TRIANGLE, BTN_NONE, "Check again", true }, { BTN_CROSS, BTN_NONE, "Open the app anyway", true }, { BTN_OPTIONS, BTN_NONE, "Exit", false }
+    };
+    draw_footer(scene, ICON_INFO, ONEFAMILY_VERSION_STRING, footer, needs_restart(report.state) ? COLOR_YELLOW : COLOR_RED, hints, 3);
 }

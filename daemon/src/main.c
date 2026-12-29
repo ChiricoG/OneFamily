@@ -53,6 +53,38 @@ static void check_vibe_file(void) {
     }
 }
 
+// Files for the Companion App, which tells the user when OneFamily is not running (app/src/health.h)
+static void write_app_file(const char *path, const char *user_path, const char *text, int len) {
+    const char *paths[2] = { path, user_path };
+    for (int i = 0; i < 2; i++) {
+        int fd = daemon_sys_open(paths[i], 0x0001 | 0x0200 | 0x0400 /* O_WRONLY | O_CREAT | O_TRUNC */, 0666);
+        if (fd < 0) continue;
+        daemon_sys_write(fd, text, len);
+        daemon_sys_close(fd);
+    }
+}
+
+static void write_started_file(void) {
+    struct { int64_t sec; long nsec; } wall = { 0, 0 };
+    char text[96];
+    long long uptime = (long long)(daemon_sys_time_us() / 1000000ULL);
+    daemon_syscall(232, 0 /* CLOCK_REALTIME */, &wall);
+    int len = snprintf(text, sizeof(text), "%s %lld %lld\n", ONEFAMILY_VERSION_STRING, (long long)wall.sec - uptime, uptime);
+    write_app_file("/data/onefamily/onefamily.started", "/user/data/onefamily/onefamily.started", text, len);
+}
+
+static void answer_ping(void) {
+    static const char text[] = ONEFAMILY_VERSION_STRING "\n";
+    int fd = daemon_sys_open("/data/onefamily/onefamily.ping", 0 /* O_RDONLY */, 0);
+    if (fd < 0) fd = daemon_sys_open("/user/data/onefamily/onefamily.ping", 0 /* O_RDONLY */, 0);
+    if (fd < 0) return;
+    daemon_sys_close(fd);
+    // The answer first: a request that is gone was always answered
+    write_app_file("/data/onefamily/onefamily.pong", "/user/data/onefamily/onefamily.pong", text, (int)sizeof(text) - 1);
+    daemon_sys_unlink("/data/onefamily/onefamily.ping");
+    daemon_sys_unlink("/user/data/onefamily/onefamily.ping");
+}
+
 int main(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
@@ -70,6 +102,8 @@ int main(int argc, char *argv[]) {
     daemon_sys_mkdir("/user/data", 0777);
     daemon_sys_mkdir("/user/data/onefamily", 0777);
     daemon_sys_mkdir("/user/data/onefamily/controllers", 0777);
+
+    write_started_file();
 
     // 2. Load user configuration from /data/onefamily/onefamily.ini (fallback: GoldHEN)
     daemon_config_load(&g_daemon_config);
@@ -122,6 +156,7 @@ int main(int argc, char *argv[]) {
         // Check if mapping reload was requested by Companion App (every 250 ms)
         if ((now_us - last_reload_check_us) >= 250000ULL) {
             last_reload_check_us = now_us;
+            answer_ping();
             int reload_fd = daemon_sys_open("/data/onefamily/onefamily.reload", 0 /* O_RDONLY */, 0);
             if (reload_fd < 0) {
                 reload_fd = daemon_sys_open("/user/data/onefamily/onefamily.reload", 0 /* O_RDONLY */, 0);

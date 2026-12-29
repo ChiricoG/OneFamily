@@ -79,7 +79,7 @@ compile_all app/obj clang++ "${COMMON_FLAGS[@]}" \
     -isystem "$TOOLCHAIN/include" -isystem "$TOOLCHAIN/include/c++/v1" \
     -Iapp/src -Iapp/src/common -Iinclude -- \
     $A/main.cpp $A/config_manager.cpp $A/installer.cpp $A/hid_profile.cpp \
-    $A/pkg_updater.cpp $A/ps_background.cpp $A/ui.cpp \
+    $A/pkg_updater.cpp $A/ps_background.cpp $A/ui.cpp $A/health.cpp \
     $A/common/graphics.cpp $A/common/controller.cpp $A/common/png.cpp
 mkdir -p app/bin
 ld.lld "${LDFLAGS[@]}" "$TOOLCHAIN/lib/crt1.o" "${OBJS[@]}" -o app/bin/app.elf \

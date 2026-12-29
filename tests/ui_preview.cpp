@@ -166,6 +166,28 @@ int main(int argc, char** argv) {
         finish(scene, states[i].name);
     }
 
+    // OneFamily does not answer
+    struct { HealthState st; bool restartKnown, autorunOn; const char* version; const char* name; } health[] = {
+        { HEALTH_RESTART, true, true, "", "health_restart" }, { HEALTH_OLD_RUNNING, true, true, "v1.2.4", "health_old_running" },
+        { HEALTH_NOT_STARTED, true, true, "", "health_not_started" }, { HEALTH_NOT_STARTED, false, false, "", "health_autorun_off" },
+        { HEALTH_STOPPED, true, true, "", "health_stopped" } };
+    HealthReport report;
+    for (size_t i = 0; i < sizeof(health) / sizeof(health[0]); i++) {
+        report.state = health[i].st; report.restartKnown = health[i].restartKnown; report.autorunOn = health[i].autorunOn;
+        report.runningVersion = health[i].version;
+        ui.render_health(scene, report);
+        finish(scene, health[i].name);
+    }
+    ui.set_health(report); up.m_state = UPDATER_UPDATE_AVAILABLE;
+    ui.render(scene, cfg, TAB_INFO, 0, 0, pad, tester, NULL, true, &hid, &prof, 0, false, &up, true, 0);
+    finish(scene, "info_not_running_update");
+    report.state = HEALTH_RESTART; ui.set_health(report); up.m_state = UPDATER_IDLE;
+    ui.render(scene, cfg, TAB_SETTINGS, 0, 0, pad, tester, NULL, false, NULL, NULL, 0, false, &up);
+    finish(scene, "settings_restart_needed");
+    ui.render_checking(scene, 60);
+    finish(scene, "health_checking");
+    ui.set_health(HealthReport());
+
     // First start and update
     InstallResult res;
     res.payloadCopied = res.configCreated = res.autobootConfigured = true;

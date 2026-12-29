@@ -45,6 +45,12 @@ bool Installer::isInstalled() { return s_installed; }
 bool Installer::isPayloadUpToDate() { return s_installed; }
 InstallResult Installer::runInstallation(bool) { s_reinstalls++; return InstallResult(); }
 
+// The payload: does it run?
+static HealthState s_health;
+static int s_checks;
+void HealthCheck::start() { s_checks++; frame = 0; }
+bool HealthCheck::step() { report.state = s_health; return ++frame > 5; }
+
 // The app runs as a coroutine: one step for each frame
 static ucontext_t s_test, s_app;
 static bool s_exited;
@@ -56,6 +62,9 @@ PSBackground::~PSBackground() {}
 UI::UI() {}
 bool UI::init(Scene2D*) { return true; }
 void UI::render_wizard(Scene2D*, const InstallResult&, int) {}
+enum { PAGE_CHECKING = -2, PAGE_HEALTH = -1 };
+void UI::render_checking(Scene2D*, int) { ui.tab = PAGE_CHECKING; }
+void UI::render_health(Scene2D*, const HealthReport& r) { assert(r.state != HEALTH_RUNNING); ui.tab = PAGE_HEALTH; }
 void UI::render(Scene2D*, const AppConfig& cfg, int tab, int card, int, const OrbisPadData& pad, const TesterState& tester, const char*,
                 bool, const HidStatus*, const HidProfile*, int row, bool remapTest, const PkgUpdater*, bool, int) {
     ui.tab = tab; ui.card = card; ui.row = row; ui.remapTest = remapTest; ui.tester = tester; ui.cfg = cfg; ui.pad = pad;
@@ -70,7 +79,7 @@ static void start(bool installed = true) {
     s_app.uc_stack.ss_sp = stacks[runs]; s_app.uc_stack.ss_size = sizeof stacks[0]; s_app.uc_link = NULL;
     assert(++runs <= 32);
     makecontext(&s_app, app_entry, 0);
-    frames(2);
+    frames(10);
 }
 static void rest(int i) {
     s_pad[i] = OrbisPadData();
@@ -97,6 +106,21 @@ int main() {
     mkdir("/data", 0777); mkdir("/data/onefamily", 0777);
     status("connected=0\n");
     rest(0);
+
+    // OneFamily does not run: the page stays until the user decides, and the app can be used anyway
+    s_health = HEALTH_NOT_STARTED; s_pad[0].buttons = CROSS;            // CROSS still held from the home screen
+    start(); frames(50); assert(ui.tab == PAGE_HEALTH && s_checks == 1);
+    s_pad[0].buttons = 0; frames(3); tap(L1); tap(R1); tap(SQUARE); assert(ui.tab == PAGE_HEALTH && s_reinstalls == 0);
+    tap(TRIANGLE); frames(10); assert(ui.tab == PAGE_HEALTH && s_checks == 2);
+    s_pad[0].buttons = CROSS; frames(30); assert(ui.tab == TAB_SETTINGS); s_pad[0].buttons = 0; frames(3);
+    tap(L1); assert(ui.tab == TAB_INFO);
+    tap(CROSS); assert(ui.tab == PAGE_HEALTH && s_checks == 2);         // shows the result again, without a new check
+    tap(CROSS); assert(ui.tab == TAB_INFO);
+    tap(CROSS); s_health = HEALTH_RUNNING; tap(TRIANGLE); frames(10); assert(ui.tab == TAB_INFO);
+    tap(CROSS); assert(ui.tab == TAB_SETTINGS);                         // it runs now: CROSS is the old command again
+    s_health = HEALTH_STOPPED; start(); tap(OPTIONS); assert(s_exited);
+    s_health = HEALTH_STOPPED; start(); tap(CROSS); tap(L1); tap(CROSS); assert(ui.tab == PAGE_HEALTH); tap(OPTIONS); assert(s_exited);
+    s_health = HEALTH_RUNNING;
 
     // Input Tester, test mode: no button and no stick does anything, only a long press of R3 leaves
     start(); assert(ui.tab == TAB_SETTINGS);

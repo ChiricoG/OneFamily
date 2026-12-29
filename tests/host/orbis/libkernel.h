@@ -14,8 +14,11 @@ static inline int sceKernelOpen(const char* p, int f, int m) { return open(host_
 static inline int sceKernelClose(int fd) { return close(fd); }
 static inline ssize_t sceKernelRead(int fd, void* b, size_t n) { return read(fd, b, n); }
 static inline ssize_t sceKernelWrite(int fd, const void* b, size_t n) { return g_fail_write ? -1 : write(fd, b, n); }
+static inline off_t sceKernelLseek(int fd, off_t o, int w) { return lseek(fd, o, w); }
+static inline int sceKernelGetdents(int, char*, int) { return 0; } // directories look empty
 static inline int sceKernelUnlink(const char* p) { return unlink(host_path(p).c_str()); }
 static inline int host_rename(const char* a, const char* b) { return rename(host_path(a).c_str(), host_path(b).c_str()); }
 static inline int host_mkdir(const char* p, mode_t m) { return mkdir(host_path(p).c_str(), m); }
+int sceKernelClockGettime(int id, void* time); // each test has its own console
 #define rename host_rename
 #define mkdir host_mkdir

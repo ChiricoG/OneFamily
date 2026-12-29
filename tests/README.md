@@ -77,6 +77,18 @@ g++ -std=c++14 -g -w -fsanitize=address,undefined -DGRAPHICS_USES_FONT -Itests/h
 ASAN_OPTIONS=detect_leaks=0 /tmp/onefamily-input
 ```
 
+## Is OneFamily running?
+
+`app_health.cpp` checks the message that the app shows when the payload does not answer. It runs the real installer, the real check and the real main loop of the payload with a simulated clock: not restarted yet, never started, stopped, old version still running, Rest Mode, wrong clock, damaged files.
+
+```sh
+gcc -std=gnu11 -g -w -fsanitize=address,undefined -Dmain=daemon_main -Idaemon/include -Iinclude \
+    -idirafter "$OO_PS4_TOOLCHAIN/include" -idirafter "$OO_PS4_TOOLCHAIN/include/orbis/_types" -c daemon/src/main.c -o /tmp/onefamily-main.o
+g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src -Iinclude tests/app_health.cpp /tmp/onefamily-main.o \
+    app/src/config_manager.cpp -o /tmp/onefamily-health
+ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0 /tmp/onefamily-health
+```
+
 ## Companion App screens
 
 `ui_preview.cpp` draws every screen of the app with the real UI code, also with long names, errors and four controllers, and writes them as PPM images. It fails if texts overlap, are cut or leave the area that every TV shows. It needs FreeType (`libfreetype-dev`) and `stb_image.h` from the SDK.

@@ -19,8 +19,13 @@ Upload the log file [/data/onefamily/onefamily.log]
 **Screenshots**
 If applicable, add screenshots to help explain your problem.
 
-**Daemon and Companion version:**
-Daemon Version [e.g. 1.1.5, 1.1.4, etc..]
+**Versions:**
+- OneFamily: [e.g. 1.2.4, shown in the Info page of the Companion App]
+- PS4 firmware: [e.g. 9.00, 11.00]
+- GoldHEN: [e.g. 2.4b18.10. Older versions cannot start OneFamily by themselves]
+
+**Does OneFamily start?**
+Does the message "OneFamily Daemon Active" appear after GoldHEN starts? [yes / no]
 
 **Additional context**
 Add any other context about the problem here.

@@ -16,6 +16,7 @@
 #include "hid_profile.h"
 #include "pkg_updater.h"
 #include "pad_input.h"
+#include "health.h"
 
 static void notify_daemon_reload() {
     int rfd1 = sceKernelOpen("/data/onefamily/onefamily.reload", O_WRONLY | O_CREAT | O_TRUNC, 0666);
@@ -124,6 +125,49 @@ static void stop_vibration(const int padHandles[4], TesterState& tester) {
     send_vibe_to_daemon(0, 0);
 }
 
+// Checks if the OneFamily payload is running and explains what to do when it is not. With showNow the last result is
+// shown first. Returns false when the user wants to exit.
+static bool run_health_page(UI* ui, Scene2D* scene, int padHandles[4], int userId, HealthReport& report, bool showNow) {
+    PadInput input;
+    HealthCheck check;
+    bool checking = !showNow, close = false, exitApp = false;
+    int checkFrames = 0;
+    if (checking) check.start();
+
+    for (int frame = 0; !close; frame++) {
+        if (frame % 30 == 0) refresh_pad_handles(padHandles, userId);
+        PadSample pads[4];
+        read_pads(padHandles, pads);
+        input.update(pads, false);
+
+        if (input.pressed & (ORBIS_PAD_BUTTON_OPTIONS | ORBIS_PAD_BUTTON_CIRCLE)) {
+            close = exitApp = true;
+        } else if (checking) {
+            checkFrames++;
+            if (check.step()) {
+                checking = false;
+                report = check.report;
+                close = report.state == HEALTH_RUNNING;
+            }
+        } else if (input.pressed & ORBIS_PAD_BUTTON_CROSS) {
+            close = true;
+        } else if (input.pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+            checking = true;
+            checkFrames = 0;
+            check.start();
+        }
+
+        if (checking) ui->render_checking(scene, checkFrames);
+        else if (!close) ui->render_health(scene, report);
+        if (close) break; // the next page draws this frame
+        scene->SubmitFlip(frame);
+        scene->FrameWait(frame);
+        scene->FrameBufferSwap();
+    }
+    ui->set_health(report);
+    return !exitApp;
+}
+
 // The measurement and the vibration belong to the controller they started with
 static void show_slot(const int padHandles[4], TesterState& tester, int slot) {
     if (slot == tester.selectedSlot) return;
@@ -230,8 +274,11 @@ int main() {
     updater.start_check();
     UpdaterState lastUpdaterState = UPDATER_IDLE;
 
+    HealthReport health;
+    bool running = run_health_page(ui, scene, padHandles, userId, health, false);
+
     // Main Interaction Loop
-    for (;;) {
+    while (running) {
         // Periodically refresh controller handles to support dynamic reconnects and multi-user login
         if (frameID % 30 == 0) {
             refresh_pad_handles(padHandles, userId);
@@ -689,8 +736,12 @@ int main() {
                 toastFrames = 180;
             }
 
-            // In Info tab: CROSS or LEFT returns to Settings
-            if ((justPressed & ORBIS_PAD_BUTTON_CROSS) || (justPressed & ORBIS_PAD_BUTTON_LEFT)) {
+            // In Info tab: CROSS explains why OneFamily is not running. Otherwise CROSS or LEFT returns to Settings
+            if ((justPressed & ORBIS_PAD_BUTTON_CROSS) && health.state != HEALTH_RUNNING) {
+                running = run_health_page(ui, scene, padHandles, userId, health, true);
+                input = PadInput();
+                if (!running) break;
+            } else if ((justPressed & ORBIS_PAD_BUTTON_CROSS) || (justPressed & ORBIS_PAD_BUTTON_LEFT)) {
                 currentTabId = TAB_SETTINGS;
             }
         }

@@ -24,5 +24,6 @@ class Installer {
 public:
     static bool isInstalled();
     static bool isPayloadUpToDate();
+    static bool isAutorunOn(); // false when the user wrote "= 0" or commented the line out
     static InstallResult runInstallation(bool isUpdate = false);
 };

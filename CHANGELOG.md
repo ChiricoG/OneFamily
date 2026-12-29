@@ -4,7 +4,12 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
-> New look for the Companion App. Checked on Linux with images of every screen, not on a console.
+> New look for the Companion App, which now also tells why OneFamily is not running. Checked on Linux with images of every screen and simulated consoles, not on a console.
+
+### Added
+- **Is OneFamily Running?**: When it opens, the Companion App asks the payload for an answer. If none comes, a page shows what was checked and what to do: restart the PS4, update GoldHEN to 2.4b18.10 or newer and turn on AutoRun, or report a crash with the log. The app can be used anyway, and the message stays in the sidebar and in Info. GoldHEN has no call that tells its version, so the app cannot tell an old GoldHEN from AutoRun switched off.
+- **Setup Page**: Names the oldest GoldHEN version that can start payloads by itself, before the first restart.
+- **Bug Report Form**: Asks for the PS4 firmware and the GoldHEN version.
 
 ### Changed
 - **Companion App Layout**: Every page uses the same margins, header, footer and card style. All settings are visible without scrolling, in the Settings page (8) and in the DualSense page (9).

@@ -5,6 +5,7 @@
 #include "installer.h"
 #include "hid_profile.h"
 #include "pkg_updater.h"
+#include "health.h"
 #include "ps_background.h"
 #include <orbis/Pad.h>
 #include <string>
@@ -64,6 +65,9 @@ public:
                 bool remapTestMode = false,
                 const PkgUpdater* updater = NULL,
                 bool dualsenseConnected = false, int dsSelectedCard = 0);
+    void render_health(Scene2D* scene, const HealthReport& report);
+    void render_checking(Scene2D* scene, int frame);
+    void set_health(const HealthReport& report) { health = report; }
     void render_wizard(Scene2D* scene, const InstallResult& res, int frameID);
 
 private:
@@ -79,6 +83,7 @@ private:
     int bg_width;
     int bg_height;
     PSBackground psBg;
+    HealthReport health;
 
     // Icons: white shapes, tinted when drawn
     enum IconId {

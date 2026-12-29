@@ -1,6 +1,7 @@
 #include "installer.h"
 #include "file_util.h"
 #include "config_manager.h"
+#include "health.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -239,6 +240,25 @@ bool Installer::isInstalled() {
     return true;
 }
 
+bool Installer::isAutorunOn() {
+    std::string content;
+    if (!read_text_file(PAYLOADS_INI_PATH, content) && !read_text_file(PAYLOADS_INI_USER_PATH, content)) return true;
+    bool found = false;
+    for (size_t pos = 0; pos < content.size();) {
+        size_t end = content.find('\n', pos);
+        if (end == std::string::npos) end = content.size();
+        std::string line = content.substr(pos, end - pos);
+        pos = end + 1;
+        if (line.find("onefamily.bin") == std::string::npos) continue;
+        found = true;
+        size_t first = line.find_first_not_of(" \t"), eq = line.find('=');
+        bool comment = line[first] == '#' || line[first] == ';';
+        size_t value = eq == std::string::npos ? eq : line.find_first_not_of(" \t", eq + 1);
+        if (!comment && (value == std::string::npos || line[value] != '0')) return true;
+    }
+    return !found;
+}
+
 #include "factory_profiles.h"
 
 static void upgrade_ini_file_if_needed(const char* path) {
@@ -353,6 +373,7 @@ InstallResult Installer::runInstallation(bool isUpdate) {
         res.detailMessage = "Failed to write payload to /data/payloads/onefamily.bin";
         return res;
     }
+    HealthCheck::mark_installed();
 
     // 4. Migrate or initialize configuration file with user preferences preserved
     ConfigManager cfgMgr;
