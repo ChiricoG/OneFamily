@@ -1030,7 +1030,7 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
 
     Hint hints[3] = { { BTN_ARROWS, BTN_NONE, "Change", true } };
     int count = 1;
-    if (selectedCard == 6) hints[count++] = Hint{ BTN_SQUARE, BTN_NONE, "Mute", true };
+    if (selectedCard == 7) hints[count++] = Hint{ BTN_SQUARE, BTN_NONE, "Mute", true };
     hints[count++] = Hint{ BTN_CIRCLE, BTN_NONE, "Back", true };
     draw_footer(scene, ICON_DUALSENSE, devices.size() > 1 ? format("%d DualSense connected", (int)devices.size()) : std::string("DualSense connected"),
                 "The settings apply to every DualSense", COLOR_TEXT_DIM, hints, count);

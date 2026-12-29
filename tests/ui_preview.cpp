@@ -180,7 +180,7 @@ int main(int argc, char** argv) {
     PadStatus safe = ds; safe.extended = false; safe.capacity_unsupported = true; safe.charging = false; safe.battery = 15; safe.user = "Player_Name_16ch";
     view.status.pads[0] = safe; view.status.fw_bcd = 0x1402; view.status.experimental_extended = 1; view.dsCard = 9;
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_safe_bottom");
-    view.status.pads.clear(); view.dsCard = 6;
+    view.status.pads.clear(); view.dsCard = 7;
     for (int i = 0; i < 4; i++) {
         PadStatus d = safe;
         d.slot = d.player = i + 1; d.battery = i == 3 ? -1 : 100 - 28 * i; d.charging = i == 1; d.extended = i < 2;
