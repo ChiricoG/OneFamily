@@ -2,9 +2,15 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
-## [Unreleased]
+## [v1.2.5-beta5] - Pre-release (2026-12-29)
 
-> New look for the Companion App, with a page for all controllers and button remapping for every type. It now also tells why OneFamily is not running, and fixes for generic, Switch and PS4-brand controllers. Checked on Linux with images of every screen and simulated controllers and consoles, not on a console.
+> New look for the Companion App, with a page for all controllers and button remapping for every type. It also tells why OneFamily is not running, tries two possible fixes for a DualSense that connects but sends nothing, and fixes generic, Switch and PS4-brand controllers. Checked on Linux with images of every screen and simulated controllers and consoles, not on a console.
+
+### DualSense Connected Without Input ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125), [#152](https://github.com/ChiricoG/OneFamily/issues/152))
+The cause is still unknown. These two changes are attempts and need a test on a console.
+- **First Connection**: The virtual pad of a new DualSense is created one second later, when the Bluetooth link is complete. In the logs of #152 the connections that went silent created it at the first report.
+- **Next Connections**: When a DualSense that sent nothing is switched off, OneFamily opens the Bluetooth device again, so the PS4 may accept the controller without the wait of about five minutes. The player keeps the account. It is not done while another DualSense is linked.
+- **Log**: Records every Bluetooth event of the PS4 except the one of each input report, not only connections and disconnections.
 
 ### Added
 - **Controllers Page**: Lists every connected controller, USB and Bluetooth together, with player, connection, battery and state. Square makes the selected controller vibrate, to find out which one it is. A DualSense that is connected but sends nothing ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)) is shown as such, with what helps today: turn it off, do not touch it for 6 minutes, then press PS once (found with @IceBorz in [#152](https://github.com/ChiricoG/OneFamily/issues/152), on one console). The DualSense settings open from here.
