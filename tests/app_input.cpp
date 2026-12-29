@@ -45,7 +45,8 @@ static int s_reinstalls;
 bool Installer::isInstalled() { return s_installed; }
 bool Installer::isPayloadUpToDate() { return s_installed; }
 InstallResult Installer::runInstallation(bool) { s_reinstalls++; return InstallResult(); }
-bool Installer::setAudioPluginEnabled(bool) { return true; }
+static int s_plugin = -1; static bool s_plugin_fails;
+bool Installer::setAudioPluginEnabled(bool on) { if (s_plugin_fails) return false; s_plugin = on; return true; }
 
 // The payload: does it run?
 static HealthState s_health;
@@ -222,8 +223,14 @@ int main() {
     int volume = ui.cfg.ds_speaker_volume;
     tap(L1); tap(R1); tap(OPTIONS); assert(!s_exited && ui.tab == TAB_CONTROLLERS && ui.view.page == ControllersView::DUALSENSE);
     for (int i = 0; i < 6; i++) tap(DOWN);
-    tap(LEFT); assert(ui.view.dsCard == 6 && ui.cfg.ds_speaker_volume == (volume >= 5 ? volume - 5 : 0));
-    tap(SQUARE); assert(ui.cfg.ds_speaker_volume == (volume > 5 ? 0 : 80));
+    // Game Audio: off at first, only on FW 9.00, and only when the plugin is in place. The volume never touches the plugin
+    assert(ui.view.dsCard == 6 && !ui.cfg.ds_game_audio); ui.toast.clear();
+    status("fw_bcd = 0x1250\n" + xbox(1) + SENSE); frames(25); tap(RIGHT); assert(!ui.cfg.ds_game_audio && s_plugin == -1 && !ui.toast.empty());
+    status("fw_bcd = 0x0900\n" + xbox(1) + SENSE); frames(25); s_plugin_fails = true; tap(RIGHT); assert(!ui.cfg.ds_game_audio); s_plugin_fails = false;
+    tap(RIGHT); assert(ui.cfg.ds_game_audio == 1 && s_plugin == 1);
+    tap(LEFT); assert(ui.cfg.ds_game_audio == 0 && s_plugin == 0); s_plugin = -1; tap(DOWN);
+    tap(LEFT); assert(ui.view.dsCard == 7 && ui.cfg.ds_speaker_volume == (volume >= 5 ? volume - 5 : 0));
+    tap(SQUARE); assert(ui.cfg.ds_speaker_volume == (volume > 5 ? 0 : 80) && s_plugin == -1);
     tap(CIRCLE); frames(40); assert(!s_exited && ui.view.page == ControllersView::LIST);
     tap(TRIANGLE); assert(ui.view.page == ControllersView::DUALSENSE);
     s_pad[1].connected = 0; status(xbox(1)); frames(80); assert(ui.view.page == ControllersView::LIST && !ui.toast.empty()); frames(40);

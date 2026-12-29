@@ -42,7 +42,7 @@ private:
     std::string update_list(uint32_t pressed);
     std::string update_buttons(uint32_t pressed, PadInput& input, int& leaveFrames);
     std::string update_dialog(uint32_t pressed);
-    void update_dualsense(uint32_t pressed, ConfigManager& config);
+    std::string update_dualsense(uint32_t pressed, ConfigManager& config);
 };
 
 // Vibration through the payload. Slot 1..4 = only the controller of that virtual pad, 0 = the first one on USB

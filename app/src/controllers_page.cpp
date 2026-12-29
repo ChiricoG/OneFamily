@@ -151,7 +151,7 @@ std::string ControllersPage::update(uint32_t pressed, PadInput& input, int& leav
 
     std::string result;
     if (view.page == ControllersView::LIST) result = update_list(pressed);
-    else if (view.page == ControllersView::DUALSENSE) update_dualsense(pressed, config);
+    else if (view.page == ControllersView::DUALSENSE) result = update_dualsense(pressed, config);
     else if (view.dialog != ControllersView::NO_DIALOG) result = update_dialog(pressed);
     else result = update_buttons(pressed, input, leaveFrames);
     return result.empty() ? message : result;
@@ -248,44 +248,55 @@ std::string ControllersPage::update_dialog(uint32_t pressed) {
     return keep ? "New buttons saved" : "The old buttons are back";
 }
 
-void ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& config) {
+std::string ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& config) {
     AppConfig& cfg = config.getConfig();
-    const int CARDS = 9;
+    enum { GAME_AUDIO = 6, VOLUME = 7, MUTE_BUTTON = 8, CARDS = 10 };
     if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
         close_page();
-        return;
+        return "";
     }
     if (pressed & ORBIS_PAD_BUTTON_UP) view.dsCard = (view.dsCard + CARDS - 1) % CARDS;
     if (pressed & ORBIS_PAD_BUTTON_DOWN) view.dsCard = (view.dsCard + 1) % CARDS;
 
     int step = ((pressed & ORBIS_PAD_BUTTON_RIGHT) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_LEFT) ? 1 : 0);
-    bool mute = (pressed & ORBIS_PAD_BUTTON_SQUARE) && view.dsCard == 6;
-    if (step == 0 && !mute) return;
+    bool mute = (pressed & ORBIS_PAD_BUTTON_SQUARE) && view.dsCard == VOLUME;
+    if (step == 0 && !mute) return "";
 
-    struct { int* value; int count; } options[CARDS] = {
+    struct { int* value; int count; } options[CARDS] = { // same order as UI::render_dualsense
         { &cfg.ds_lightbar_mode, (int)ConfigManager::DS_LIGHTBAR_OPTIONS.size() },
         { &cfg.ds_lightbar_color, (int)ConfigManager::DS_COLOR_OPTIONS.size() },
         { &cfg.ds_brightness, (int)ConfigManager::DS_BRIGHTNESS_OPTIONS.size() },
         { &cfg.ds_trigger_mode, (int)ConfigManager::DS_TRIGGER_OPTIONS.size() },
         { &cfg.ds_trigger_target, (int)ConfigManager::DS_TRIGGER_TARGET_OPTIONS.size() },
         { &cfg.ds_player_leds, (int)ConfigManager::DS_PLAYER_LEDS_OPTIONS.size() },
+        { &cfg.ds_game_audio, 0 },
         { &cfg.ds_speaker_volume, 101 },
         { &cfg.ds_mute_action, 0 },
         { &cfg.ds_bt_mode, (int)ConfigManager::DS_BT_MODE_OPTIONS.size() }
     };
     int& value = *options[view.dsCard].value;
     int old = value;
+    if (view.dsCard == GAME_AUDIO) {
+        uint32_t fw = view.status.fw_bcd;
+        if (!value && fw != 0 && fw != 0x0900) return "Game Audio works only on PS4 firmware 9.00";
+        if (!value && !Installer::setAudioPluginEnabled(true)) return "The game audio plugin could not be installed";
+        if (value) Installer::setAudioPluginEnabled(false);
+        value ^= 1;
+        config.save();
+        notify_daemon_reload();
+        return value ? "On. Restart the game. Plugins must be on in the GoldHEN settings" : "Game Audio is off";
+    }
     if (mute) {
         value = value > 0 ? 0 : 80;
-    } else if (view.dsCard == 7) {
+    } else if (view.dsCard == MUTE_BUTTON) {
         value ^= 1;
     } else {
-        value += view.dsCard == 6 ? step * 5 : step;
+        value += view.dsCard == VOLUME ? step * 5 : step;
         if (value < 0) value = 0;
         if (value > options[view.dsCard].count - 1) value = options[view.dsCard].count - 1;
     }
-    if (value == old) return;
+    if (value == old) return "";
     config.save();
-    if (view.dsCard == 6) Installer::setAudioPluginEnabled(value > 0);
     notify_daemon_reload();
+    return "";
 }

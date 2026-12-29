@@ -76,6 +76,8 @@ const std::vector<std::string> ConfigManager::DS_PLAYER_LEDS_OPTIONS = {
     "Player Slot", "All On", "Off"
 };
 
+const std::vector<std::string> ConfigManager::DS_GAME_AUDIO_OPTIONS = { "Off", "On" };
+
 const std::vector<std::string> ConfigManager::DS_MUTE_OPTIONS = {
     "Default", "Touchpad Click"
 };
@@ -246,6 +248,8 @@ bool ConfigManager::load() {
                     if (v < 0) v = 0;
                     if (v > 100) v = 100;
                     config.ds_speaker_volume = v;
+                } else if (strcasecmp(key.c_str(), "dualsense_game_audio") == 0) {
+                    config.ds_game_audio = (atoi(val.c_str()) != 0) ? 1 : 0;
                 } else if (!key.empty() && config.extra.size() + s.size() < 1024) {
                     config.extra += s + "\n";
                 }
@@ -306,6 +310,7 @@ bool ConfigManager::save() {
         "dualsense_player_leds = %d\n"
         "dualsense_mute_action = %d\n"
         "dualsense_speaker_volume = %d\n"
+        "dualsense_game_audio = %d\n"
         "%s%s",
         deadzone_val,
         trigger_val,
@@ -326,6 +331,7 @@ bool ConfigManager::save() {
         config.ds_player_leds,
         config.ds_mute_action,
         config.ds_speaker_volume,
+        config.ds_game_audio ? 1 : 0,
         config.extra.empty() ? "" : "\n[Advanced]\n",
         config.extra.c_str()
     );

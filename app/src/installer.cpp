@@ -25,7 +25,6 @@
 #define PAYLOADS_INI_USER_PATH     "/user/data/GoldHEN/payloads.ini"
 
 #define BUNDLED_AUDIO_PLUGIN_PATH   "/app0/assets/onefamily_audio_tap.prx"
-#define BUNDLED_AUDIO_PLUGIN_FALLBACK "/app0/onefamily_audio_tap.prx"
 #define TARGET_AUDIO_PLUGIN_PATH    "/data/GoldHEN/plugins/onefamily_audio_tap.prx"
 #define TARGET_USER_AUDIO_PLUGIN_PATH "/user/data/GoldHEN/plugins/onefamily_audio_tap.prx"
 #define PLUGINS_INI_PATH            "/data/GoldHEN/plugins.ini"
@@ -161,8 +160,6 @@ static bool update_payloads_ini() {
     return true;
 }
 
-static const char *const AUDIO_PLUGIN_ENTRY = "/data/GoldHEN/plugins/onefamily_audio_tap.prx";
-
 static uint32_t installed_firmware_bcd() {
     OrbisKernelSwVersion v;
     memset(&v, 0, sizeof(v));
@@ -171,90 +168,77 @@ static uint32_t installed_firmware_bcd() {
     return (v.Version >> 16) & 0xFFFF;
 }
 
-static bool rewrite_plugins_ini(bool enable) {
+enum PluginLine { PLUGIN_NONE, PLUGIN_OTHER, PLUGIN_ON, PLUGIN_COMMENTED };
+
+// What a line of plugins.ini says about our plugin: PLUGIN_NONE = blank, PLUGIN_OTHER = something else
+static PluginLine plugin_line(const std::string& line) {
+    size_t at = line.find_first_not_of(" \t\r");
+    if (at == std::string::npos) return PLUGIN_NONE;
+    bool comment = line[at] == ';' || line[at] == '#';
+    if (comment) at = line.find_first_not_of(";# \t", at);
+    if (at == std::string::npos || line.compare(at, strlen(TARGET_AUDIO_PLUGIN_PATH), TARGET_AUDIO_PLUGIN_PATH) != 0) return PLUGIN_OTHER;
+    return comment ? PLUGIN_COMMENTED : PLUGIN_ON;
+}
+
+// Lists the plugin in GoldHEN's plugins.ini, or takes it out. The other lines stay as they are. A line that the user
+// commented out by hand stays commented out, unless Game Audio was just switched on (force).
+static bool update_plugins_ini(bool enable, bool force) {
     std::string content;
-    bool found = read_text_file(PLUGINS_INI_PATH, content);
-    if (!found) found = read_text_file(PLUGINS_INI_USER_PATH, content);
-    if (!found && (file_exists(PLUGINS_INI_PATH) || file_exists(PLUGINS_INI_USER_PATH))) {
-        int fd = sceKernelOpen(file_exists(PLUGINS_INI_PATH) ? PLUGINS_INI_PATH : PLUGINS_INI_USER_PATH, O_RDONLY, 0);
-        if (fd < 0) return false;
-        off_t size = sceKernelLseek(fd, 0, SEEK_END);
-        sceKernelClose(fd);
-        if (size != 0) return false; // unreadable non-empty list: never drop other plugins
+    bool found = read_text_file(PLUGINS_INI_PATH, content) || read_text_file(PLUGINS_INI_USER_PATH, content);
+    if (!found) {
+        const char* paths[2] = { PLUGINS_INI_PATH, PLUGINS_INI_USER_PATH };
+        for (int i = 0; i < 2; i++) {
+            int fd = sceKernelOpen(paths[i], O_RDONLY, 0);
+            if (fd < 0) continue;
+            off_t size = sceKernelLseek(fd, 0, SEEK_END);
+            sceKernelClose(fd);
+            if (size != 0) return false; // there but not readable: a new one would drop the other plugins
+        }
     }
 
-    // Remove old copies of our entry (active or disabled), then add it back under [default] when enabled.
-    std::string body;
-    bool changed = false;
-    size_t pos = 0;
-    while (pos <= content.size()) {
-        size_t eol = content.find('\n', pos);
-        std::string line = content.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
-        size_t b = line.find_first_not_of(" \t\r");
-        std::string trimmed = b == std::string::npos ? std::string() : line.substr(b);
-        size_t cmt = 0;
-        if (!trimmed.empty() && (trimmed[0] == ';' || trimmed[0] == '#')) {
-            cmt = 1;
-            while (cmt < trimmed.size() && (trimmed[cmt] == ' ' || trimmed[cmt] == '\t')) cmt++;
-        }
-        std::string candidate = cmt ? trimmed.substr(cmt) : trimmed;
-        bool ours = candidate.rfind(AUDIO_PLUGIN_ENTRY, 0) == 0;
-        if (ours) {
-            changed = true;
-        } else if (eol == std::string::npos) {
-            if (!line.empty()) body += line;
-        } else {
-            body += line;
-            body += '\n';
-        }
-        if (eol == std::string::npos) break;
-        pos = eol + 1;
+    std::string rest; // without our lines
+    bool on = false, commented = false;
+    for (size_t pos = 0; pos < content.size();) {
+        size_t end = content.find('\n', pos);
+        end = end == std::string::npos ? content.size() : end + 1;
+        std::string line = content.substr(pos, end - pos);
+        PluginLine kind = plugin_line(line);
+        on |= kind == PLUGIN_ON;
+        commented |= kind == PLUGIN_COMMENTED;
+        if (kind != PLUGIN_ON && !(kind == PLUGIN_COMMENTED && enable)) rest += line;
+        pos = end;
     }
+    if (enable ? on || (commented && !force) : !on) return true;
 
     if (enable) {
-        if (!body.empty() && body.back() != '\n') body += '\n';
-        std::string lower = body;
+        const std::string entry = std::string(TARGET_AUDIO_PLUGIN_PATH) + "\n";
+        if (!rest.empty() && rest.back() != '\n') rest += '\n';
+        std::string lower = rest;
         for (size_t i = 0; i < lower.size(); i++) lower[i] = (char)::tolower((unsigned char)lower[i]);
-        size_t def = lower.find("[default]");
-        if (def != std::string::npos) {
-            size_t eol = body.find('\n', def);
-            if (eol == std::string::npos) body += "\n" + std::string(AUDIO_PLUGIN_ENTRY) + "\n";
-            else body.insert(eol + 1, std::string(AUDIO_PLUGIN_ENTRY) + "\n");
-        } else {
-            if (!body.empty() && body.back() != '\n') body += '\n';
-            body += "[default]\n" + std::string(AUDIO_PLUGIN_ENTRY) + "\n";
-        }
-        changed = true;
+        size_t section = lower.compare(0, 9, "[default]") == 0 ? 0 : lower.find("\n[default]");
+        if (section == std::string::npos) rest += "[default]\n" + entry;
+        else rest.insert(rest.find('\n', section + 1) + 1, entry);
     }
-
-    if (!found && !enable) return true; // no file and nothing to disable
-    if (!changed && found) return true;
-    bool w1 = write_text_file(PLUGINS_INI_PATH, body);
-    bool w2 = write_text_file(PLUGINS_INI_USER_PATH, body);
+    bool w1 = write_text_file(PLUGINS_INI_PATH, rest);
+    bool w2 = write_text_file(PLUGINS_INI_USER_PATH, rest);
     return w1 || w2;
 }
 
-// Install the plugin only on FW 9.00 (the only firmware whose link path it supports) and only when
-// the user has Speaker Volume above 0 (Muted = off). The daemon also checks the marker/volume.
-static bool install_audio_plugin(bool enabled) {
-    if (!enabled || installed_firmware_bcd() != 0x0900) {
-        (void)rewrite_plugins_ini(false);
-        return false;
-    }
+static bool copy_audio_plugin() {
     std::vector<uint8_t> data;
-    const char* bundled = file_exists(BUNDLED_AUDIO_PLUGIN_PATH) ? BUNDLED_AUDIO_PLUGIN_PATH :
-                          (file_exists(BUNDLED_AUDIO_PLUGIN_FALLBACK) ? BUNDLED_AUDIO_PLUGIN_FALLBACK : NULL);
-    if (!bundled || !read_entire_file(bundled, data) || data.empty()) return false;
+    if (!read_entire_file(BUNDLED_AUDIO_PLUGIN_PATH, data)) return false;
+    mkdir("/data/GoldHEN", 0777);
     mkdir("/data/GoldHEN/plugins", 0777);
+    mkdir("/user/data/GoldHEN", 0777);
     mkdir("/user/data/GoldHEN/plugins", 0777);
     bool w1 = replace_file(TARGET_AUDIO_PLUGIN_PATH, data.data(), data.size(), 0777);
     bool w2 = replace_file(TARGET_USER_AUDIO_PLUGIN_PATH, data.data(), data.size(), 0777);
-    if (!(w1 || w2)) return false;
-    return rewrite_plugins_ini(true);
+    return w1 || w2;
 }
 
 bool Installer::setAudioPluginEnabled(bool enabled) {
-    return install_audio_plugin(enabled);
+    if (!enabled) return update_plugins_ini(false, true);
+    return installed_firmware_bcd() == 0x0900 && copy_audio_plugin() && update_plugins_ini(true, true);
 }
 
 bool Installer::isPayloadUpToDate() {
@@ -510,11 +494,11 @@ InstallResult Installer::runInstallation(bool isUpdate) {
         return res;
     }
 
-    // 6. Install the optional GoldHEN game-audio tap plugin (DualSense controller speaker):
-    // FW 9.00 only, and only while the user has Speaker Volume above 0 (Muted = off).
-    bool want_plugin = cfgMgr.getConfig().ds_speaker_volume > 0;
-    res.audioPluginSkipped = installed_firmware_bcd() != 0x0900 || !want_plugin;
-    res.audioPluginInstalled = install_audio_plugin(want_plugin);
+    // 6. Game audio plugin: only for users who switched Game Audio on. Otherwise plugins.ini is not touched,
+    // except to take out a line left by an earlier test version
+    res.audioPluginWanted = cfgMgr.getConfig().ds_game_audio && installed_firmware_bcd() == 0x0900;
+    if (res.audioPluginWanted) res.audioPluginInstalled = copy_audio_plugin() && update_plugins_ini(true, false);
+    else update_plugins_ini(false, false);
 
     return res;
 }

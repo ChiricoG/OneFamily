@@ -178,7 +178,7 @@ int main(int argc, char** argv) {
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_single");
     cfg.ds_trigger_mode = 2; cfg.ds_bt_mode = 2; cfg.ds_speaker_volume = 0;
     PadStatus safe = ds; safe.extended = false; safe.capacity_unsupported = true; safe.charging = false; safe.battery = 15; safe.user = "Player_Name_16ch";
-    view.status.pads[0] = safe; view.status.fw_bcd = 0x1402; view.status.experimental_extended = 1; view.dsCard = 8;
+    view.status.pads[0] = safe; view.status.fw_bcd = 0x1402; view.status.experimental_extended = 1; view.dsCard = 9;
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_safe_bottom");
     view.status.pads.clear(); view.dsCard = 6;
     for (int i = 0; i < 4; i++) {
@@ -220,7 +220,7 @@ int main(int argc, char** argv) {
 
     // First start and update
     InstallResult res;
-    res.payloadCopied = res.configCreated = res.autobootConfigured = res.audioPluginInstalled = true;
+    res.payloadCopied = res.configCreated = res.autobootConfigured = true;
     ui.render_wizard(scene, res, 0);
     finish(scene, "wizard_install");
     res.isUpdate = true;

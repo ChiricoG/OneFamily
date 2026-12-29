@@ -18,11 +18,14 @@ int main(void) {
     DaemonConfig c;
     memset(&c, 0xFF, sizeof c);
     ini = ""; daemon_config_load(&c);                       // empty at the first start: defaults
-    assert(c.dualsense_bt_mode == 1 && c.stick_deadzone == 15 && g_config.multi_usb == 1);
+    assert(c.dualsense_bt_mode == 1 && c.stick_deadzone == 15 && g_config.multi_usb == 1 && c.dualsense_game_audio == 0 && c.dualsense_pairing_fix == 1);
 
     ini = "[DualSense]\r\ndualsense_bt_mode = 0\r\nguide_action = share # comment\n trigger_threshold=0\nstick_deadzone = 300 ; x";
     daemon_config_load(&c);
     assert(c.dualsense_bt_mode == 0 && c.guide_action == CONFIG_GUIDE_SHARE && c.trigger_threshold == 1 && c.stick_deadzone == 127);
+
+    ini = "[DualSense]\ndualsense_game_audio = 1\n[Advanced]\ndualsense_pairing_fix = 0\n"; DaemonConfig o; daemon_config_load(&o);
+    assert(o.dualsense_game_audio == 1 && o.dualsense_pairing_fix == 0); g_config = c;
 
     // The app is rewriting the file: nothing changes, Safe Mode stays on
     ini = ""; daemon_config_check_reload(&c);

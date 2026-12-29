@@ -130,9 +130,12 @@ static void disconnect_test_poll(uint64_t now_us);
 static void pairing_test_poll(uint64_t now_us);
 static void pairing_test_restore(void);
 static void pairing_test_event(uint8_t type, uint64_t address);
-static struct { // pairing test
+static struct { // pairing fix and pairing test
     bool     active;      // the kernel jump is changed
-    bool     again;       // it was active before /dev/bt was opened again
+    bool     again;       // the test was active before /dev/bt was opened again
+    bool     automatic;   // turned on by OneFamily (FW 9.00), not by the request file
+    bool     tried;       // automatic fix already tried since Bluetooth started
+    uint64_t pending_us;  // PAIR_PENDING_FILE was written at this time, 0 = not there
     uint32_t jump, from, to;
 } s_refresh;
 
@@ -2190,7 +2193,7 @@ static uint64_t s_bt_retry_at_us = 0;
 static uint64_t s_last_poll_step_us = 0;
 
 static void bt_driver_reinit(void) {
-    bool pairing_test = s_refresh.active;
+    bool pairing_test = s_refresh.active && !s_refresh.automatic;
     bt_driver_shutdown();
     s_refresh.again = pairing_test;
     bt_driver_init();
@@ -2853,18 +2856,13 @@ static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, cons
     if (!dev || !dev->connected || s_bt_fd < 0 || !dev->address) return;
     if (g_daemon_config.dualsense_bt_mode == 0 || dev->output_unsupported || !dev->capacity_patched) return;
     if (dev->address == s_spk_address) return;
+    // Always stored: an audio stream can start while a rumble is on, or long after the last one
+    dev->last_motor_large = large;
+    dev->last_motor_small = small;
     if (dev->address == s_audio_address) {
         // While an audio stream is active, carry these in the 0x36 report's 0x90 state block instead of
         // sending a competing 0x31 report. The next audio frame picks them up.
-        if (bt_driver_audio_active()) {
-            dev->last_motor_large = large;
-            dev->last_motor_small = small;
-            if (color && (color[0] || color[1] || color[2])) {
-                dev->last_color[0] = color[0];
-                dev->last_color[1] = color[1];
-                dev->last_color[2] = color[2];
-            }
-        }
+        if (color && (color[0] || color[1] || color[2])) memcpy(dev->last_color, color, 3);
         return;
     }
 
@@ -3447,8 +3445,13 @@ static BtDevice *ds_audio_pick_target(uint32_t user_id) {
     return fallback;
 }
 
+// Off by default: the user turns it on with "Game Audio" in the Companion App
+static bool ds_audio_wanted(void) {
+    return s_current_fw_bcd == 0x0900 && g_daemon_config.dualsense_game_audio && g_daemon_config.dualsense_speaker_volume > 0;
+}
+
 static void ds_audio_update_marker(uint64_t now_us) {
-    bool want = s_current_fw_bcd == 0x0900 && g_daemon_config.dualsense_speaker_volume > 0 && s_bt_fd >= 0;
+    bool want = ds_audio_wanted() && s_bt_fd >= 0;
     if (want) {
         bool eligible = false;
         for (int i = 0; i < BT_MAX_DEVICES; ++i) {
@@ -3651,8 +3654,8 @@ static void dualsense_audio_poll(uint64_t now_us) {
         return;
     }
     uint8_t vol = dualsense_speaker_volume();
-    if (s_audio.active && (vol == 0 || s_audio_address == 0)) {
-        dualsense_audio_stop("muted", true);
+    if (s_audio.active && (!ds_audio_wanted() || s_audio_address == 0)) {
+        dualsense_audio_stop("turned off", true);
     }
     if (s_audio.active) {
         BtDevice *dev = bt_dev_find(s_audio_address);
@@ -3712,6 +3715,7 @@ static void dualsense_audio_poll(uint64_t now_us) {
                 s_audio.errors++;
                 daemon_log(LOG_LEVEL_WARN, "DualSense audio: report send failed (0x%08X)", rc);
                 dualsense_audio_stop("send error", true);
+                s_audio.start_retry_us = now_us + 5000000ULL; // not again at the next sound
             }
         }
     }
@@ -3793,7 +3797,7 @@ static void disconnect_test_poll(uint64_t now_us) {
 }
 
 // -------------------------------------------------------------
-// Pairing test (Issues #120, #125, #152, #154)
+// Pairing fix and pairing test (Issues #120, #125, #152, #154)
 // -------------------------------------------------------------
 // Right after pairing, a DualSense often sends two reports and then nothing. In those connections the console opened
 // the HID channels twice (event 0x1A comes twice). Analysis by @ezecernadas (FW 12.50) and @MaCHeaMaRoBi (FW 9.00):
@@ -3807,8 +3811,14 @@ static void disconnect_test_poll(uint64_t now_us) {
 //   E8 rel32 E9 rel32  call ... / jmp exit
 //   target: 0F B6 F1 48 89 C7 31 D2 E8 rel32 E9 rel32   ; state machine, then jmp exit
 //
-// The target does nothing else. PAIR_REQUEST_FILE turns the patch on until the console restarts or OneFamily stops.
+// The target does nothing else. On FW 9.00 two people confirmed that it works, so it is on by default there
+// (dualsense_pairing_fix = 0 turns it off). On the other firmwares PAIR_REQUEST_FILE turns it on until the console
+// restarts or OneFamily stops.
 #define PAIR_REQUEST_FILE "/data/onefamily/pairing.test"
+// On disk from before the automatic patch until the console has survived for a while. If it is still there at the
+// next start, that start goes without the patch: a crash can never repeat itself at every start.
+#define PAIR_PENDING_FILE "/data/onefamily/pairing.pending"
+#define PAIR_GUARD_US     30000000ULL
 
 struct RefreshRequest {
     uint32_t fw_version;
@@ -3873,7 +3883,16 @@ static int find_refresh_jump(const uint8_t *base, struct RefreshRequest *r) {
         for (uint32_t i = 0; i < sizeof(r->code); ++i) r->code[i] = base[jump - 7 + i];
     }
     if (known) {
-        if (base[known] != 0x0F || base[known + 1] != 0x84 || code_u32(base + known + 2) != 0x781) r->detail = 1;
+        if (base[known] != 0x0F || base[known + 1] != 0x84) r->detail = 1;
+        else if (code_u32(base + known + 2) == known_exit - (known + 6) && refresh_exit(base, known + 6 + 0x781) == known_exit) {
+            // Left by a payload that was loaded before and did not stop cleanly
+            r->jump = known;
+            r->from = 0x781;
+            r->to = known_exit - (known + 6);
+            r->detail = 4;
+            return 0;
+        }
+        else if (code_u32(base + known + 2) != 0x781) r->detail = 1;
         else if (refresh_exit(base, known + 6 + 0x781) != known_exit) r->detail = 2;
         else if (r->matches > 1 || (r->matches == 1 && found != known)) r->detail = 3;
         if (r->detail) return 2;
@@ -3918,49 +3937,96 @@ static int write_refresh_jump(void* thread, struct RefreshArgs* args) {
     return 0;
 }
 
-static void pairing_test_start(void) {
+static void pairing_test_start(bool automatic) {
+    const char *name = automatic ? "Pairing fix" : "Pairing test";
     struct RefreshRequest req;
     memset(&req, 0, sizeof(req));
     req.fw_version = s_current_fw_bcd;
     long rc = daemon_syscall(SYS_KEXEC, (long)read_refresh_jump, (long)&req, 0);
-    daemon_log(LOG_LEVEL_INFO, "Pairing test: FW 0x%04X, rc=%ld, matches=%u, jump=0x%06X, 0x%X -> 0x%X, detail=%u",
-               s_current_fw_bcd, rc, req.matches, req.jump, req.from, req.to, req.detail);
+    daemon_log(LOG_LEVEL_INFO, "%s: FW 0x%04X, rc=%ld, matches=%u, jump=0x%06X, 0x%X -> 0x%X, detail=%u",
+               name, s_current_fw_bcd, rc, req.matches, req.jump, req.from, req.to, req.detail);
     char hex[2 * sizeof(req.code) + 1];
     for (uint32_t i = 0; i < sizeof(req.code); ++i) snprintf(hex + 2 * i, 3, "%02X", req.code[i]);
-    daemon_log(LOG_LEVEL_INFO, "Pairing test: code %s", hex);
+    daemon_log(LOG_LEVEL_INFO, "%s: code %s", name, hex);
     if (rc != 0) {
-        daemon_log(LOG_LEVEL_WARN, "Pairing test not started: kernel code not recognised, nothing was changed");
-        daemon_notify("OneFamily: pairing test not started, see the log");
+        daemon_log(LOG_LEVEL_WARN, "%s not started: kernel code not recognised, nothing was changed", name);
+        if (!automatic) daemon_notify("OneFamily: pairing test not started, see the log");
         return;
     }
 
-    daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
+    bool already = req.detail == 4;
     struct RefreshWrite w = { req.jump, req.from, req.to };
-    rc = daemon_syscall(SYS_KEXEC, (long)write_refresh_jump, (long)&w, 0);
+    if (!already) {
+        if (automatic && !ext_write_marker(PAIR_PENDING_FILE)) {
+            daemon_sys_unlink(PAIR_PENDING_FILE);
+            daemon_log(LOG_LEVEL_WARN, "%s: crash guard not writable, nothing was changed", name);
+            return;
+        }
+        s_refresh.pending_us = automatic ? daemon_sys_time_us() : 0;
+        daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
+        rc = daemon_syscall(SYS_KEXEC, (long)write_refresh_jump, (long)&w, 0);
+    }
     if (rc == 0) {
         s_refresh.active = true;
+        s_refresh.automatic = automatic;
         s_refresh.jump = w.jump;
         s_refresh.from = w.from;
         s_refresh.to = w.to;
     }
-    daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "Pairing test: %s (rc=%ld)", rc == 0 ? "on" : "FAILED", rc);
-    daemon_notify(rc == 0 ? "OneFamily: pairing test on until the PS4 restarts" : "OneFamily: pairing test failed");
+    daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "%s: %s (rc=%ld)", name,
+               rc != 0 ? "FAILED" : already ? "already on" : "on", rc);
+    if (!automatic) daemon_notify(rc == 0 ? "OneFamily: pairing test on until the PS4 restarts" : "OneFamily: pairing test failed");
+}
+
+static void pairing_guard_done(void) {
+    if (!s_refresh.pending_us) return;
+    s_refresh.pending_us = 0;
+    daemon_sys_unlink(PAIR_PENDING_FILE);
 }
 
 static void pairing_test_restore(void) {
-    if (!s_refresh.active) return;
-    struct RefreshWrite w = { s_refresh.jump, s_refresh.to, s_refresh.from };
-    long rc = daemon_syscall(SYS_KEXEC, (long)write_refresh_jump, (long)&w, 0);
-    s_refresh.active = false;
-    daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "Pairing test: off, kernel code restored (rc=%ld)", rc);
+    s_refresh.tried = false; // the automatic fix comes back when Bluetooth starts again
+    if (s_refresh.active) {
+        struct RefreshWrite w = { s_refresh.jump, s_refresh.to, s_refresh.from };
+        long rc = daemon_syscall(SYS_KEXEC, (long)write_refresh_jump, (long)&w, 0);
+        s_refresh.active = false;
+        daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "Pairing %s: off, kernel code restored (rc=%ld)",
+                   s_refresh.automatic ? "fix" : "test", rc);
+    }
+    pairing_guard_done();
+}
+
+// FW 9.00: on by itself, once for each start of Bluetooth
+static void pairing_fix_poll(uint64_t now_us) {
+    static bool s_checked = false, s_skip = false;
+    if (s_refresh.pending_us && now_us - s_refresh.pending_us >= PAIR_GUARD_US) pairing_guard_done();
+    if (s_current_fw_bcd != 0x0900) return;
+    if (!g_daemon_config.dualsense_pairing_fix) {
+        if (s_refresh.active && s_refresh.automatic) pairing_test_restore();
+        s_refresh.tried = false;
+        return;
+    }
+    if (!s_checked) {
+        s_checked = true;
+        s_skip = ext_marker_exists(PAIR_PENDING_FILE);
+        if (s_skip) {
+            daemon_sys_unlink(PAIR_PENDING_FILE);
+            daemon_log(LOG_LEVEL_WARN, "Pairing fix: the console stopped right after the last start, off until the next one");
+            daemon_notify("OneFamily: pairing fix off until the next restart");
+        }
+    }
+    if (s_skip || s_refresh.active || s_refresh.again || s_refresh.tried) return;
+    s_refresh.tried = true;
+    pairing_test_start(true);
 }
 
 static void pairing_test_poll(uint64_t now_us) {
     static uint64_t s_next_check_us = 0;
+    pairing_fix_poll(now_us);
     if (s_refresh.active) return;
     if (s_refresh.again) {
         s_refresh.again = false;
-        pairing_test_start();
+        pairing_test_start(false);
         return;
     }
     if (now_us < s_next_check_us) return;
@@ -3974,7 +4040,7 @@ static void pairing_test_poll(uint64_t now_us) {
         daemon_log(LOG_LEVEL_WARN, "Pairing test: cannot delete %s, not started", PAIR_REQUEST_FILE);
         return;
     }
-    pairing_test_start();
+    pairing_test_start(false);
 }
 
 // Counts "controller ready" (0x1A) in each connection: one when it works, two when the controller goes silent
@@ -3996,7 +4062,7 @@ static void pairing_test_event(uint8_t type, uint64_t address) {
         return;
     }
     s_seen[at].ready++;
-    daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): controller ready #%u in this connection (pairing test %s)",
+    daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): controller ready #%u in this connection (pairing fix %s)",
                (unsigned long long)address, s_seen[at].ready, s_refresh.active ? "on" : "off");
 }
 

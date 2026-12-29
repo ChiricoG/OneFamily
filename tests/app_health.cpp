@@ -170,6 +170,37 @@ int main() {
         put(PAYLOADS_INI_PATH, i.text); assert(Installer::isAutorunOn() == i.on && check().autorunOn == i.on);
         assert(get(PAYLOADS_INI_PATH) == i.text);
     }
+
+    // Game audio plugin: off by default, and then plugins.ini is never touched
+    #define P "/data/GoldHEN/plugins/onefamily_audio_tap.prx"
+    const char *LIST = "/data/GoldHEN/plugins.ini", *PRX = P;
+    auto set_audio = [](int on) { ConfigManager c; c.load(); c.getConfig().ds_game_audio = on; c.save(); };
+    auto run = [] { return Installer::runInstallation(true); };
+    put(BUNDLED_AUDIO_PLUGIN_PATH, "plugin1"); put(LIST, "[default]\n/data/GoldHEN/plugins/other.prx\n");
+    InstallResult a = run(); assert(!a.audioPluginWanted && a.isSuccess() && !there(PRX) && get(LIST) == "[default]\n/data/GoldHEN/plugins/other.prx\n");
+    // Switched on: copied and listed once, the other lines stay
+    assert(Installer::setAudioPluginEnabled(true) && get(PRX) == "plugin1" && get(LIST) == "[default]\n" P "\n/data/GoldHEN/plugins/other.prx\n");
+    assert(Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n" P "\n/data/GoldHEN/plugins/other.prx\n");
+    // An update of the app replaces the plugin, and respects a line commented out by hand
+    set_audio(1); put(BUNDLED_AUDIO_PLUGIN_PATH, "plugin2"); put(LIST, "[default]\n;" P "\n");
+    a = run(); assert(a.audioPluginWanted && a.audioPluginInstalled && get(PRX) == "plugin2" && get(LIST) == "[default]\n;" P "\n");
+    assert(Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n" P "\n");      // asked by the user
+    // Switched off: only our line goes
+    struct { const char *before, *off, *on; } lists[] = {
+        { "[DEFAULT]\r\n" P "\r\n/x.prx\r\n", "[DEFAULT]\r\n/x.prx\r\n", "[DEFAULT]\r\n" P "\n/x.prx\r\n" },
+        { "[CUSA00419]\n/x.prx\n" P, "[CUSA00419]\n/x.prx\n", "[CUSA00419]\n/x.prx\n[default]\n" P "\n" },
+        { "; [default] is not here\n/x.prx", "; [default] is not here\n/x.prx", "; [default] is not here\n/x.prx\n[default]\n" P "\n" },
+        { "[default]", "[default]", "[default]\n" P "\n" }, { "", "<none>", "[default]\n" P "\n" } };
+    for (auto& l : lists) {
+        put(LIST, l.before); put("/user/data/GoldHEN/plugins.ini", l.before);
+        assert(Installer::setAudioPluginEnabled(false) && get(LIST) == l.off);
+        assert(Installer::setAudioPluginEnabled(true) && get(LIST) == l.on);
+    }
+    // Other firmware, or no plugin in the package
+    g_host_sw_version = 0x12508001u; put(LIST, "[default]\n"); assert(!Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n");
+    a = run(); assert(!a.audioPluginWanted && get(LIST) == "[default]\n"); g_host_sw_version = 0x09008031u;
+    sceKernelUnlink(BUNDLED_AUDIO_PLUGIN_PATH); a = run(); assert(a.audioPluginWanted && !a.audioPluginInstalled && a.isSuccess());
+    assert(!Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n");
     puts("app_health: OK");
     return 0;
 }

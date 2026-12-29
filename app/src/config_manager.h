@@ -33,6 +33,7 @@ struct AppConfig {
     int ds_player_leds;     // 0=Player Slot, 1=All On, 2=Off
     int ds_mute_action;     // 0=Default, 1=Touchpad Click
     int ds_speaker_volume;  // 0..100 (Default: 80)
+    int ds_game_audio;      // 1 = game sound on the controller speaker (FW 9.00, GoldHEN plugin). Default 0
 
     // Set by hand in the INI file: written back as they are
     int deadzone_raw;       // Value behind deadzone_index if it is not one of the options, else -1
@@ -63,6 +64,7 @@ struct AppConfig {
         ds_player_leds = 0;
         ds_mute_action = 0;
         ds_speaker_volume = 80;
+        ds_game_audio = 0;       // Off
         deadzone_raw = trigger_raw = -1;
         extra.clear();
     }
@@ -90,6 +92,7 @@ public:
     static const std::vector<std::string> DS_TRIGGER_TARGET_OPTIONS;
     static const std::vector<std::string> DS_PLAYER_LEDS_OPTIONS;
     static const std::vector<std::string> DS_MUTE_OPTIONS;
+    static const std::vector<std::string> DS_GAME_AUDIO_OPTIONS;
 
     ConfigManager();
     bool load();
