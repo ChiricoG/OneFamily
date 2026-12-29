@@ -18,6 +18,8 @@ Scene2D::Scene2D(int w, int h, int pixelDepth)
 	
 	this->frameBufferSize = this->width * this->height * this->depth;
 	this->ramBackBuffer = NULL;
+	this->frameBuffers = NULL;
+	this->activeFrameBufferIdx = 0;
 }
 
 Scene2D::~Scene2D()
