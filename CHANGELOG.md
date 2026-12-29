@@ -11,6 +11,8 @@ All notable changes to the OneFamily project are documented in this file.
 - **Input Tester**: Shows the D-pad, the action buttons, Share, Options, PS and the touchpad click, not only sticks and triggers.
 - **Clearer Texts**: Shorter descriptions, one icon style ([Lucide](https://lucide.dev)), semibold titles (Montserrat) and a darker wallpaper.
 - **Faster Drawing**: One full-screen copy less per frame.
+- **Test Mode**: R3 still enters it, but now only a 1 second press of R3 leaves it, so R3 can be tested too. The Input Tester lights up the buttons only in Test Mode, because outside of it some of them control the app.
+- **Circle**: No longer closes the app in the Input Tester and Remap pages. Options does.
 
 ### Fixed
 - The update badge was hidden behind the Test Mode card.
@@ -19,6 +21,11 @@ All notable changes to the OneFamily project are documented in this file.
 - Descriptions and values overlapped in the DualSense page, and the logo text overlapped the Input Tester and Remap pages.
 - After an update, the setup page said that the settings had been replaced with defaults. They are kept. It also said "completed" when a step had failed.
 - The app now uses the regular font if a font file cannot be loaded.
+- Input Tester: a player selected with the D-pad was deselected at once by the controller that pressed it.
+- Input Tester: the vibration test could run during the drift check and spoil the result.
+- A diagonal on the D-pad or on the stick could change a setting while moving to another row.
+- The current page could change by itself when a controller connected or disconnected.
+- A button that is still held when the app opens or a PS4 menu closes is no longer a command.
 
 ## [v1.2.5-beta4] - Pre-release (2026-12-29)
 

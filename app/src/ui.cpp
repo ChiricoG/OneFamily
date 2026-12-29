@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "pad_input.h"
 #include "onefamily_version.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -318,14 +319,15 @@ void UI::draw_page_title(Scene2D* scene, const char* title, const std::string& d
 
 static const int TEST_CARD_W = 380;
 
-void UI::draw_test_mode(Scene2D* scene, bool active, const char* hint) {
+void UI::draw_test_mode(Scene2D* scene, bool active, int leaveFrames, const char* hint) {
     int x = MARGIN_R - TEST_CARD_W, y = HEADER_Y + 8, h = 76;
     draw_panel(scene, x, y, TEST_CARD_W, h, 14, active ? COLOR_GREEN_CARD : COLOR_CARD,
                active ? COLOR_GREEN : COLOR_CARD_BORDER, active ? 2 : 1);
     draw_button(scene, BTN_R3, x + PAD + 18, y + h / 2);
     draw_text(scene, active ? "Test mode is on" : "Test mode is off", fontCardTitle, x + 80, y + 26, TEST_CARD_W - 100,
               active ? COLOR_GREEN : COLOR_WHITE);
-    draw_text(scene, active ? "Press R3 to leave" : hint, fontFooter, x + 80, y + 52, TEST_CARD_W - 100, COLOR_TEXT_DIM);
+    draw_text(scene, active ? "Hold R3 for 1 second to leave" : hint, fontFooter, x + 80, y + 52, TEST_CARD_W - 100, COLOR_TEXT_DIM);
+    if (active && leaveFrames > 0) draw_bar(scene, x + 14, y + h - 8, TEST_CARD_W - 28, 4, leaveFrames * 100 / TEST_MODE_LEAVE_FRAMES, COLOR_GREEN);
 }
 
 void UI::draw_card_title(Scene2D* scene, IconId icon, const std::string& title, int x, int y, int w) {
@@ -466,7 +468,7 @@ void UI::render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int sele
     } else if (currentTabId == TAB_DUALSENSE && dualsenseConnected && hidStatus) {
         render_dualsense(scene, cfg, dsSelectedCard, *hidStatus);
     } else if (currentTabId == TAB_REMAP_HID && hidConnected && hidStatus && hidProfile) {
-        render_remap(scene, *hidStatus, *hidProfile, remapSelectedRow, padData, remapTestMode);
+        render_remap(scene, *hidStatus, *hidProfile, remapSelectedRow, padData, remapTestMode, tester.leaveFrames);
     } else {
         render_info(scene, updater);
     }
@@ -549,8 +551,11 @@ void UI::render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData&
     int deadzone = cfg.deadzone_raw >= 0 ? cfg.deadzone_raw : ConfigManager::DEADZONE_VALUES[cfg.deadzone_index];
     int threshold = cfg.trigger_raw >= 0 ? cfg.trigger_raw : ConfigManager::TRIGGER_VALUES[cfg.trigger_index];
 
-    draw_page_title(scene, "Input Tester", "Live sticks, triggers and buttons of one controller.", CONTENT_W - TEST_CARD_W - PAD);
-    draw_test_mode(scene, tester.testMode, "Press R3 to test every button");
+    // Without the test mode some buttons control the app (L1 changes page), so they are not offered for a test
+    draw_page_title(scene, "Input Tester", tester.testMode ? "Press anything: no button controls the app now."
+                                                           : "Live sticks and triggers. Test mode is for the buttons.",
+                    CONTENT_W - TEST_CARD_W - PAD);
+    draw_test_mode(scene, tester.testMode, tester.leaveFrames, "Press R3 to test every button");
 
     // Player selection
     const int pillGap = 12, pillW = (CONTENT_W - 3 * pillGap) / 4, pillH = 52;
@@ -573,6 +578,11 @@ void UI::render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData&
         draw_text_centered(scene, format("No controller for Player %d", tester.selectedSlot + 1), fontCardTitle, cx, cy - 10, CONTENT_W - 2 * PAD, COLOR_WHITE);
         draw_text_centered(scene, "Connect a controller by USB, or a DualSense over Bluetooth.", fontCardDesc, cx, cy + 30, CONTENT_W - 2 * PAD, COLOR_TEXT_DIM);
         draw_text_centered(scene, "Press Left or Right on the D-pad to switch to another connected player.", fontCardDesc, cx, cy + 60, CONTENT_W - 2 * PAD, COLOR_TEXT_DIM);
+        if (tester.testMode) {
+            const Hint leave[] = { { BTN_R3, BTN_NONE, "Hold to leave test mode", true } };
+            draw_footer(scene, ICON_TESTER, footerTitle, "Waiting for the controller", COLOR_YELLOW, leave, 1);
+            return;
+        }
         const Hint hints[] = {
             { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Player", true }, { BTN_OPTIONS, BTN_NONE, "Exit", false }
         };
@@ -590,6 +600,7 @@ void UI::render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData&
     int bx = CONTENT_X + 2 * (stickW + GAP), bw = CONTENT_X + CONTENT_W - bx;
     draw_card(scene, bx, y, bw, stickH);
     draw_card_title(scene, ICON_BUTTONS, "Buttons", bx, y, bw);
+    if (!tester.testMode) draw_text_right(scene, "Press R3 to test", fontFooter, bx + bw - PAD, y + 36, 220, COLOR_BLUE_BRIGHT);
     int dpadX = bx + 122, faceX = bx + bw - 122, padY = y + 146;
     struct { ButtonId id; uint32_t bit; int x, y; } keys[] = {
         { BTN_UP, ORBIS_PAD_BUTTON_UP, dpadX, padY - 46 }, { BTN_DOWN, ORBIS_PAD_BUTTON_DOWN, dpadX, padY + 46 },
@@ -600,7 +611,7 @@ void UI::render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData&
         { BTN_PS, 0x00010000, bx + bw - 158, y + 250 }, { BTN_OPTIONS, ORBIS_PAD_BUTTON_OPTIONS, bx + bw - 76, y + 250 }
     };
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-        bool pressed = (padData.buttons & keys[i].bit) != 0;
+        bool pressed = tester.testMode && (padData.buttons & keys[i].bit) != 0;
         const ImageRGBA& img = buttons[keys[i].id];
         if (pressed) {
             int w = img.width + 8, h = img.height + 8;
@@ -616,7 +627,7 @@ void UI::render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData&
         int x = CONTENT_X + i * (halfW + GAP);
         int raw = i == 0 ? padData.analogButtons.l2 : padData.analogButtons.r2;
         bool pulled = (padData.buttons & (i == 0 ? ORBIS_PAD_BUTTON_L2 : ORBIS_PAD_BUTTON_R2)) != 0;
-        bool bumper = (padData.buttons & (i == 0 ? ORBIS_PAD_BUTTON_L1 : ORBIS_PAD_BUTTON_R1)) != 0;
+        bool bumper = tester.testMode && (padData.buttons & (i == 0 ? ORBIS_PAD_BUTTON_L1 : ORBIS_PAD_BUTTON_R1)) != 0;
         draw_card(scene, x, y, halfW, trigH);
         draw_card_title(scene, ICON_TRIGGER, i == 0 ? "Left Trigger (LT / L2)" : "Right Trigger (RT / R2)", x, y, halfW - 130);
         draw_panel(scene, x + halfW - PAD - 110, y + 16, 110, 40, 10, bumper ? COLOR_BLUE : COLOR_WELL, COLOR_WHITE, bumper ? 2 : 0);
@@ -636,8 +647,10 @@ void UI::render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData&
     draw_card(scene, x, y, halfW, h);
     draw_card_title(scene, ICON_VIBRATION, "Vibration Test", x, y, halfW);
     static const char* const phases[] = { "", "Left motor (strong)", "Right motor (light)", "Both motors" };
-    draw_button(scene, BTN_SQUARE, x + PAD + 18, y + 88);
-    draw_text(scene, "Try both motors for 3 seconds", fontCardDesc, x + PAD + 52, y + 88, halfW - 100, COLOR_TEXT);
+    bool canVibrate = !tester.testMode && !tester.calib.active;
+    draw_button(scene, BTN_SQUARE, x + PAD + 18, y + 88, canVibrate ? 255 : 90);
+    draw_text(scene, canVibrate ? "Try both motors for 3 seconds" : tester.testMode ? "Not in test mode" : "Wait for the drift check",
+              fontCardDesc, x + PAD + 52, y + 88, halfW - 100, canVibrate ? COLOR_TEXT : COLOR_TEXT_DIM);
     if (tester.rumblePhase > 0 && tester.rumblePhase < 4) {
         draw_text(scene, format("Now: %s", phases[tester.rumblePhase]), fontValue, x + PAD, y + 144, halfW - 2 * PAD, COLOR_BLUE_BRIGHT);
     } else {
@@ -656,24 +669,28 @@ void UI::render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData&
         draw_text(scene, format("Drift: %d. Suggested deadzone: %s", tester.calib.maxNoise,
                                 option(ConfigManager::DEADZONE_OPTIONS, tester.calib.suggestedIndex).c_str()),
                   fontValue, x + PAD, y + 88, halfW - 2 * PAD, COLOR_WHITE);
-        draw_button(scene, BTN_CROSS, x + PAD + 18, y + 144);
-        draw_text(scene, "Use and save this deadzone", fontCardDesc, x + PAD + 52, y + 144, halfW - 100, COLOR_TEXT);
+        draw_button(scene, BTN_CROSS, x + PAD + 18, y + 144, tester.testMode ? 90 : 255);
+        draw_text(scene, tester.testMode ? "Leave the test mode to use it" : "Use and save this deadzone", fontCardDesc, x + PAD + 52, y + 144,
+                  halfW - 100, tester.testMode ? COLOR_TEXT_DIM : COLOR_TEXT);
     } else {
-        draw_button(scene, BTN_TRIANGLE, x + PAD + 18, y + 88);
-        draw_text(scene, "Measure the sticks at rest for 3 seconds", fontCardDesc, x + PAD + 52, y + 88, halfW - 100, COLOR_TEXT);
+        draw_button(scene, BTN_TRIANGLE, x + PAD + 18, y + 88, tester.testMode ? 90 : 255);
+        draw_text(scene, tester.testMode ? "Not in test mode" : "Measure the sticks at rest for 3 seconds", fontCardDesc, x + PAD + 52, y + 88,
+                  halfW - 100, tester.testMode ? COLOR_TEXT_DIM : COLOR_TEXT);
         draw_text(scene, "Finds the smallest deadzone that hides the drift.", fontCardDesc, x + PAD, y + 144, halfW - 2 * PAD, COLOR_TEXT_DIM);
     }
 
     if (tester.testMode) {
-        const Hint hints[] = { { BTN_R3, BTN_NONE, "Leave test mode", true } };
-        draw_footer(scene, ICON_TESTER, footerTitle, "Test mode: buttons do not control the app", COLOR_GREEN, hints, 1);
+        const Hint hints[] = { { BTN_R3, BTN_NONE, "Hold to leave test mode", true } };
+        draw_footer(scene, ICON_TESTER, footerTitle, "Test mode: only PS and Share still open the PS4 menus", COLOR_GREEN, hints, 1);
         return;
     }
-    Hint hints[7] = {
-        { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Player", false }, { BTN_R3, BTN_NONE, "Test mode", true },
-        { BTN_SQUARE, BTN_NONE, "Vibration", true }, { BTN_TRIANGLE, BTN_NONE, "Drift", true }
-    };
-    int count = 5;
+    Hint hints[7] = { { BTN_L1, BTN_R1, "Tabs", false }, { BTN_R3, BTN_NONE, "Test mode", true } };
+    int count = 2;
+    if (!tester.calib.active) {
+        hints[count++] = Hint{ BTN_ARROWS, BTN_NONE, "Player", false };
+        hints[count++] = Hint{ BTN_SQUARE, BTN_NONE, "Vibration", true };
+    }
+    hints[count++] = Hint{ BTN_TRIANGLE, BTN_NONE, tester.calib.active ? "Restart" : "Drift", true };
     if (tester.calib.completed) hints[count++] = Hint{ BTN_CROSS, BTN_NONE, "Apply", true };
     hints[count++] = Hint{ BTN_OPTIONS, BTN_NONE, "Exit", false };
     draw_footer(scene, ICON_TESTER, footerTitle, "Live values from the PS4", COLOR_TEXT_DIM, hints, count);
@@ -683,9 +700,9 @@ void UI::render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData&
 // HID button remapping
 // =============================================================================
 void UI::render_remap(Scene2D* scene, const HidStatus& status, const HidProfile& profile,
-                      int selectedRow, const OrbisPadData& padData, bool testMode) {
+                      int selectedRow, const OrbisPadData& padData, bool testMode, int leaveFrames) {
     draw_page_title(scene, "Remap HID", status.name, CONTENT_W - TEST_CARD_W - PAD);
-    draw_test_mode(scene, testMode, "Press R3 to try the buttons");
+    draw_test_mode(scene, testMode, leaveFrames, "Press R3 to try the buttons");
 
     // Device
     int cy = CONTENT_Y + 26;
@@ -725,7 +742,7 @@ void UI::render_remap(Scene2D* scene, const HidStatus& status, const HidProfile&
     }
 
     if (testMode) {
-        const Hint hints[] = { { BTN_R3, BTN_NONE, "Leave test mode", true } };
+        const Hint hints[] = { { BTN_R3, BTN_NONE, "Hold to leave test mode", true } };
         draw_footer(scene, ICON_REMAP, "Test mode", "Press the buttons of the controller to see what they do", COLOR_GREEN, hints, 1);
         return;
     }

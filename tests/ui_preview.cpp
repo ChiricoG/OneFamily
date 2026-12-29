@@ -108,17 +108,27 @@ int main(int argc, char** argv) {
     // Tester
     ui.render(scene, cfg, TAB_TESTER, 0, 0, pad, tester, NULL, false, NULL, NULL, 0, false, &up);
     finish(scene, "tester");
-    tester.testMode = true; tester.rumblePhase = 3; tester.calib.active = true; tester.calib.currentFrame = 120; tester.calib.maxNoise = 14;
+    tester.calib.active = true; tester.calib.currentFrame = 120; tester.calib.maxNoise = 14;
+    ui.render(scene, cfg, TAB_TESTER, 0, 0, pad, tester, NULL, false, NULL, NULL, 0, false, &up);
+    finish(scene, "tester_drift");
+    tester.calib.active = false; tester.rumblePhase = 3;
+    ui.render(scene, cfg, TAB_TESTER, 0, 0, pad, tester, NULL, false, NULL, NULL, 0, false, &up);
+    finish(scene, "tester_vibration");
+    tester.rumblePhase = 0; tester.testMode = true; tester.leaveFrames = 40;
     up.m_state = UPDATER_UPDATE_AVAILABLE;
     ui.render(scene, cfg, TAB_TESTER, 0, 0, pad, tester, NULL, false, NULL, NULL, 0, false, &up);
     finish(scene, "tester_testmode_update");
     up.m_state = UPDATER_IDLE;
-    tester.testMode = false; tester.rumblePhase = 0; tester.calib.active = false; tester.calib.completed = true;
+    tester.testMode = false; tester.leaveFrames = 0; tester.calib.completed = true;
     ui.render(scene, cfg, TAB_TESTER, 0, 100, pad, tester, "Deadzone auto-calibrated & saved!", false, NULL, NULL, 0, false, &up);
     finish(scene, "tester_calibrated_toast");
     tester.selectedSlot = 2;
     ui.render(scene, cfg, TAB_TESTER, 0, 0, none, tester, NULL, false, NULL, NULL, 0, false, &up);
     finish(scene, "tester_disconnected");
+    tester.testMode = true;
+    ui.render(scene, cfg, TAB_TESTER, 0, 0, none, tester, NULL, false, NULL, NULL, 0, false, &up);
+    finish(scene, "tester_testmode_disconnected");
+    tester.testMode = false;
     tester.selectedSlot = 0;
 
     // Remap

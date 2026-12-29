@@ -1,0 +1,184 @@
+// Linux host test for the buttons of the Companion App: runs its real main loop with simulated controllers and
+// checks that testing a button never triggers a command by accident. See tests/README.md.
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <ucontext.h>
+#define private public
+#include "../app/src/pkg_updater.h"
+#undef private
+#define main app_main
+#include "../app/src/main.cpp"
+#undef main
+
+std::string g_root;
+bool g_fail_write = false;
+
+// Controllers
+static OrbisPadData s_pad[4];
+static OrbisPadVibeParam s_vibe[4];
+int scePadInit() { return 0; }
+int scePadOpen(int user, int, int, void*) { return s_pad[user].connected ? user : -1; }
+int scePadClose(int) { return 0; }
+int scePadRead(int h, OrbisPadData* d, int) { *d = s_pad[h]; return 1; }
+int scePadReadState(int h, OrbisPadData* d) { *d = s_pad[h]; return 0; }
+int scePadSetVibration(int h, const OrbisPadVibeParam* v) { s_vibe[h] = *v; return 0; }
+int sceUserServiceInitialize(OrbisUserServiceInitializeParams*) { return 0; }
+int sceUserServiceGetInitialUser(int* user) { *user = 0; return 0; }
+int sceUserServiceGetLoginUserIdList(OrbisUserServiceLoginUserIdList* l) { for (int i = 0; i < 4; i++) l->userId[i] = i; return 0; }
+
+// The rest of the app, without screen, network and installation
+Scene2D::Scene2D(int, int, int) {}
+bool Scene2D::Init(size_t, int) { return true; }
+void Scene2D::SubmitFlip(int) {}
+void Scene2D::FrameWait(int) {}
+PkgUpdater::PkgUpdater() : m_state(UPDATER_IDLE), m_progress() {}
+PkgUpdater::~PkgUpdater() {}
+PkgUpdater& PkgUpdater::instance() { static PkgUpdater u; return u; }
+void PkgUpdater::start_check() {}
+void PkgUpdater::start_download() {}
+UpdaterState PkgUpdater::get_state() const { return m_state; }
+std::string PkgUpdater::get_latest_version() const { return ""; }
+static bool s_installed;
+static int s_reinstalls;
+bool Installer::isInstalled() { return s_installed; }
+bool Installer::isPayloadUpToDate() { return s_installed; }
+InstallResult Installer::runInstallation(bool) { s_reinstalls++; return InstallResult(); }
+
+// The app runs as a coroutine: one step for each frame
+static ucontext_t s_test, s_app;
+static bool s_exited;
+static struct { int tab, card, row; bool remapTest; TesterState tester; AppConfig cfg; OrbisPadData pad; } ui;
+void Scene2D::FrameBufferSwap() { swapcontext(&s_app, &s_test); }
+int sceSystemServiceLoadExec(const char*, const char* const*) { s_exited = true; for (;;) swapcontext(&s_app, &s_test); }
+PSBackground::PSBackground() {}
+PSBackground::~PSBackground() {}
+UI::UI() {}
+bool UI::init(Scene2D*) { return true; }
+void UI::render_wizard(Scene2D*, const InstallResult&, int) {}
+void UI::render(Scene2D*, const AppConfig& cfg, int tab, int card, int, const OrbisPadData& pad, const TesterState& tester, const char*,
+                bool, const HidStatus*, const HidProfile*, int row, bool remapTest, const PkgUpdater*, bool, int) {
+    ui.tab = tab; ui.card = card; ui.row = row; ui.remapTest = remapTest; ui.tester = tester; ui.cfg = cfg; ui.pad = pad;
+}
+static void frames(int n) { while (n-- > 0 && !s_exited) swapcontext(&s_test, &s_app); }
+static void app_entry() { app_main(); }
+static void start(bool installed = true) {
+    static char stacks[32][1 << 20];
+    static int runs = 0;
+    s_exited = false; s_installed = installed; s_reinstalls = 0;
+    getcontext(&s_app);
+    s_app.uc_stack.ss_sp = stacks[runs]; s_app.uc_stack.ss_size = sizeof stacks[0]; s_app.uc_link = NULL;
+    assert(++runs <= 32);
+    makecontext(&s_app, app_entry, 0);
+    frames(2);
+}
+static void rest(int i) {
+    s_pad[i] = OrbisPadData();
+    s_pad[i].connected = 1;
+    s_pad[i].leftStick.x = s_pad[i].leftStick.y = s_pad[i].rightStick.x = s_pad[i].rightStick.y = 128;
+}
+static void tap(uint32_t b, int i = 0, int n = 3) { s_pad[i].buttons |= b; frames(n); s_pad[i].buttons &= ~b; frames(3); }
+static void status(const char* text) {
+    int fd = sceKernelOpen("/data/onefamily/onefamily.status", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    assert(fd >= 0 && sceKernelWrite(fd, text, strlen(text)) == (ssize_t)strlen(text)); sceKernelClose(fd);
+}
+
+enum { UP = ORBIS_PAD_BUTTON_UP, DOWN = ORBIS_PAD_BUTTON_DOWN, LEFT = ORBIS_PAD_BUTTON_LEFT, RIGHT = ORBIS_PAD_BUTTON_RIGHT,
+       CROSS = ORBIS_PAD_BUTTON_CROSS, CIRCLE = ORBIS_PAD_BUTTON_CIRCLE, SQUARE = ORBIS_PAD_BUTTON_SQUARE,
+       TRIANGLE = ORBIS_PAD_BUTTON_TRIANGLE, L1 = ORBIS_PAD_BUTTON_L1, R1 = ORBIS_PAD_BUTTON_R1, L3 = ORBIS_PAD_BUTTON_L3,
+       R3 = ORBIS_PAD_BUTTON_R3, OPTIONS = ORBIS_PAD_BUTTON_OPTIONS };
+static const uint32_t EVERY_BUTTON[] = { UP, DOWN, LEFT, RIGHT, CROSS, CIRCLE, SQUARE, TRIANGLE, L1, R1, L3, R3, OPTIONS, 1, 0x100, 0x200,
+                                         0x100000, 0x10000, L1 | R1, UP | LEFT, 1 | OPTIONS };
+static const char HID[] = "connected=1\ntype=generic_hid\nvid=0810\npid=0001\nname=Pad\nnbuttons=16\nplayer_slot=1\n";
+
+int main() {
+    char dir[] = "/tmp/onefamily-input-XXXXXX";
+    assert(mkdtemp(dir)); g_root = dir;
+    mkdir("/data", 0777); mkdir("/data/onefamily", 0777);
+    status("connected=0\n");
+    rest(0);
+
+    // Input Tester, test mode: no button and no stick does anything, only a long press of R3 leaves
+    start(); assert(ui.tab == TAB_SETTINGS);
+    tap(R1); assert(ui.tab == TAB_TESTER && !ui.tester.testMode);
+    s_pad[0].buttons = R3; frames(200); s_pad[0].buttons = 0; frames(2);   // the press that enters never leaves
+    assert(ui.tester.testMode);
+    for (uint32_t b : EVERY_BUTTON) {
+        s_pad[0].buttons = b; frames(2); assert(ui.pad.buttons == b);      // and it is shown
+        frames(20); s_pad[0].buttons = 0; frames(2);
+        assert(!s_exited && ui.tab == TAB_TESTER && ui.tester.testMode && ui.tester.rumblePhase == 0 && !ui.tester.calib.active);
+    }
+    s_pad[0].leftStick.x = 0; frames(100); assert(ui.tab == TAB_TESTER);
+    tap(R3, 0, 80); assert(!ui.tester.testMode && ui.tab == TAB_TESTER);
+    rest(0); frames(3);
+
+    // Without the test mode: CIRCLE does not close the app here, L1 / R1 change page, OPTIONS exits
+    tap(CIRCLE); assert(!s_exited && ui.tab == TAB_TESTER);
+    tap(L1); assert(ui.tab == TAB_SETTINGS); tap(L1); assert(ui.tab == TAB_INFO); tap(R1); tap(R1); assert(ui.tab == TAB_TESTER);
+    tap(L1 | R1); assert(ui.tab == TAB_TESTER);
+
+    // Vibration and drift check never run together. Leaving the page or entering the test mode stops both
+    tap(SQUARE); assert(ui.tester.rumblePhase == 1 && s_vibe[0].lgMotor == 255);
+    tap(TRIANGLE); assert(ui.tester.calib.active && ui.tester.rumblePhase == 0 && s_vibe[0].lgMotor == 0);
+    tap(SQUARE); assert(ui.tester.calib.active && ui.tester.rumblePhase == 0);
+    tap(R3); assert(ui.tester.testMode && !ui.tester.calib.active); tap(R3, 0, 80);
+    tap(TRIANGLE); tap(R1); tap(L1); assert(ui.tab == TAB_TESTER && !ui.tester.calib.active);
+    tap(SQUARE); tap(R1); assert(s_vibe[0].lgMotor == 0 && s_vibe[0].smMotor == 0); tap(L1);
+    tap(TRIANGLE); frames(200); assert(ui.tester.calib.completed);
+    tap(CROSS); assert(!ui.tester.calib.completed);
+
+    // Two controllers: the D-pad of the first one selects the second, which stays selected for the vibration test
+    rest(1); frames(40);
+    tap(RIGHT); assert(ui.tester.selectedSlot == 1);
+    tap(SQUARE); assert(ui.tester.selectedSlot == 1 && s_vibe[1].lgMotor == 255 && s_vibe[0].lgMotor == 0);
+    tap(LEFT); assert(ui.tester.selectedSlot == 0 && s_vibe[1].lgMotor == 0);
+    tap(SQUARE, 1); assert(ui.tester.selectedSlot == 1 && s_vibe[1].lgMotor == 255);   // whoever presses is shown
+    frames(200); tap(L3); assert(ui.tester.selectedSlot == 0);
+    s_pad[0].leftStick.x = 100; frames(5);                                              // drift does not steal the page
+    tap(L3, 1); frames(20); assert(ui.tester.selectedSlot == 1);
+    rest(0); frames(3);
+
+    // The tested controller goes away: the test mode ends by itself, not at a short interruption
+    tap(R3, 1); assert(ui.tester.testMode && ui.tester.selectedSlot == 1);
+    s_pad[1].connected = 0; frames(60); assert(ui.tester.testMode && ui.tester.selectedSlot == 1);
+    frames(100); assert(!ui.tester.testMode && ui.tester.selectedSlot == 0);
+
+    // Settings: a diagonal moves to another row without changing a value, a held stick does not turn the corner
+    tap(L1); assert(ui.tab == TAB_SETTINGS && ui.card == 0);
+    int value = ui.cfg.deadzone_index, trigger = ui.cfg.trigger_index;
+    tap(DOWN | RIGHT); assert(ui.card == 1 && ui.cfg.trigger_index == trigger);
+    s_pad[0].buttons = UP; frames(2); tap(LEFT); s_pad[0].buttons = 0; frames(2);
+    assert(ui.card == 0 && ui.cfg.deadzone_index == value);
+    s_pad[0].leftStick.x = 210; s_pad[0].leftStick.y = 255; frames(5);
+    s_pad[0].leftStick.x = 255; s_pad[0].leftStick.y = 210; frames(5);
+    s_pad[0].leftStick.y = 128; frames(5); rest(0); frames(3);
+    assert(ui.card == 1 && ui.cfg.trigger_index == trigger);
+    s_pad[0].leftStick.x = 255; frames(60); rest(0); frames(3); assert(ui.cfg.trigger_index > trigger); // still repeats
+
+    // A PS4 menu that closes with CIRCLE does not close the app too
+    s_pad[0].buttons = PAD_INTERCEPTED | CIRCLE; frames(5); s_pad[0].buttons = CIRCLE; frames(5); s_pad[0].buttons = 0; frames(3);
+    assert(!s_exited);
+
+    // Remap: same rules, and a page that appears does not move the current one
+    tap(L1); assert(ui.tab == TAB_INFO);
+    status(HID); frames(45); assert(ui.tab == TAB_INFO);
+    tap(L1); assert(ui.tab == TAB_REMAP_HID);
+    tap(CIRCLE); assert(!s_exited);
+    tap(R3); assert(ui.remapTest);
+    int row = ui.row;
+    for (uint32_t b : EVERY_BUTTON) tap(b, 0, 20);
+    assert(!s_exited && ui.tab == TAB_REMAP_HID && ui.remapTest && ui.row == row);
+    status(""); frames(20); status(HID); frames(45); assert(ui.tab == TAB_REMAP_HID && ui.remapTest); // file read while written
+    tap(R3, 0, 80); assert(!ui.remapTest && s_reinstalls == 0);
+    status("connected=0\n"); frames(45); assert(ui.tab == TAB_INFO);
+
+    tap(CIRCLE); assert(s_exited);
+    start(); tap(OPTIONS); assert(s_exited);
+
+    // The CROSS that opens the app is not a command: the first-start page stays until a new press
+    s_pad[0].buttons = CROSS; start(false); frames(30); assert(!s_exited);
+    s_pad[0].buttons = 0; frames(3); tap(CROSS); assert(s_exited);
+
+    puts("app_input: OK");
+    return system(("rm -r " + g_root).c_str());
+}

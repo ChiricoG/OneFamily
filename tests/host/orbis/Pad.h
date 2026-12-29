@@ -12,3 +12,10 @@ struct OrbisPadData {
     struct { uint8_t l2, r2; } analogButtons;
     uint8_t connected;
 };
+struct OrbisPadVibeParam { uint8_t lgMotor, smMotor; };
+int scePadInit();
+int scePadOpen(int user, int type, int index, void* param);
+int scePadClose(int handle);
+int scePadRead(int handle, OrbisPadData* data, int count);
+int scePadReadState(int handle, OrbisPadData* data);
+int scePadSetVibration(int handle, const OrbisPadVibeParam* param);

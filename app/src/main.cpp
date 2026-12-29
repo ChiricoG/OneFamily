@@ -15,6 +15,7 @@
 #include "ui.h"
 #include "hid_profile.h"
 #include "pkg_updater.h"
+#include "pad_input.h"
 
 static void notify_daemon_reload() {
     int rfd1 = sceKernelOpen("/data/onefamily/onefamily.reload", O_WRONLY | O_CREAT | O_TRUNC, 0666);
@@ -91,6 +92,46 @@ static void refresh_pad_handles(int padHandles[4], int initialUserId) {
     }
 }
 
+// Reads the four controllers once per frame
+static void read_pads(const int padHandles[4], PadSample pads[4]) {
+    for (int i = 0; i < 4; i++) {
+        memset(&pads[i], 0, sizeof(pads[i]));
+        if (padHandles[i] < 0) continue;
+        OrbisPadData samples[16];
+        memset(samples, 0, sizeof(samples));
+        int n = scePadRead(padHandles[i], samples, 16);
+        if (n > 0) {
+            for (int s = 0; s < n; s++) {
+                if (samples[s].connected) pads[i].buttons |= samples[s].buttons;
+            }
+            pads[i].data = samples[n - 1];
+            pads[i].connected = samples[n - 1].connected;
+        } else if (scePadReadState(padHandles[i], &pads[i].data) == 0 && pads[i].data.connected) {
+            pads[i].buttons = pads[i].data.buttons;
+            pads[i].connected = true;
+        }
+    }
+}
+
+static void stop_vibration(const int padHandles[4], TesterState& tester) {
+    tester.rumbleFrames = 0;
+    if (tester.rumblePhase == 0) return;
+    tester.rumblePhase = 0;
+    OrbisPadVibeParam vibe = { 0, 0 };
+    for (int i = 0; i < 4; i++) {
+        if (padHandles[i] >= 0) scePadSetVibration(padHandles[i], &vibe);
+    }
+    send_vibe_to_daemon(0, 0);
+}
+
+// The measurement and the vibration belong to the controller they started with
+static void show_slot(const int padHandles[4], TesterState& tester, int slot) {
+    if (slot == tester.selectedSlot) return;
+    tester.selectedSlot = slot;
+    tester.calib.active = tester.calib.completed = false;
+    stop_vibration(padHandles, tester);
+}
+
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
 
@@ -134,35 +175,16 @@ int main() {
         InstallResult res = Installer::runInstallation(isUpdate);
 
         int wizardFrames = 0;
-        uint32_t wizardPrevButtons = 0;
+        PadInput wizardInput;
 
         for (;;) {
-            uint32_t anyWizardButtons = 0;
-            for (int i = 0; i < 4; i++) {
-                if (padHandles[i] >= 0) {
-                    OrbisPadData samples[16];
-                    memset(samples, 0, sizeof(samples));
-                    int n = scePadRead(padHandles[i], samples, 16);
-                    if (n > 0) {
-                        for (int s = 0; s < n; s++) {
-                            if (samples[s].connected) anyWizardButtons |= samples[s].buttons;
-                        }
-                    } else {
-                        OrbisPadData d;
-                        memset(&d, 0, sizeof(d));
-                        if (scePadReadState(padHandles[i], &d) == 0 && d.connected) {
-                            anyWizardButtons |= d.buttons;
-                        }
-                    }
-                }
-            }
-
-            uint32_t curButtons = anyWizardButtons;
-            uint32_t justPressed = curButtons & ~wizardPrevButtons;
-            wizardPrevButtons = curButtons;
+            if (wizardFrames % 30 == 0) refresh_pad_handles(padHandles, userId);
+            PadSample pads[4];
+            read_pads(padHandles, pads);
+            wizardInput.update(pads, false);
 
             // Exit on CROSS, CIRCLE, or OPTIONS
-            if (justPressed & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_OPTIONS)) {
+            if (wizardInput.pressed & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_OPTIONS)) {
                 break;
             }
 
@@ -184,17 +206,19 @@ int main() {
         return 0;
     }
 
-    int activeTabIndex = 0;
+    int currentTabId = TAB_SETTINGS;
     int selectedCard = 0;
     int dsSelectedCard = 0;
     int toastFrames = 0;
     std::string toastText = "Settings saved to /data/onefamily/onefamily.ini";
     int frameID = 0;
-    uint32_t prevButtons = 0;
+    PadInput input;
     TesterState tester;
+    int testSlotMissingFrames = 0;
 
     HidStatus hidStatus;
     HidProfile::read_status(hidStatus);
+    bool hidMissedOnce = false;
     HidProfile hidProfile;
     bool hidLoaded = false;
     uint16_t hidLoadedVid = 0, hidLoadedPid = 0;
@@ -213,109 +237,32 @@ int main() {
             refresh_pad_handles(padHandles, userId);
         }
 
-        OrbisPadData padDataSlots[4];
-        uint32_t anyButtons = 0;
-        for (int i = 0; i < 4; i++) {
-            memset(&padDataSlots[i], 0, sizeof(padDataSlots[i]));
-            if (padHandles[i] >= 0) {
-                OrbisPadData samples[16];
-                memset(samples, 0, sizeof(samples));
-                int n = scePadRead(padHandles[i], samples, 16);
-                if (n > 0) {
-                    for (int s = 0; s < n; s++) {
-                        if (samples[s].connected) {
-                            anyButtons |= samples[s].buttons;
-                        }
-                    }
-                    padDataSlots[i] = samples[n - 1];
-                    tester.slotConnected[i] = samples[n - 1].connected;
-                } else if (scePadReadState(padHandles[i], &padDataSlots[i]) == 0 && padDataSlots[i].connected) {
-                    anyButtons |= padDataSlots[i].buttons;
-                    tester.slotConnected[i] = true;
-                } else {
-                    tester.slotConnected[i] = false;
-                }
-            } else {
-                tester.slotConnected[i] = false;
-            }
+        PadSample pads[4];
+        read_pads(padHandles, pads);
+        input.update(pads, !remapTestMode && !tester.testMode);
+        uint32_t justPressed = input.nav;
+
+        // The Input Tester shows the controller that was used last. The D-pad can choose another one: it stays
+        // until somebody else presses something. Tests in progress keep their controller.
+        for (int i = 0; i < 4; i++) tester.slotConnected[i] = pads[i].connected;
+        if (currentTabId != TAB_TESTER) {
+            show_slot(padHandles, tester, input.activeSlot);
+        } else if (tester.testMode) {
+            // Without its controller the test mode would lock the app
+            testSlotMissingFrames = tester.slotConnected[tester.selectedSlot] ? 0 : testSlotMissingFrames + 1;
+            if (testSlotMissingFrames > 120) tester.testMode = false;
+        } else if (!tester.slotConnected[tester.selectedSlot] ||
+                   (input.slotChanged && !tester.calib.active && tester.rumbleFrames == 0)) {
+            show_slot(padHandles, tester, input.activeSlot);
         }
 
-        // Smart Active Slot Auto-Detection:
-        // Automatically switch tester.selectedSlot to whichever controller slot is actively sending inputs
-        // (suspended when in Input Tester Test Mode to prevent accidental slot jumping)
-        if (!tester.testMode) {
-            for (int i = 0; i < 4; i++) {
-                if (tester.slotConnected[i]) {
-                    const OrbisPadData& d = padDataSlots[i];
-                    bool hasStick = (abs((int)d.leftStick.x - 128) > 20 ||
-                                     abs((int)d.leftStick.y - 128) > 20 ||
-                                     abs((int)d.rightStick.x - 128) > 20 ||
-                                     abs((int)d.rightStick.y - 128) > 20);
-                    bool hasTrig = (d.analogButtons.l2 > 30 || d.analogButtons.r2 > 30);
-                    bool hasBtn = (d.buttons != 0);
-                    if (hasStick || hasTrig || hasBtn) {
-                        tester.selectedSlot = i;
-                        break;
-                    }
-                }
-            }
-        }
-        if (tester.selectedSlot < 0 || tester.selectedSlot >= 4 || !tester.slotConnected[tester.selectedSlot]) {
-            for (int i = 0; i < 4; i++) {
-                if (tester.slotConnected[i]) {
-                    tester.selectedSlot = i;
-                    break;
-                }
-            }
-        }
-        if (tester.selectedSlot < 0 || tester.selectedSlot >= 4) {
-            tester.selectedSlot = 0;
-        }
-        OrbisPadData padData = padDataSlots[tester.selectedSlot];
-
-        // Left Analog Stick Navigation Emulation (Stick-to-DPad with Auto-Repeat)
-        static int s_stickRepeatFrames = 0;
-        static uint32_t s_stickNavButtons = 0;
-
-        uint32_t stickNav = 0;
-        const int STICK_NAV_THRESHOLD = 64; // < 64 or > 192 from center 128
-        if (padData.leftStick.y < 128 - STICK_NAV_THRESHOLD) stickNav |= ORBIS_PAD_BUTTON_UP;
-        else if (padData.leftStick.y > 128 + STICK_NAV_THRESHOLD) stickNav |= ORBIS_PAD_BUTTON_DOWN;
-
-        if (padData.leftStick.x < 128 - STICK_NAV_THRESHOLD) stickNav |= ORBIS_PAD_BUTTON_LEFT;
-        else if (padData.leftStick.x > 128 + STICK_NAV_THRESHOLD) stickNav |= ORBIS_PAD_BUTTON_RIGHT;
-
-        uint32_t stickJustPressed = 0;
-        // Suppress stick navigation emulation during Remap Test Mode or Tester Test Mode
-        if (remapTestMode || tester.testMode) {
-            s_stickNavButtons = 0;
-            s_stickRepeatFrames = 0;
-        } else if (stickNav != 0) {
-            if (stickNav != s_stickNavButtons) {
-                stickJustPressed = stickNav;
-                s_stickNavButtons = stickNav;
-                s_stickRepeatFrames = 20; // ~330ms delay
-            } else {
-                if (s_stickRepeatFrames > 0) {
-                    s_stickRepeatFrames--;
-                } else {
-                    stickJustPressed = stickNav;
-                    s_stickRepeatFrames = 8; // ~130ms repeat rate
-                }
-            }
-        } else {
-            s_stickNavButtons = 0;
-            s_stickRepeatFrames = 0;
-        }
-
-        uint32_t curButtons = anyButtons;
-        uint32_t physJustPressed = curButtons & ~prevButtons; // real buttons only, no stick emulation
-        uint32_t justPressed = physJustPressed | stickJustPressed;
-        prevButtons = curButtons;
-
-        // Poll HID controller status every 20 frames (~3 Hz)
+        // Poll HID controller status every 20 frames (~3 Hz). One failed read (the daemon may be writing the
+        // file) must not close the page in use.
         if (frameID % 20 == 0) {
-            HidProfile::read_status(hidStatus);
+            HidStatus fresh = hidStatus;
+            HidProfile::read_status(fresh);
+            hidMissedOnce = !fresh.connected && hidStatus.connected && !hidMissedOnce;
+            if (!hidMissedOnce) hidStatus = fresh;
         }
         bool isHidType = (hidStatus.type == "generic_hid" ||
                           hidStatus.type == "Generic HID Gamepad" ||
@@ -346,46 +293,28 @@ int main() {
         }
         activeTabs.push_back(TAB_INFO);
 
-        int numTabs = (int)activeTabs.size();
-        if (activeTabIndex >= numTabs) {
-            activeTabIndex = numTabs - 1;
+        // Stay on the same page when another one appears or goes away
+        int numTabs = (int)activeTabs.size(), activeTabIndex = numTabs - 1;
+        for (int i = 0; i < numTabs; i++) {
+            if (activeTabs[i] == currentTabId) activeTabIndex = i;
         }
-        int currentTabId = activeTabs[activeTabIndex];
+        currentTabId = activeTabs[activeTabIndex];
 
         AppConfig& cfg = configMgr.getConfig();
 
-        // Exit on OPTIONS or CIRCLE (suspended during Remap Test Mode and Tester Test Mode)
-        if (!remapTestMode && !tester.testMode && ((justPressed & ORBIS_PAD_BUTTON_OPTIONS) || (justPressed & ORBIS_PAD_BUTTON_CIRCLE))) {
-            break;
-        }
-
-        // Tab Switching via L1 / R1 (suspended during Remap Test Mode and Tester Test Mode)
+        // In Test Mode no button controls the app, only R3 below
         if (!remapTestMode && !tester.testMode) {
-            if (justPressed & ORBIS_PAD_BUTTON_L1) {
-                activeTabIndex = (activeTabIndex + numTabs - 1) % numTabs;
-                currentTabId = activeTabs[activeTabIndex];
-                if (currentTabId != TAB_TESTER && tester.rumblePhase != 0) {
-                    tester.rumbleFrames = 0;
-                    tester.rumblePhase = 0;
-                    OrbisPadVibeParam vibe = { 0, 0 };
-                    for (int i = 0; i < 4; i++) {
-                        if (padHandles[i] >= 0) scePadSetVibration(padHandles[i], &vibe);
-                    }
-                    send_vibe_to_daemon(0, 0);
-                }
+            // OPTIONS exits everywhere. CIRCLE too, except on the pages made for trying and mapping buttons.
+            bool buttonPage = currentTabId == TAB_TESTER || currentTabId == TAB_REMAP_HID;
+            if ((justPressed & ORBIS_PAD_BUTTON_OPTIONS) || ((justPressed & ORBIS_PAD_BUTTON_CIRCLE) && !buttonPage)) {
+                break;
             }
-            if (justPressed & ORBIS_PAD_BUTTON_R1) {
-                activeTabIndex = (activeTabIndex + 1) % numTabs;
-                currentTabId = activeTabs[activeTabIndex];
-                if (currentTabId != TAB_TESTER && tester.rumblePhase != 0) {
-                    tester.rumbleFrames = 0;
-                    tester.rumblePhase = 0;
-                    OrbisPadVibeParam vibe = { 0, 0 };
-                    for (int i = 0; i < 4; i++) {
-                        if (padHandles[i] >= 0) scePadSetVibration(padHandles[i], &vibe);
-                    }
-                    send_vibe_to_daemon(0, 0);
-                }
+
+            // Tab switching. Other buttons of the same frame were meant for the old page.
+            int step = ((justPressed & ORBIS_PAD_BUTTON_R1) ? 1 : 0) - ((justPressed & ORBIS_PAD_BUTTON_L1) ? 1 : 0);
+            if (step != 0) {
+                currentTabId = activeTabs[(activeTabIndex + step + numTabs) % numTabs];
+                justPressed = 0;
             }
         }
 
@@ -394,6 +323,8 @@ int main() {
         }
         if (currentTabId != TAB_TESTER) {
             tester.testMode = false;
+            tester.calib.active = false;
+            stop_vibration(padHandles, tester);
         }
 
         if (currentTabId == TAB_SETTINGS) {
@@ -475,9 +406,15 @@ int main() {
             }
         } else if (currentTabId == TAB_TESTER) {
             // --- TESTER & CALIBRATION TAB ---
-            // R3 toggles between Normal Mode and isolated Test Mode
-            if (justPressed & ORBIS_PAD_BUTTON_R3) {
-                tester.testMode = !tester.testMode;
+            // R3 enters the isolated Test Mode, a long press leaves it
+            if (justPressed != 0 || tester.testMode) {
+                if (update_test_mode(tester.testMode, tester.leaveFrames, input)) {
+                    // Pressing buttons moves the sticks: do not measure them now
+                    tester.calib.active = false;
+                    stop_vibration(padHandles, tester);
+                    testSlotMissingFrames = 0;
+                    justPressed = 0;
+                }
             }
 
             if (!tester.testMode) {
@@ -485,23 +422,25 @@ int main() {
                 // Issue #132: the left stick also emulates the D-Pad, so rotating it flashed slots 2 and 4.
                 // Only the real D-Pad switches, and only between connected slots.
                 int slotStep = 0;
-                if (physJustPressed & ORBIS_PAD_BUTTON_LEFT) slotStep = 3;
-                else if (physJustPressed & ORBIS_PAD_BUTTON_RIGHT) slotStep = 1;
+                if (justPressed == 0 || tester.calib.active) slotStep = 0; // the page was just opened, or busy
+                else if (input.pressed & ORBIS_PAD_BUTTON_LEFT) slotStep = 3;
+                else if (input.pressed & ORBIS_PAD_BUTTON_RIGHT) slotStep = 1;
                 for (int n = 1; slotStep != 0 && n < 4; n++) {
                     int next = (tester.selectedSlot + slotStep * n) % 4;
                     if (tester.slotConnected[next]) {
-                        tester.selectedSlot = next;
+                        show_slot(padHandles, tester, next);
                         break;
                     }
                 }
 
-                // Square: Start Vibration Test
-                if (justPressed & ORBIS_PAD_BUTTON_SQUARE) {
+                // Square: Start Vibration Test (not during the drift check: the motors move the sticks)
+                if ((justPressed & ORBIS_PAD_BUTTON_SQUARE) && !tester.calib.active) {
                     tester.rumbleFrames = 180; // 3 seconds
                 }
 
                 // Triangle: Start Drift Auto-Calibration
                 if (justPressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+                    stop_vibration(padHandles, tester);
                     tester.calib.active = true;
                     tester.calib.completed = false;
                     tester.calib.currentFrame = 0;
@@ -521,6 +460,8 @@ int main() {
                     }
                 }
             }
+
+            const OrbisPadData& padData = pads[tester.selectedSlot].data;
 
             // Real-time processing for Rumble Test
             if (tester.rumbleFrames > 0) {
@@ -545,13 +486,8 @@ int main() {
                 int activeHandle = padHandles[tester.selectedSlot];
                 if (activeHandle >= 0) scePadSetVibration(activeHandle, &vibe);
                 send_vibe_to_daemon(vibe.lgMotor, vibe.smMotor);
-            } else if (tester.rumblePhase != 0) {
-                tester.rumblePhase = 0;
-                OrbisPadVibeParam vibe = { 0, 0 };
-                for (int i = 0; i < 4; i++) {
-                    if (padHandles[i] >= 0) scePadSetVibration(padHandles[i], &vibe);
-                }
-                send_vibe_to_daemon(0, 0);
+            } else {
+                stop_vibration(padHandles, tester);
             }
 
             // Real-time processing for Drift Calibration
@@ -701,9 +637,9 @@ int main() {
             }
         } else if (currentTabId == TAB_REMAP_HID && hasHid) {
             // --- REMAP HID TAB ---
-            // R3 toggles between Edit Mode and Test Mode (no intrusive toast needed)
-            if (justPressed & ORBIS_PAD_BUTTON_R3) {
-                remapTestMode = !remapTestMode;
+            // R3 enters Test Mode, a long press goes back to Edit Mode
+            if ((justPressed != 0 || remapTestMode) && update_test_mode(remapTestMode, tester.leaveFrames, input)) {
+                justPressed = 0;
             }
 
             if (!remapTestMode) {
@@ -755,7 +691,7 @@ int main() {
 
             // In Info tab: CROSS or LEFT returns to Settings
             if ((justPressed & ORBIS_PAD_BUTTON_CROSS) || (justPressed & ORBIS_PAD_BUTTON_LEFT)) {
-                activeTabIndex = 0;
+                currentTabId = TAB_SETTINGS;
             }
         }
 
@@ -772,7 +708,7 @@ int main() {
         }
 
         // Render UI
-        ui->render(scene, cfg, currentTabId, selectedCard, toastFrames, padData, tester, toastText.c_str(),
+        ui->render(scene, cfg, currentTabId, selectedCard, toastFrames, pads[tester.selectedSlot].data, tester, toastText.c_str(),
                    hasHid, &hidStatus, &hidProfile, remapSelectedRow, remapTestMode, &updater,
                    hasDualSense, dsSelectedCard);
 

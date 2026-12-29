@@ -97,7 +97,7 @@ Unlike traditional game-specific hooks that only intercept inputs inside running
 - **Universal XInput & Third-Party Xbox Support:** Comprehensive hardware descriptor detection supporting official Microsoft controllers as well as licensed and third-party gamepads (PowerA, PDP, 8BitDo, Razer, Hori, Nacon, Thrustmaster, GameSir, Logitech, and generic PC XInput devices).
 - **Generic USB HID & DirectInput Support:** Full support for non-XInput USB gamepads via dynamic HID report descriptor parsing (axes, buttons, and hat-switch D-Pad).
 - **Visual Button Remapping GUI (Remap HID Tab):** A dedicated 4th tab in the companion app when an HID gamepad is plugged in. Remap any physical button to PlayStation actions with authentic icons, and auto-save hardware profiles to `/data/onefamily/controllers/<VID>_<PID>.ini`.
-- **Dedicated R3 Test Mode:** Press R3 to toggle between Edit Mode and Test Mode inside the remapping screen. Test buttons in real-time without triggering UI navigation or accidental saving.
+- **Dedicated R3 Test Mode:** Press R3 to enter Test Mode inside the remapping screen, hold R3 for 1 second to go back to Edit Mode. Test buttons in real-time without triggering UI navigation or accidental saving.
 - **Universal Home / Touchpad Combos:** For 12-button controllers lacking physical PS/Touchpad buttons:
   - **Back + Start** or **Share + D-Pad Down** = PS Button (Home / Quick Menu)
   - **Share + D-Pad Up** = Touchpad Click
@@ -108,7 +108,7 @@ Unlike traditional game-specific hooks that only intercept inputs inside running
   - Configures `/data/GoldHEN/payloads.ini` for automatic boot on system start (`[AutoRun]`).
   - Initializes `/data/onefamily/onefamily.ini` with optimal default settings.
 - **In-App Online Package Updater:** Integrated online update service within the Companion App's Info tab. Queries GitHub Releases directly to detect new versions and downloads `.pkg` update packages in the background into `/data/pkg/`, ready for immediate installation via the GoldHEN Package Installer.
-- **Hardware Input Tester & Analog Stick Drift Auto-Calibration:** Comprehensive diagnostic interface with automatic active controller focus (moving an analog stick or pressing any button instantly switches the view to that gamepad's slot). Features **Isolated Test Mode (R3 Toggle)** to lock the active player tab, enabling full-throw analog stick and trigger testing without accidental slot switching. Measures resting stick noise across 180 frames (~3 seconds) to automatically calculate the optimal deadzone to eliminate drift while preserving maximum sensitivity.
+- **Hardware Input Tester & Analog Stick Drift Auto-Calibration:** Comprehensive diagnostic interface with automatic active controller focus (moving an analog stick or pressing any button instantly switches the view to that gamepad's slot). Features **Isolated Test Mode** (press R3 to enter, hold it for 1 second to leave) to lock the active player tab, enabling full-throw analog stick and trigger testing without accidental slot switching. Measures resting stick noise across 180 frames (~3 seconds) to automatically calculate the optimal deadzone to eliminate drift while preserving maximum sensitivity.
 - **Dual Vibration / Rumble Support:** Full support for large (heavy) and small (light) rumble motors, including a dedicated hardware vibration tester in the companion app.
 - **On-the-Fly USB Hotplugging:** Plug, unplug, or switch controllers anytime without needing to restart the game or console.
 - **Customizable Controls:**

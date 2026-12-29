@@ -67,6 +67,16 @@ g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src tests/a
 /tmp/onefamily-app
 ```
 
+## Companion App buttons
+
+`app_input.cpp` runs the real main loop of the app with simulated controllers. It checks that no button controls the app in Test Mode, that tests do not disturb each other and that pages do not change by themselves.
+
+```sh
+g++ -std=c++14 -g -w -fsanitize=address,undefined -DGRAPHICS_USES_FONT -Itests/host -Iapp/src -Iapp/src/common -Iinclude \
+    $(pkg-config --cflags freetype2) tests/app_input.cpp app/src/config_manager.cpp app/src/hid_profile.cpp -o /tmp/onefamily-input
+ASAN_OPTIONS=detect_leaks=0 /tmp/onefamily-input
+```
+
 ## Companion App screens
 
 `ui_preview.cpp` draws every screen of the app with the real UI code, also with long names, errors and four controllers, and writes them as PPM images. It fails if texts overlap, are cut or leave the area that every TV shows. It needs FreeType (`libfreetype-dev`) and `stb_image.h` from the SDK.

@@ -34,9 +34,10 @@ struct TesterState {
     int selectedSlot;       // 0..3 (Player 1..4)
     bool slotConnected[4];  // whether each slot is currently active/connected
     bool testMode;          // true when inputs are isolated for testing
+    int leaveFrames;        // how long R3 has been held to leave a test mode (also of the Remap page)
     CalibrationState calib;
 
-    TesterState() : rumbleFrames(0), rumblePhase(0), selectedSlot(0), testMode(false) {
+    TesterState() : rumbleFrames(0), rumblePhase(0), selectedSlot(0), testMode(false), leaveFrames(0) {
         for (int i = 0; i < 4; i++) slotConnected[i] = false;
     }
 };
@@ -133,7 +134,7 @@ private:
 
     void draw_brand(Scene2D* scene);
     void draw_page_title(Scene2D* scene, const char* title, const std::string& desc, int maxW);
-    void draw_test_mode(Scene2D* scene, bool active, const char* hint);
+    void draw_test_mode(Scene2D* scene, bool active, int leaveFrames, const char* hint);
     void draw_card_title(Scene2D* scene, IconId icon, const std::string& title, int x, int y, int w);
     void draw_stepper(Scene2D* scene, int x, int y, int w, int h, const SettingRow& row, bool selected);
     void draw_rows(Scene2D* scene, const SettingRow* rows, int count, int selected, int x, int w, int rowH, int stepperW);
@@ -147,6 +148,6 @@ private:
     void render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData& padData, const TesterState& tester);
     void render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard, const HidStatus& status);
     void render_remap(Scene2D* scene, const HidStatus& status, const HidProfile& profile,
-                      int selectedRow, const OrbisPadData& padData, bool testMode = false);
+                      int selectedRow, const OrbisPadData& padData, bool testMode, int leaveFrames);
     void render_info(Scene2D* scene, const PkgUpdater* updater);
 };
