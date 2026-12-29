@@ -67,6 +67,7 @@ typedef struct {
     uint8_t role[ROLE_N];               /* AX_* per role */
     uint8_t invert[ROLE_N];
     uint32_t button_map[MAX_BUTTONS];
+    uint32_t guide_buttons;             /* Bit n - 1: button n is the home button and follows guide_action */
 
     /* Auto-discovered HID Output Report metadata (Main Item tag == 9) */
     uint8_t  out_present;
@@ -95,6 +96,7 @@ typedef struct {
     uint32_t buttons;
     uint8_t  lx, ly, rx, ry;
     uint8_t  l2, r2;
+    bool     guide, back;   /* What they do is a setting, which can change while they are held */
 } GenericPadState;
 
 typedef struct {
@@ -451,7 +453,11 @@ static int parse_ini_line(GenericHidContext *g, char *line) {
         if (!iequals(key, k_roles[i])) continue;
         if (iequals(val, "none")) { g->role[i] = AX_NONE; return 1; }
         for (size_t a = 0; a < AX_N; a++) {
-            if (iequals(val, k_axes[a])) { g->role[i] = (uint8_t)a; return 1; }
+            if (!iequals(val, k_axes[a])) continue;
+            // The shipped profiles are not always right: an axis that the controller does not have
+            // would leave the trigger at 0, keep the one found in the descriptor
+            if (!s_configured || g->axis[a].present) g->role[i] = (uint8_t)a;
+            return 1;
         }
         return 0;
     }
@@ -680,6 +686,26 @@ static void load_controller_ini(GenericHidContext *g, uint16_t vid, uint16_t pid
     }
 }
 
+static uint32_t ps_buttons(void) {
+    uint32_t mask = 0;
+    for (int i = 0; i < MAX_BUTTONS; i++) {
+        if (s_ctx.button_map[i] == DS4_BUTTON_PS) mask |= 1u << i;
+    }
+    return mask;
+}
+
+static void load_mapping(uint16_t vid, uint16_t pid) {
+    default_mapping(&s_ctx);
+    int has_builtin = builtin_map(&s_ctx, vid, pid);
+    uint32_t home = ps_buttons();
+    load_controller_ini(&s_ctx, vid, pid, has_builtin);
+
+    // Which button is Home: the default one, or the only PS button of the profile.
+    // Any other button set to PS in the profile stays PS whatever guide_action says.
+    uint32_t ps = ps_buttons();
+    s_ctx.guide_buttons = home ? (home & ps) : (ps & (ps - 1)) ? 0 : ps;
+}
+
 /* ---- Input Reading ---- */
 
 static int32_t get_bits(const uint8_t *d, int len, const hid_field *f) {
@@ -796,7 +822,6 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
     s_ctx.vid = vid;
     s_ctx.pid = pid;
 
-    // Check for builtin profile first: if device has a known layout, avoid crashing EP0
     int has_builtin = has_builtin_map(vid, pid);
     bool is_legacy_hid = (vid == 0x2563 || vid == 0x20BC);
     if (has_builtin || is_legacy_hid) {
@@ -806,8 +831,10 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
     static uint8_t report_desc[1024];
     int desc_len = 0;
 
-    // Only query report descriptor for unmapped controllers that are not legacy/fragile chipsets
-    if (ctrl_transfer && !has_builtin && !is_legacy_hid) {
+    // A builtin map only names the buttons: where they are in the report comes from the descriptor.
+    // Do not ask the fragile chipsets, generic_hid_parse_report() has a fixed layout for them.
+    bool has_fixed_layout = is_legacy_hid || (vid == 0x046D && has_builtin);
+    if (ctrl_transfer && !has_fixed_layout) {
         // GET_DESCRIPTOR: type 0x22 (HID Report Descriptor), bmRequestType 0x81 (Standard, In, Interface)
         desc_len = ctrl_transfer(h, 0x81, 0x06, 0x2200, (uint16_t)iface, report_desc, 256, 500);
         if (desc_len <= 0) {
@@ -873,9 +900,7 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
         }
     }
 
-    default_mapping(&s_ctx);
-    has_builtin = builtin_map(&s_ctx, vid, pid);
-    load_controller_ini(&s_ctx, vid, pid, has_builtin);
+    load_mapping(vid, pid);
 
     return 1;
 }
@@ -903,10 +928,39 @@ void generic_hid_reload(uint16_t vid, uint16_t pid) {
     s_ctx.vid = vid;
     s_ctx.pid = pid;
     s_ctx.custom_rumble_len = 0;
-    default_mapping(&s_ctx);
-    int has_builtin = builtin_map(&s_ctx, vid, pid);
-    load_controller_ini(&s_ctx, vid, pid, has_builtin);
+    load_mapping(vid, pid);
+    // A button held now would stay pressed if nothing maps to it any more. The next report sets it again.
+    s_state.buttons = 0;
+    s_state.guide = s_state.back = false;
     daemon_log(LOG_LEVEL_INFO, "Generic HID: reloaded mapping for 0x%04X:0x%04X", vid, pid);
+}
+
+// Standard HID already reports the Y axis like the DualShock 4: 0 = up, 255 = down
+static void write_output(OrbisPadData* out, const TranslatorConfig* cfg) {
+    uint8_t deadzone = cfg ? cfg->stick_deadzone : 15;
+    uint32_t b = s_state.buttons;
+    if (s_state.guide) {
+        b |= (g_config.guide_action == CONFIG_GUIDE_TOUCHPAD) ? DS4_BUTTON_TOUCHPAD :
+             (g_config.guide_action == CONFIG_GUIDE_SHARE) ? DS4_BUTTON_SHARE : DS4_BUTTON_PS;
+    }
+    if (s_state.back) b |= (g_config.back_button_action == CONFIG_BACK_TOUCHPAD) ? DS4_BUTTON_TOUCHPAD : DS4_BUTTON_SHARE;
+    out->leftStick.x  = translator_apply_deadzone(s_state.lx, deadzone);
+    out->leftStick.y  = translator_apply_deadzone(s_state.ly, deadzone);
+    out->rightStick.x = translator_apply_deadzone(s_state.rx, deadzone);
+    out->rightStick.y = translator_apply_deadzone(s_state.ry, deadzone);
+    out->analogButtons.l2 = s_state.l2;
+    out->analogButtons.r2 = s_state.r2;
+    out->buttons = b;
+    if (g_config.swap_triggers_bumpers) {
+        out->analogButtons.l2 = (b & DS4_BUTTON_L1) ? 255 : 0;
+        out->analogButtons.r2 = (b & DS4_BUTTON_R1) ? 255 : 0;
+        out->buttons &= ~(DS4_BUTTON_L1 | DS4_BUTTON_R1 | DS4_BUTTON_L2 | DS4_BUTTON_R2);
+        if (b & DS4_BUTTON_L1) out->buttons |= DS4_BUTTON_L2;
+        if (b & DS4_BUTTON_R1) out->buttons |= DS4_BUTTON_R2;
+        if (b & DS4_BUTTON_L2) out->buttons |= DS4_BUTTON_L1;
+        if (b & DS4_BUTTON_R2) out->buttons |= DS4_BUTTON_R1;
+    }
+    out->connected = 1;
 }
 
 int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, const TranslatorConfig* cfg) {
@@ -958,15 +1012,7 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
         s_state.l2 = (b & DS4_BUTTON_L2) ? 255 : 0;
         s_state.r2 = (b & DS4_BUTTON_R2) ? 255 : 0;
 
-        uint8_t deadzone = cfg ? cfg->stick_deadzone : 15;
-        out->leftStick.x  = translator_apply_deadzone(s_state.lx, deadzone);
-        out->leftStick.y  = translator_apply_deadzone(s_state.ly, deadzone);
-        out->rightStick.x = translator_apply_deadzone(s_state.rx, deadzone);
-        out->rightStick.y = translator_apply_deadzone(s_state.ry, deadzone);
-        out->analogButtons.l2 = s_state.l2;
-        out->analogButtons.r2 = s_state.r2;
-        out->buttons = s_state.buttons;
-        out->connected = 1;
+        write_output(out, cfg);
         return 1;
     }
 
@@ -1002,23 +1048,13 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
         }
 
         // Mode / Home button (bit 0 of byte 6)
-        if (len >= off + 7 && (rx[off + 6] & 0x01)) {
-            b |= DS4_BUTTON_PS;
-        }
+        s_state.guide = len >= off + 7 && (rx[off + 6] & 0x01);
 
         s_state.buttons = b;
         s_state.l2 = (b & DS4_BUTTON_L2) ? 255 : 0;
         s_state.r2 = (b & DS4_BUTTON_R2) ? 255 : 0;
 
-        uint8_t deadzone = cfg ? cfg->stick_deadzone : 15;
-        out->leftStick.x  = translator_apply_deadzone(s_state.lx, deadzone);
-        out->leftStick.y  = translator_apply_deadzone(s_state.ly, deadzone);
-        out->rightStick.x = translator_apply_deadzone(s_state.rx, deadzone);
-        out->rightStick.y = translator_apply_deadzone(s_state.ry, deadzone);
-        out->analogButtons.l2 = s_state.l2;
-        out->analogButtons.r2 = s_state.r2;
-        out->buttons = s_state.buttons;
-        out->connected = 1;
+        write_output(out, cfg);
         return 1;
     }
 
@@ -1050,6 +1086,7 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
     uint8_t *out_axes[ROLE_N] = { &s_state.lx, &s_state.ly, &s_state.rx, &s_state.ry, &s_state.l2, &s_state.r2 };
     uint32_t b = 0, mask = 0;
     int used = 0, trig[2] = { 0, 0 };
+    bool has_guide = false, guide = false; // Home can be a button, a consumer key or both
 
     // Update axes
     for (int i = 0; i < ROLE_N; i++) {
@@ -1067,9 +1104,14 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
     for (int i = 0; i < s_ctx.nbuttons; i++) {
         const hid_field *f = &s_ctx.button[i];
         if (!f->present || f->rid != rid) continue;
+        used = 1;
+        if (s_ctx.guide_buttons & (1u << i)) {
+            has_guide = true;
+            if (get_bits(d, len, f)) guide = true;
+            continue;
+        }
         mask |= s_ctx.button_map[i];
         if (get_bits(d, len, f)) b |= s_ctx.button_map[i];
-        used = 1;
     }
 
     // Update HAT D-Pad
@@ -1083,14 +1125,13 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
 
     // Home / Back
     if (s_ctx.home.present && s_ctx.home.rid == rid) {
-        mask |= DS4_BUTTON_PS;
-        if (get_bits(d, len, &s_ctx.home)) b |= DS4_BUTTON_PS;
+        has_guide = true;
+        if (get_bits(d, len, &s_ctx.home)) guide = true;
         used = 1;
     }
+    if (has_guide) s_state.guide = guide;
     if (s_ctx.back.present && s_ctx.back.rid == rid) {
-        uint32_t back_target = (g_config.back_button_action == CONFIG_BACK_TOUCHPAD) ? DS4_BUTTON_TOUCHPAD : DS4_BUTTON_SHARE;
-        mask |= back_target;
-        if (get_bits(d, len, &s_ctx.back)) b |= back_target;
+        s_state.back = get_bits(d, len, &s_ctx.back) != 0;
         used = 1;
     }
 
@@ -1129,24 +1170,15 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
 
     if (!used) return 0;
 
-    if (trig[0]) { mask |= DS4_BUTTON_L2; if (s_state.l2 > 0x20) b |= DS4_BUTTON_L2; }
-    if (trig[1]) { mask |= DS4_BUTTON_R2; if (s_state.r2 > 0x20) b |= DS4_BUTTON_R2; }
+    uint8_t threshold = (cfg && cfg->trigger_threshold) ? cfg->trigger_threshold : 30;
+    if (trig[0]) { mask |= DS4_BUTTON_L2; if (s_state.l2 >= threshold) b |= DS4_BUTTON_L2; }
+    if (trig[1]) { mask |= DS4_BUTTON_R2; if (s_state.r2 >= threshold) b |= DS4_BUTTON_R2; }
 
     s_state.buttons = (s_state.buttons & ~mask) | b;
     if (s_ctx.role[ROLE_L2] == AX_NONE && (mask & DS4_BUTTON_L2)) s_state.l2 = (b & DS4_BUTTON_L2) ? 255 : 0;
     if (s_ctx.role[ROLE_R2] == AX_NONE && (mask & DS4_BUTTON_R2)) s_state.r2 = (b & DS4_BUTTON_R2) ? 255 : 0;
 
-    // Output to OrbisPadData with deadzone applied
-    // Note: Standard HID already reports Y-axis with 0=UP and 255=DOWN matching PS4 DualShock 4
-    uint8_t deadzone = cfg ? cfg->stick_deadzone : 15;
-    out->leftStick.x  = translator_apply_deadzone(s_state.lx, deadzone);
-    out->leftStick.y  = translator_apply_deadzone(s_state.ly, deadzone);
-    out->rightStick.x = translator_apply_deadzone(s_state.rx, deadzone);
-    out->rightStick.y = translator_apply_deadzone(s_state.ry, deadzone);
-    out->analogButtons.l2 = s_state.l2;
-    out->analogButtons.r2 = s_state.r2;
-    out->buttons = s_state.buttons;
-    out->connected = 1;
+    write_output(out, cfg);
 
     return port;
 }

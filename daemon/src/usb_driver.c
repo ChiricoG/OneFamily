@@ -172,6 +172,7 @@ typedef struct {
     bool xone_resend;           // a short tap was held for one frame, the real state still has to be sent
     int consecutive_disconnects, consecutive_transfer_errors, consecutive_timeouts;
     int x360_ep_out_stalls, xone_ep_out_stalls, ds4_ep_out_stalls;
+    int ds4_foreign_reports;    // consecutive reports that are not in PS4 format
     int x360_wireless_present;
     bool switch_pro_full_mode, switch_pro_clone_handshake_tried;
 
@@ -584,6 +585,7 @@ static void close_controller(void) {
     s_x360_ep_out_stalls = 0;
     s_xone_ep_out_stalls = 0;
     s_ds4_ep_out_stalls = 0;
+    s_usb->ds4_foreign_reports = 0;
     s_x360_wireless_present = -1;
     s_switch_pro_full_mode = false;
     s_switch_pro_clone_handshake_tried = false;
@@ -1805,21 +1807,21 @@ static void encode_switch_rumble(uint8_t* out, uint8_t motor_large, uint8_t moto
         out[3] = 0x40;
         return;
     }
-    // High-frequency (small motor): 320 Hz (hf = 0x0074)
-    // Low-frequency (large motor): 160 Hz (lf = 0x3D)
-    uint16_t hf = 0x0074;
-    uint8_t lf = 0x3D;
+    // Amplitude steps of the controller (0-100, logarithmic) for 32 levels of motor speed.
+    // Step 100 is the strongest safe value (Linux hid-nintendo joycon_rumble_amplitudes).
+    static const uint8_t k_amp[32] = {
+        7, 11, 14, 17, 22, 26, 30, 35, 41, 46, 50, 54, 58, 61, 65, 68,
+        71, 73, 76, 78, 80, 82, 85, 87, 88, 90, 92, 94, 95, 97, 98, 100,
+    };
+    uint8_t high = motor_small ? k_amp[motor_small >> 3] : 0;
+    uint8_t low  = motor_large ? k_amp[motor_large >> 3] : 0;
 
-    // Amplitude encoding:
-    // High amp: 0x00 to 0xC8 (scale motor_small: 0..255 -> 0..0xC8)
-    uint8_t hf_amp = (uint8_t)(((uint32_t)motor_small * 0xC8) / 255);
-    // Low amp: 0x00 to 0x7F (scale motor_large: 0..255 -> 0..0x7F)
-    uint16_t lf_amp = (uint16_t)(((uint32_t)motor_large * 0x7F) / 255);
-
-    out[0] = (uint8_t)(hf & 0xFF);
-    out[1] = (uint8_t)(hf_amp | ((hf >> 8) & 0x01));
-    out[2] = (uint8_t)(lf | ((lf_amp >> 8) & 0x80));
-    out[3] = (uint8_t)(lf_amp & 0xFF);
+    // Both frequencies are the ones SDL uses. The high amplitude must be even, bit 0 belongs to the
+    // frequency. The low amplitude starts from 0x40, its half steps are bit 7 of the previous byte.
+    out[0] = 0x74;
+    out[1] = (uint8_t)(high * 2);
+    out[2] = (uint8_t)(0x3D | ((low & 1) << 7));
+    out[3] = (uint8_t)(0x40 + low / 2);
 }
 
 static void send_device_rumble(int port, uint8_t large_motor, uint8_t small_motor);
@@ -2483,6 +2485,24 @@ static void handle_generic_report(const uint8_t *rx, int len) {
     send_pad_input(pad, &ds4);
 }
 
+// Some brands are treated as PS4 controllers by vendor ID, but also make other models. One that keeps
+// sending reports in another format would stay silent: handle it as a generic HID controller.
+static void check_ds4_format(const uint8_t *rx, int len) {
+    if (rx[0] == 0x01 && len >= 10) {
+        s_usb->ds4_foreign_reports = 0;
+        return;
+    }
+    if (++s_usb->ds4_foreign_reports != 10 || !is_ds4_compatible_controller(g_usb_state.vid, g_usb_state.pid)) return;
+    if (!generic_hid_setup(g_dev_handle, g_usb_state.vid, g_usb_state.pid, g_claimed_interface, p_sceUsbdControlTransfer)) {
+        generic_hid_reset();
+        return;
+    }
+    daemon_log(LOG_LEVEL_INFO, "Controller 0x%04X:0x%04X does not send PS4 reports (rx[0]=0x%02X, %d bytes): using it as Generic HID",
+               g_usb_state.vid, g_usb_state.pid, rx[0], len);
+    g_usb_state.type = CONTROLLER_GENERIC_HID;
+    write_connected_status();
+}
+
 static void poll_controller(int active);
 
 void usb_driver_poll_step(void) {
@@ -2671,6 +2691,7 @@ static void poll_controller(int active) {
     }
 
     if (ret == 0 && transferred > 0) {
+        if (g_usb_state.type == CONTROLLER_DS4) check_ds4_format(rx, transferred);
         s_consecutive_disconnects = 0;
         s_consecutive_transfer_errors = 0;
         s_consecutive_timeouts = 0;

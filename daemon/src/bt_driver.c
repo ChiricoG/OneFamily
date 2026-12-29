@@ -1812,7 +1812,11 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
     if (data[8] & 0x80) ds4.buttons |= DS4_BUTTON_R3;
 
     // System Buttons
-    if (data[9] & 0x01) ds4.buttons |= DS4_BUTTON_PS;
+    if (data[9] & 0x01) {
+        if (g_daemon_config.guide_action == CONFIG_GUIDE_TOUCHPAD) ds4.buttons |= DS4_BUTTON_TOUCHPAD;
+        else if (g_daemon_config.guide_action == CONFIG_GUIDE_SHARE) ds4.buttons |= DS4_BUTTON_SHARE;
+        else ds4.buttons |= DS4_BUTTON_PS;
+    }
     if (data[9] & 0x02) ds4.buttons |= DS4_BUTTON_TOUCHPAD;
 
     // DualSense Mute Button (bit 2 of data[9])

@@ -99,8 +99,8 @@ Unlike traditional game-specific hooks that only intercept inputs inside running
 - **Visual Button Remapping GUI (Remap HID Tab):** A dedicated 4th tab in the companion app when an HID gamepad is plugged in. Remap any physical button to PlayStation actions with authentic icons, and auto-save hardware profiles to `/data/onefamily/controllers/<VID>_<PID>.ini`.
 - **Dedicated R3 Test Mode:** Press R3 to enter Test Mode inside the remapping screen, hold R3 for 1 second to go back to Edit Mode. Test buttons in real-time without triggering UI navigation or accidental saving.
 - **Universal Home / Touchpad Combos:** For 12-button controllers lacking physical PS/Touchpad buttons:
-  - **Back + Start** or **Share + D-Pad Down** = PS Button (Home / Quick Menu)
-  - **Share + D-Pad Up** = Touchpad Click
+  - **Share + D-Pad Down** = PS Button (Home / Quick Menu)
+  - **Back + Start** or **Share + D-Pad Up** = Touchpad Click
 - **Ultra-Low Latency (250 Hz Polling):** Operates on an unthrottled 4 ms polling loop for competitive, instantaneous input response with zero latency overhead.
 - **Unified Filesystem & Canonical `/user/data` Fallback:** Centralized directory for configuration (`onefamily.ini`), custom controller profiles (`controllers/`), and runtime logs with dual `/data` and canonical `/user/data` fallback support across all firmware versions, guaranteeing zero setup issues even on FW 5.05 where `/data` is not symlinked.
 - **All-in-One Automated Setup:** The companion app handles full deployment on first launch:

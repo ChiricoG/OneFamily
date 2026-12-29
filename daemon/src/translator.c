@@ -549,7 +549,9 @@ void translator_convert_switch(const SwitchInputOnlyReport* sw, OrbisPadData* ds
 
     // Menu buttons (byte 1)
     if (sw->buttons1 & SWITCH_BTN_PLUS)  ds4_buttons |= DS4_BUTTON_OPTIONS;
-    if (sw->buttons1 & SWITCH_BTN_MINUS) ds4_buttons |= DS4_BUTTON_SHARE;
+    if (sw->buttons1 & SWITCH_BTN_MINUS) {
+        ds4_buttons |= (g_config.back_button_action == CONFIG_BACK_TOUCHPAD) ? DS4_BUTTON_TOUCHPAD : DS4_BUTTON_SHARE;
+    }
 
     // Home button action
     if (sw->buttons1 & SWITCH_BTN_HOME) {
@@ -761,7 +763,9 @@ void translator_convert_switch_pro(const SwitchFullReport* sw, OrbisPadData* ds4
 
     // Menu buttons (btn_shared: 0x02=Plus, 0x01=Minus)
     if (sw->btn_shared & 0x02) ds4_buttons |= DS4_BUTTON_OPTIONS;
-    if (sw->btn_shared & 0x01) ds4_buttons |= DS4_BUTTON_SHARE;
+    if (sw->btn_shared & 0x01) {
+        ds4_buttons |= (g_config.back_button_action == CONFIG_BACK_TOUCHPAD) ? DS4_BUTTON_TOUCHPAD : DS4_BUTTON_SHARE;
+    }
 
     // Capture button (btn_shared: 0x20) -> Touchpad Click (Map/Inventory in games)
     if (sw->btn_shared & 0x20) {

@@ -4,7 +4,7 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
-> New look for the Companion App, which now also tells why OneFamily is not running. Checked on Linux with images of every screen and simulated consoles, not on a console.
+> New look for the Companion App, which now also tells why OneFamily is not running, and fixes for generic, Switch and PS4-brand controllers. Checked on Linux with images of every screen and simulated controllers and consoles, not on a console.
 
 ### Added
 - **Is OneFamily Running?**: When it opens, the Companion App asks the payload for an answer. If none comes, a page shows what was checked and what to do: restart the PS4, update GoldHEN to 2.4b18.10 or newer and turn on AutoRun, or report a crash with the log. The app can be used anyway, and the message stays in the sidebar and in Info. GoldHEN has no call that tells its version, so the app cannot tell an old GoldHEN from AutoRun switched off.
@@ -18,6 +18,17 @@ All notable changes to the OneFamily project are documented in this file.
 - **Faster Drawing**: One full-screen copy less per frame.
 - **Test Mode**: R3 still enters it, but now only a 1 second press of R3 leaves it, so R3 can be tested too. The Input Tester lights up the buttons only in Test Mode, because outside of it some of them control the app.
 - **Circle**: No longer closes the app in the Input Tester and Remap pages. Options does.
+
+### Controllers
+- **Known Generic Controllers (8BitDo, GameSir, Xiaomi, iPega, Razer and others)**: About 30 models in the built-in list could send wrong sticks and buttons since v1.2.2, because their layout was guessed instead of read from the controller. It is read again. ShanWan, Betop and Logitech keep their fixed layout.
+- **Analog Triggers**: A profile that names a trigger axis the controller does not have no longer leaves L2/R2 at 0 in games that read the analog value.
+- **Switch Pro Vibration**: The strength was sent on the wrong scale: weak vibrations could be lost and strong ones went over the recommended maximum.
+- **Back / View Button**: Also works for the Switch Minus button, as the setting says.
+- **Swap Bumpers & Triggers, Trigger Sensitivity**: Also work for generic controllers.
+- **guide_action**: This `onefamily.ini` setting also works for generic controllers and for the DualSense over Bluetooth.
+- **Nacon, Qanba, Brook, Zeroplus and Similar Brands**: A model that does not send PS4 reports is now used as a generic controller. It connected but no button worked.
+- **Profiles**: Saving a generic profile while a button is held no longer leaves its old action pressed.
+- **README**: Back + Start clicks the touchpad. It said PS button.
 
 ### Fixed
 - The update badge was hidden behind the Test Mode card.

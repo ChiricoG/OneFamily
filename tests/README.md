@@ -21,6 +21,10 @@ On a console, boot with the adapter attached and leave both pads idle. Verify th
 
 The shortcut tests cover both PS release orders and independent direction input. Gain tests check every pair of motor values on both ports at 150 percent for auto mode and the single-port template. They also cover invalid values, reload defaults, disabled rumble and single-pad isolation.
 
+## Generic controllers host test
+
+`generic_hid.c` runs the real driver and HID parser with simulated controllers. Build it like `multi_usb.c` below, with `-lm`. It checks that the controllers in the built-in list are read from their own descriptor, that the fragile chipsets are never asked for it, the settings for Home, Back / View, triggers and bumpers, the Switch vibration values, and the change to generic mode for a controller of a PS4 brand that does not send PS4 reports. On a console, check a controller of the built-in list, the vibration of a Switch Pro Controller, and that a real PS4 controller of one of those brands still works.
+
 ## Multiple USB controllers host test
 
 `multi_usb.c` runs the real driver, detection and HID parser on a simulated USB bus. Build it like the test above, adding `daemon/src/controller_detect.c`:
