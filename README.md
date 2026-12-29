@@ -36,108 +36,109 @@
 
 ## Overview
 
-**OneFamily** is a high-performance background daemon and 1080p companion homebrew application for jailbroken PlayStation 4 consoles running **GoldHEN**.
+**OneFamily** lets you use almost any controller on a jailbroken PlayStation 4 with **GoldHEN**: Xbox, Nintendo Switch Pro, Google Stadia, DualShock 3, PC gamepads and arcade encoders over USB, and the PS5 **DualSense** over Bluetooth.
 
-It allows you to connect virtually any gamepad — including **Sony DualSense & DualSense Edge (PS5 via native Bluetooth)**, **all XInput-compatible PC gamepads**, **Generic USB HID & DirectInput controllers** (Logitech F310/F710, 8BitDo in D-Input mode, etc.), **Google Stadia**, official and third-party **Xbox controllers** (Xbox 360, Xbox One, Xbox Series X|S via USB), **Nintendo Switch** controllers, and Sony **DualShock 3** — and play across the entire PS4 operating system and all games with **zero input lag**, full analog precision, and hardware rumble feedback.
+It has two parts:
 
-Unlike traditional game-specific hooks that only intercept inputs inside running titles, OneFamily operates as an independent, system-level background daemon. It registers connected gamepads directly into the PlayStation 4 pad subsystem (`libScePad`) as genuine Type 1 DualShock 4 devices. This provides complete OS integration: you can log into any user account, switch profiles on the fly, access the system Quick Menu, navigate the XMB dashboard, and play local multiplayer titles just like an official Sony controller.
+- **The daemon** runs in the background and shows each controller to the PS4 as a virtual DualShock 4. It works everywhere, not only in some games: home screen, quick menu, user login, settings and local multiplayer.
+- **The Companion App** installs the daemon, changes the settings, tests the controllers and remaps their buttons.
 
 ---
 
 ## Screenshots
 
 <p align="center">
-  <b>PS4 Dashboard & Auto-Boot Notification</b><br>
-  <img src="assets/screenshots/02_daemon_notification.jpg" width="85%" alt="OneFamily Daemon Notification on XMB"/>
+  <b>OneFamily starts with GoldHEN</b><br>
+  <img src="assets/screenshots/02_daemon_notification.jpg" width="85%" alt="OneFamily message on the PS4 home screen"/>
 </p>
 
-<p align="center">
-  <b>All-in-One Automated Setup Guide</b><br>
-  <img src="assets/screenshots/03_setup_guide.jpg" width="85%" alt="Setup Guide"/>
-</p>
-
-<p align="center">
-  <b>Settings & Configuration (Real-Time INI Reload)</b><br>
-  <img src="assets/screenshots/04_settings_tab.jpg" width="85%" alt="Settings Tab"/>
-</p>
-
-<p align="center">
-  <b>Hardware Input Tester & Drift Auto-Calibration</b><br>
-  <img src="assets/screenshots/05_tester_calibration.jpg" width="85%" alt="Input Tester and Stick Calibration"/>
-</p>
-
-<p align="center">
-  <b>Visual Button Remapping GUI (Generic USB HID Gamepads)</b><br>
-  <img src="assets/screenshots/06_HID_configuration.jpg" width="85%" alt="HID Controller Remapping Screen with R3 Test Mode"/>
-</p>
-
-<p align="center">
-  <b>System Info & In-App Online Update Service</b><br>
-  <img src="assets/screenshots/07_info_tab.jpg" width="85%" alt="Companion Info Tab and Online Updater"/>
-</p>
+| Setup | Settings |
+| :---: | :---: |
+| <img src="assets/screenshots/03_setup_guide.jpg" alt="Setup page"/> | <img src="assets/screenshots/04_settings_tab.jpg" alt="Settings page"/> |
+| **Input Tester** | **Remap HID** |
+| <img src="assets/screenshots/05_tester_calibration.jpg" alt="Input Tester with vibration test and stick drift check"/> | <img src="assets/screenshots/06_HID_configuration.jpg" alt="Button remapping of a generic controller"/> |
+| **DualSense** | **Info and updates** |
+| <img src="assets/screenshots/08_dualsense_tab.jpg" alt="DualSense page"/> | <img src="assets/screenshots/07_info_tab.jpg" alt="Info page"/> |
 
 ---
 
 ## Key Features
 
-- **Native System-Wide DualShock 4 Emulation:** Registers controllers directly into `libScePad` as official Type 1 DualShock 4 devices. Unlike user-space game hooks, it functions seamlessly across the entire console environment—including the XMB dashboard, system settings, media applications, PlayStation Store, and all retail or homebrew titles.
-- **Multi-DualSense & DualSense Edge Wireless Engine (Bluetooth - FW 9.00 to 14.02+):** Seamless wireless connectivity for up to 4 Sony DualSense and DualSense Edge controllers concurrently. Each connected controller is registered to an independent player slot (Player 1 - Player 4) with dedicated RGB lightbar illumination, battery status monitoring, capacitive touchpad emulation, and 250 Hz reporting. Powered by verified zero-delay static kernel tables for **FW 9.00, FW 11.00, FW 12.50, FW 13.02, FW 13.50, FW 13.52, FW 14.00, and FW 14.02**, backed by a universal fallback pattern scanner for all other supported versions. *(On firmwares prior to 9.00 such as FW 5.05, 6.72, and 7.xx, the Bluetooth driver is cleanly and safely skipped to protect the kernel, while all USB controllers remain 100% active).*
-- **DualSense Built-In Speaker Audio (Bluetooth) - In Development, Not Available Yet:** Games cannot play sound through the DualSense speaker with OneFamily today. The controller only accepts Bluetooth audio as Opus frames in large output reports, which OneFamily does not send yet. Progress is tracked in [#154](https://github.com/ChiricoG/OneFamily/issues/154).
-- **Calibrated Hardware Adaptive Triggers (DualSense Presets):** Real-time hardware trigger motor control via extended Output Report `0x31` for L2 and R2. Features 3 finely calibrated physical modes selectable in the Companion App:
-  - *Hair Trigger*: Fast tactical snap-click at 12%-31% of trigger travel with maximum resisting force (0xFF) for competitive shooters.
-  - *Continuous Resistance*: Smooth, uniform mechanical resistance (100/255) across the full trigger stroke for racing and simulation titles.
-  - *Vibration / Pulsation*: Active 12 Hz tactile pulsation simulating weapon recoil or engine rumble.
-  - *Standard / Off*: Actively disengages the internal motors and releases gear tension for conventional play.
-- **6-Axis Motion Sensor Emulation & Gyro Aiming (250 Hz):** Full hardware gyroscope and accelerometer support for Sony DualSense and Nintendo Switch Pro controllers. Processes raw sensor telemetry with factory hardware calibration, computes real-time quaternion spatial orientation, and feeds 6-axis motion data into Orbis OS at 250 Hz for precision gyro aiming in titles such as *The Last of Us Part II*, *Days Gone*, *Gravity Rush*, and *Uncharted*.
-- **Smart DualSense USB Bypass & Charging:** Connecting a DualSense via USB leaves the port active as a safe 5V power supply to charge the controller while displaying an on-screen toast guiding the user to pair wirelessly via Bluetooth, preventing audio/endpoint hardware stalls.
-- **Dedicated DualSense Configuration Tab (Companion App):** A dedicated configuration tab for PlayStation 5 DualSense gamepads. Offers per-slot RGB lightbar color picking, graphical battery charge level display, LED brightness intensity, adaptive trigger presets, player indicator LED modes, and **Card 5: Internal Speaker Volume** (the setting is saved, but has no audible effect until speaker audio is available). Featuring **Instant Live Push**: saving your configuration pushes parameters directly to active controllers in real time without requiring a console reboot or daemon restart.
-- **High-Performance 60 FPS RAM Backbuffer & Latency-Free Input Batching:** Companion App rendering engine featuring double-buffered 1080p RAM backbuffering to eliminate HDMI scanline tearing and visual flickering. Drives the UI at a fluid 30-60 FPS while employing 16-sample `scePadRead` batch polling to guarantee that rapid D-Pad taps and analog stick motions are registered with zero input drop.
-- **Multi-User Profile Login & Profile Switching:** Fully integrated with the PS4 User Service (`libSceUserService`). When you plug in a controller or press the Guide/PS button, you can assign it to any profile on the console (Player 1, Player 2, or Guest), enabling native local co-op and split-screen multiplayer across different accounts.
-- **Complete Quick Menu & Shell Navigation:** The Guide/PS button provides native PlayStation Home functionality. Tap to return to the XMB dashboard, or hold to open the PlayStation Quick Menu (to adjust audio, manage power options, or suspend applications).
-- **Universal XInput & Third-Party Xbox Support:** Comprehensive hardware descriptor detection supporting official Microsoft controllers as well as licensed and third-party gamepads (PowerA, PDP, 8BitDo, Razer, Hori, Nacon, Thrustmaster, GameSir, Logitech, and generic PC XInput devices).
-- **Generic USB HID & DirectInput Support:** Full support for non-XInput USB gamepads via dynamic HID report descriptor parsing (axes, buttons, and hat-switch D-Pad).
-- **Visual Button Remapping GUI (Remap HID Tab):** A dedicated 4th tab in the companion app when an HID gamepad is plugged in. Remap any physical button to PlayStation actions with authentic icons, and auto-save hardware profiles to `/data/onefamily/controllers/<VID>_<PID>.ini`.
-- **Dedicated R3 Test Mode:** Press R3 to enter Test Mode inside the remapping screen, hold R3 for 1 second to go back to Edit Mode. Test buttons in real-time without triggering UI navigation or accidental saving.
-- **Universal Home / Touchpad Combos:** For 12-button controllers lacking physical PS/Touchpad buttons:
-  - **Share + D-Pad Down** = PS Button (Home / Quick Menu)
-  - **Back + Start** or **Share + D-Pad Up** = Touchpad Click
-- **Ultra-Low Latency (250 Hz Polling):** Operates on an unthrottled 4 ms polling loop for competitive, instantaneous input response with zero latency overhead.
-- **Unified Filesystem & Canonical `/user/data` Fallback:** Centralized directory for configuration (`onefamily.ini`), custom controller profiles (`controllers/`), and runtime logs with dual `/data` and canonical `/user/data` fallback support across all firmware versions, guaranteeing zero setup issues even on FW 5.05 where `/data` is not symlinked.
-- **All-in-One Automated Setup:** The companion app handles full deployment on first launch:
-  - Deploys the background daemon payload to `/data/payloads/onefamily.bin`.
-  - Configures `/data/GoldHEN/payloads.ini` for automatic boot on system start (`[AutoRun]`).
-  - Initializes `/data/onefamily/onefamily.ini` with optimal default settings.
-- **In-App Online Package Updater:** Integrated online update service within the Companion App's Info tab. Queries GitHub Releases directly to detect new versions and downloads `.pkg` update packages in the background into `/data/pkg/`, ready for immediate installation via the GoldHEN Package Installer.
-- **Hardware Input Tester & Analog Stick Drift Auto-Calibration:** Comprehensive diagnostic interface with automatic active controller focus (moving an analog stick or pressing any button instantly switches the view to that gamepad's slot). Features **Isolated Test Mode** (press R3 to enter, hold it for 1 second to leave) to lock the active player tab, enabling full-throw analog stick and trigger testing without accidental slot switching. Measures resting stick noise across 180 frames (~3 seconds) to automatically calculate the optimal deadzone to eliminate drift while preserving maximum sensitivity.
-- **Dual Vibration / Rumble Support:** Full support for large (heavy) and small (light) rumble motors, including a dedicated hardware vibration tester in the companion app.
-- **On-the-Fly USB Hotplugging:** Plug, unplug, or switch controllers anytime without needing to restart the game or console.
-- **Customizable Controls:**
-  - Stick Deadzones: 0% up to 25%.
-  - Trigger Activation Thresholds.
-  - Swap Bumpers and Triggers (L1/R1 <-> L2/R2).
-  - Nintendo Switch Button Layout: Positional (A=Circle, B=Cross) or By Letter.
-  - Xbox Guide Button Mapping: Native PS Button or Touchpad Click.
-  - Back/View Button Mapping: Share or Touchpad Click (ideal for PC gamepads like EasySMX X05, 8BitDo, and Xbox controllers lacking a dedicated physical touchpad button).
-  - Universal Per-Controller Remapping: Override any button mapping dynamically via `/data/onefamily/controllers/<VID>_<PID>.ini`.
+**Controllers**
+- **Up to 4 USB controllers and up to 4 DualSense**, with at most 4 virtual controllers in total. Each one can be used by a different PS4 user.
+- **Plug and play:** connect, disconnect or swap controllers at any time, also during a game.
+- **Vibration** with separate strong and light motors.
+- **Motion sensors** of the DualSense, the Switch Pro Controller and third-party PS4 controllers.
+- **Guide / Home button** works as the PS button: tap for the home screen, hold for the quick menu.
+- **Shortcuts** for controllers without a PS button or a touchpad. Hold **Share** (Back, View, Minus or Select) and press:
+
+  | With Share | Result |
+  | :--- | :--- |
+  | D-pad Down | PS button |
+  | D-pad Up, or Options / Start | Touchpad click in the middle |
+  | D-pad Left or L1 | Touchpad click on the left |
+  | D-pad Right or R1 | Touchpad click on the right |
+  | Right stick | Touchpad swipe |
+
+  Share alone still works. The button can be changed to L3, or the shortcuts turned off, in Settings.
+
+**DualSense over Bluetooth (firmware 9.00 and later)**
+- Buttons, sticks, triggers and touchpad click on every supported firmware.
+- With **Extended mode**: vibration, touchpad, motion sensors, lightbar, player lights, battery level and adaptive triggers (*Hair Trigger*, *Continuous Resistance*, *Vibration / Bow*, *End-Stop Resistance*). See [the firmware table](#dualsense-and-firmware).
+- **Speaker audio is not available yet.** Games cannot play sound through the DualSense speaker. Progress is in [#154](https://github.com/ChiricoG/OneFamily/issues/154).
+
+**Companion App**
+- **Setup:** installs the daemon and adds it to the GoldHEN AutoRun list. After an update it replaces the old daemon and keeps your settings.
+- **Running check:** when OneFamily is not running, the app tells what was checked and what to do.
+- **Settings:** stick deadzone (0 to 25%), trigger sensitivity, swapped bumpers and triggers, vibration, Switch button layout, notifications, Back / View button, shortcut button. Changes apply at once.
+- **Input Tester:** sticks, triggers and all buttons, vibration test, and a 3 second drift check that suggests the deadzone. Press R3 for Test Mode, where no button controls the app. Hold R3 for 1 second to leave.
+- **Remap HID:** appears with a generic USB controller. Choose which physical button does what, then press Cross to save.
+- **DualSense:** appears with a connected DualSense. The settings apply to every connected DualSense.
+- **Updates:** finds new stable versions and downloads the PKG to `/data/pkg/`. Install it from the GoldHEN Package Installer. Pre-releases are only on the [Releases](../../releases) page.
 
 ---
 
 ## Supported Controllers
 
-| Controller Family | Model / Vendor | Connection | Vibration | Drift Calibration |
-| :--- | :--- | :---: | :---: | :---: |
-| **All PC XInput Gamepads** | Standard XInput & DirectInput/XInput hybrids | USB | Yes | Yes |
-| **Xbox Third-Party Controllers** | PowerA, PDP, 8BitDo, Razer, Hori, Nacon, Thrustmaster, GameSir | USB | Yes | Yes |
-| **Microsoft Xbox Series X \| S** | Official Wireless Controller (USB-C cable) | USB | Yes | Yes |
-| **Microsoft Xbox One / S / X / Elite** | Official Wireless Controller (Micro-USB cable) | USB | Yes | Yes |
-| **Microsoft Xbox 360** | Official Wired Controller & third-party clones | USB | Yes | Yes |
-| **Generic USB HID & DirectInput** | Logitech F310, F710, RumblePad 2, 8BitDo (D-Input), generic PC pads | USB | Yes | Yes |
-| **Google Stadia Controller** | Official Stadia Controller (USB-C cable) | USB | Yes | Yes |
-| **Nintendo Switch Pro Controller** | Official Pro Controller & third-party Switch pads | USB | — | Yes (incl. 6-Axis Motion / Gyro) |
-| **Sony PlayStation 3 DualShock 3** | Official DualShock 3 (automatic handshake) | USB | Yes | Yes |
-| **Sony PlayStation 5 DualSense / Edge** | Official DualSense & DualSense Edge | **Bluetooth (Wireless - FW 9.00+)** | Yes | Yes (incl. Triggers & Gyro; speaker audio in development) |
+| Controller | Connection | Vibration | Motion | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| **Xbox Series X\|S, Xbox One, Elite** | USB | Yes | — | Official and licensed (PowerA, PDP, Razer, Hori, Nacon, GameSir and others) |
+| **Xbox 360** | USB | Yes | — | Wired, and the wireless receiver (first controller only) |
+| **PC controllers in XInput mode** | USB or 2.4 GHz dongle | Yes | — | 8BitDo, GameSir, EasySMX, Flydigi, Machenike and others |
+| **Generic HID / DirectInput** | USB or 2.4 GHz dongle | Depends on the model | — | Logitech, 8BitDo, ShanWan, Betop and most PC gamepads |
+| **Nintendo Switch Pro Controller** | USB | Yes | Yes | Third-party Switch controllers too, some without vibration or motion |
+| **Third-party PS4 controllers** | USB | Yes | Yes | Hori, Nacon, Razer, Brook, Qanba and others |
+| **Google Stadia** | USB | Yes | — | |
+| **DualShock 3** | USB | Yes | — | |
+| **Arcade encoders for two players** | USB | — | — | Player 2 joins with the first button press |
+| **PS2 adapter for two controllers** | USB | Yes | — | `0810:0001`, see below |
+| **DualSense and DualSense Edge** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later |
 
-**Twin USB Joystick (0810:0001, experimental)**
+The original DualShock 4 is left to the PS4, which already supports it.
+
+**Not supported today**
+- DualSense over USB: the cable only charges it.
+- Bluetooth controllers other than the DualSense.
+- Joy-Cons and the Switch 2 Pro Controller.
+- Back buttons of the DualSense Edge, and the Share button of the Xbox Series controller.
+
+### DualSense and Firmware
+
+| PS4 firmware | DualSense over Bluetooth |
+| :--- | :--- |
+| Below 9.00 | Not available. USB controllers work. |
+| 9.00, 12.50, 13.02, 13.04, 13.50, 13.52 | All functions (Extended mode) |
+| Other versions from 9.00 to 14.02 | Safe mode: buttons, sticks, triggers and touchpad click. Extended mode is experimental. |
+
+**Pairing**
+1. With the controller off, hold **Create** and **PS** until the lightbar blinks quickly.
+2. On the PS4 open **Settings > Devices > Bluetooth Devices**.
+3. Select **Wireless Controller** and confirm.
+
+### PS2 Adapter for Two Controllers
+
+<details>
+<summary><b>Twin USB Joystick (0810:0001, experimental)</b></summary>
 
 You can leave the adapter connected. With matching joystick collections (report IDs 1 and 2), each port waits for all buttons to be released. Hold **Cross (physical button 3) for half a second** on either controller, then release it. This requests the first available virtual pad and consumes the wake press. Brief taps, other buttons and stick movement cannot request a slot.
 
@@ -153,73 +154,70 @@ For this adapter, set `rumble_gain = 150` in the profile's `[Rumble]` section to
 
 For PS, press Select first and then Down. Releasing Select before Down suppresses the remaining Down press until you release the direction. A direction pressed before Select reaches the game immediately.
 
-> [!TIP]
-> **How to Pair Sony PlayStation 5 DualSense / Edge via Bluetooth:**
-> 1. With the controller powered off, press and hold the **Create (Share)** and **PS** buttons simultaneously until the lightbar rapidly blinks blue (pairing mode).
-> 2. On your PS4, navigate to **Settings > Devices > Bluetooth Devices**.
-> 3. Select **Wireless Controller** and confirm the pairing prompt. OneFamily will automatically hook into the Bluetooth subsystem and register the DualSense as an active system controller!
-> 
-> *Firmware Compatibility:*
-> - **USB Controllers (All Models):** 100% supported across **all GoldHEN firmwares (FW 5.05 up to 13.52+)**.
-> - **DualSense Bluetooth (Wireless):** Up to 4 controllers simultaneously supported on **FW 9.00 up to 13.52+** (pre-verified zero-delay static tables for **FW 9.00, FW 11.00, FW 12.50, and FW 13.52**; universal dynamic VID-First AOB scanner for all other supported firmwares).
-> - *(Note for FW < 9.00 like 5.05/6.72/7.xx: PS5 DualSense Bluetooth is not supported by legacy PS4 kernels; OneFamily cleanly disables the BT subsystem on FW < 9.00 to guarantee 0 panics, while all USB gamepads function at full 250 Hz).*
-> - *(Note on USB: The USB port is reserved for charging the DualSense battery — OneFamily will guide you to connect via Bluetooth if plugged into USB).*
+</details>
 
 ---
 
 ## System Requirements
 
-| Component | Minimum Requirement | Notes |
+| | Minimum | Notes |
 | :--- | :--- | :--- |
-| **PS4 Firmware** | **FW 5.05 up to 13.52+** | Full USB support across all firmwares; Bluetooth DualSense on FW 9.00+. |
-| **Jailbreak Exploit** | **Any Exploit** | Fully compatible with **PPPwn**, **POOBs4**, **VueAfterFree (FW 12.50)**, etc. |
-| **GoldHEN Version** | **≥ 2.4b18.10** *(Recommended: 2.4b18.12+)* | **Mandatory.** Required for background ELF user service stability and AutoRun. |
+| **PS4 firmware** | 5.05 to 14.02 | DualSense over Bluetooth needs 9.00 or later |
+| **GoldHEN** | **2.4b18.10** | 2.4b18.12 or newer recommended |
+
+Any exploit that starts GoldHEN works.
 
 > [!IMPORTANT]
-> **Why GoldHEN ≥ 2.4b18.10 is strictly required:**
-> - **ELF User Service Stability:** Earlier GoldHEN releases (such as 2.4b18.9) contained a known issue where calls into `libSceUserService` hung indefinitely inside background ELF payloads, preventing the virtual controller from being assigned to user profiles. This was resolved in GoldHEN 2.4b18.10 (*"Fixed sceUserServiceInitialize failure on ELF payloads"*).
-> - **AutoRun LaunchPad Support:** GoldHEN 2.4b18.10 officially added PayLoader AutoRun support (`[AutoRun]` in `/data/GoldHEN/payloads.ini`). Older versions ignore auto-boot directives.
-> - If you are using **VueAfterFree on FW 12.50**, simply update your GoldHEN payload to **2.4b18.10 or newer (e.g. 2.4b18.12)** and OneFamily will auto-boot and operate flawlessly!
->
-> *(Ensure **Settings > GoldHEN > PayLoader > Enable AutoRun** is checked on your console).*
-> - **AutoRun Boot Order (Issue #67):** If running multiple background daemons or plugins under PayLoader AutoRun, ensure OneFamily is sequenced cleanly. Running OneFamily alongside standard plugins executes smoothly without blocking other payloads.
+> **GoldHEN 2.4b18.10 or newer is required.** Older versions cannot start payloads by themselves (AutoRun), and have a bug that stops controllers from being assigned to a user. Also turn on **Settings > GoldHEN > PayLoader > Enable AutoRun**.
 
 ---
 
 ## Quick Start / Installation
 
-1. **Install the Companion App:**
-   - Ensure your PS4 is running **GoldHEN ≥ 2.4b18.10** (recommended **2.4b18.12+**) with **Settings > GoldHEN > PayLoader > Enable AutoRun** checked.
-   - Download `onefamily_companion.pkg` from the [Releases](../../releases) page.
-   - Install it on your PS4 via GoldHEN Package Installer.
+1. Download `onefamily_companion.pkg` from the [Releases](../../releases) page and install it with the GoldHEN Package Installer.
+2. Open **OneFamily Companion**. It installs the daemon and adds it to AutoRun.
+3. Check that **Settings > GoldHEN > PayLoader > Enable AutoRun** is on.
+4. Turn the PS4 off and on again, then start GoldHEN. The message **"OneFamily Daemon ... Active"** appears.
+5. Connect your controller.
 
-2. **First-Time Setup (All-in-One):**
-   - Open **OneFamily Companion** from your PS4 dashboard.
-   - The app will automatically install the payload and configure GoldHEN auto-boot.
+**To update:** install the new PKG, **open the app once** so that it replaces the old daemon, then restart the PS4.
 
-3. **Reboot & Enjoy:**
-   - Restart your console and enable GoldHEN.
-   - A notification **"OneFamily Daemon Active"** will appear on the top-left of the screen.
-   - Plug in your USB controller or connect your DualSense via Bluetooth — it works instantly!
+### Settings by Hand
 
-4. **Customize & Calibrate:**
-   - Launch **OneFamily Companion** anytime to calibrate stick drift, test vibration, remap HID buttons, or adjust settings. Changes apply in real time!
+The app writes its settings to `/data/onefamily/onefamily.ini`. These are only in the file:
+
+| Setting | Values |
+| :--- | :--- |
+| `guide_action` | What the Guide / Home button does: `ps` (default), `share`, `touchpad` |
+| `mode` | User of the controllers: `auto` (default), `merge` (always the first user), `secondary` (second user) |
+| `multi_usb` | `1` (default) for up to 4 USB controllers, `0` for one |
+| `disable_speaker` | `1` turns off the speaker of USB PS4 controllers. Default `0` |
+
+Every controller can also have its own file, `/data/onefamily/controllers/<VID>_<PID>.ini`. For controllers that are not generic, write one line per button, for example `l3 = touchpad` or `share = none`.
 
 ---
 
 ## Troubleshooting
 
-### DualSense connects after boot, but no buttons respond
+### OneFamily does not start
 
-If a paired DualSense reconnects automatically while the console and GoldHEN are still initializing, that early Bluetooth link can stall before streaming inputs: the **"DualSense Wireless (Player 1)"** notification appears, but button presses do not reach the console.
+Open the Companion App: if OneFamily is not running, it shows what is missing. The usual causes are a GoldHEN version older than 2.4b18.10, or AutoRun turned off.
 
-Power-cycle the DualSense once the PS4 home screen is up (hold the **PS** button for ~10 seconds until the lightbar turns off, then press **PS** again) and the fresh connection will stream normally. USB controllers are not affected.
+<p align="center">
+  <img src="assets/screenshots/09_not_running.jpg" width="70%" alt="Page shown when OneFamily is not running"/>
+</p>
 
-### DualSense stays in Safe Mode (0x01) even when Extended (78-Byte) is saved
+### DualSense connects, but no buttons respond
+
+This is a known problem, not solved yet ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)): sometimes the controller connects and then sends nothing. It is more frequent when it connects while the console is still starting.
+
+Hold **PS** for about 10 seconds until the lightbar turns off, then press **PS** again. More than one attempt may be needed. USB controllers are not affected.
+
+### DualSense stays in Safe Mode even when Extended is saved
 
 Extended 78-byte Bluetooth mode (`0x31`, required for wireless rumble, lightbar control, adaptive triggers, gyro, and touchpad) requires a verified kernel `bthid` context offset for your exact PS4 firmware (`FW 9.00`, `12.50`, `13.02`, `13.04`, `13.50`, `13.52`). On other firmware versions (such as `9.60`, `10.01`, `11.00`, `11.02`, `12.00`, `12.52`, `14.00`, `14.02`), OneFamily automatically stays in **Safe Mode (`0x01`, 10-byte)** to prevent kernel panics and packet drops while keeping all buttons, sticks, D-Pad, triggers, and the PS button working reliably.
 
-On those firmwares you can opt in to **Companion App → DualSense → Bluetooth Stream Mode → Extended (Experimental)** (`dualsense_bt_mode = 2`). OneFamily then uses the context address it reads from the kernel code of your console. This has not been verified on your firmware and **may crash the console**: save your game first. If the console crashes while the mode is being tried, OneFamily goes back to Safe Mode at the next start; to try again, select another mode and then Experimental. Please report the result with your `onefamily.log`, so the offset can be added to the verified list.
+On those firmwares you can opt in to **Companion App → DualSense → Bluetooth Mode → Extended (Experim.)** (`dualsense_bt_mode = 2`). OneFamily then uses the context address it reads from the kernel code of your console. This has not been verified on your firmware and **may crash the console**: save your game first. If the console crashes while the mode is being tried, OneFamily goes back to Safe Mode at the next start; to try again, select another mode and then Experimental. Please report the result with your `onefamily.log`, so the offset can be added to the verified list.
 
 ### Several USB controllers at the same time
 
@@ -255,11 +253,12 @@ To help us add support for your gamepad quickly, please include:
 2. **Connection Type** (USB or 2.4 GHz wireless USB dongle).
 3. **OPTIONAL: Hardware Identifiers (VID & PID)**:
    - Check `/data/onefamily/onefamily.log` on your PS4, or connect the controller to a PC (Device Manager > Hardware IDs).
+   - Attach `onefamily.log` if you can: it also shows how the controller answers.
 4. **Behavior on PS4**: What happens when plugged in (e.g., does the notification appear, is it detected as Generic HID, or completely ignored?).
 
 ### Reporting Bugs
 
-Please **follow the Bug Report template**
+Please **follow the Bug Report template** and include the OneFamily, PS4 firmware and GoldHEN versions, and `/data/onefamily/onefamily.log`.
 
 ---
 
@@ -296,6 +295,8 @@ sudo apt-get install clang lld python3 curl dotnet-runtime-8.0
 
 `build.sh` always packages the daemon it has just compiled and leaves the tracked `app/assets/payload/onefamily.bin` untouched. For a release, copy `bin/onefamily.bin` over it before committing.
 
+`scripts/readme_screenshots.sh` draws the app screenshots of this page again after a change to the UI.
+
 The compiled binaries will be output to:
 - `bin/onefamily.bin` (Daemon payload)
 - `bin/onefamily_companion.pkg` (PS4 Companion Package)
@@ -305,6 +306,10 @@ The compiled binaries will be output to:
 ## Credits & Acknowledgements
 
 - **[Diram1x](https://github.com/Diramix)**: **Special thanks** for the pioneering research on PS4 Bluetooth allowlist patching and DualSense wireless HID communication, which inspired and served as the technical foundation for OneFamily's native Bluetooth DualSense integration.
+- **[pedrond654](https://github.com/pedrond654)**: PS2 adapter support for two controllers.
+- **AnyPad-PS4** (Vld439 / elmonomalvad0): basis of the generic HID support.
+- **[Lucide](https://lucide.dev)**: icons of the Companion App.
+- Everyone who tests the pre-releases and sends logs in the issues.
 
 ---
 

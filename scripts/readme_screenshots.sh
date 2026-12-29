@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Draws the README screenshots of the Companion App with the real UI code (tests/ui_preview.cpp).
+# Needs g++, pkg-config, FreeType, ImageMagick and the toolchain of scripts/setup_toolchain.sh.
+# Run it again after a change to the UI or to the version number.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT=assets/screenshots
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+# The test uses the longest possible names: show normal ones here
+sed -e 's/Player_Name_16ch/Player/g' -e 's/Twin USB Joystick (PS2 dual adapter)/Generic HID Gamepad/' \
+    -e 's/0810/2DC8/g; s/0x0001/0x3012/g' tests/ui_preview.cpp > "$TMP/ui_preview.cpp"
+g++ -std=c++14 -O2 -w -DGRAPHICS_USES_FONT '-DAPP_ROOT="app"' -Itests/host -Itests -Iapp/src -Iapp/src/common -Iinclude \
+    $(pkg-config --cflags freetype2) -idirafter "${OO_PS4_TOOLCHAIN:-$PWD/tools/PS4Toolchain}/include" \
+    app/src/ui.cpp "$TMP/ui_preview.cpp" app/src/ps_background.cpp app/src/config_manager.cpp app/src/hid_profile.cpp \
+    app/src/common/graphics.cpp -Wl,--wrap=_ZN7Scene2D8DrawTextEPcP11FT_FaceRec_ii5ColorS3_ -lfreetype -o "$TMP/preview"
+"$TMP/preview" "$TMP"
+
+while read -r screen file; do
+    convert "$TMP/$screen.ppm" -quality 90 "$OUT/$file.jpg"
+done <<'LIST'
+wizard_install 03_setup_guide
+settings_top 04_settings_tab
+tester 05_tester_calibration
+remap 06_HID_configuration
+info_uptodate 07_info_tab
+dualsense_single 08_dualsense_tab
+health_not_started 09_not_running
+LIST

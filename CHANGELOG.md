@@ -28,7 +28,9 @@ All notable changes to the OneFamily project are documented in this file.
 - **guide_action**: This `onefamily.ini` setting also works for generic controllers and for the DualSense over Bluetooth.
 - **Nacon, Qanba, Brook, Zeroplus and Similar Brands**: A model that does not send PS4 reports is now used as a generic controller. It connected but no button worked.
 - **Profiles**: Saving a generic profile while a button is held no longer leaves its old action pressed.
-- **README**: Back + Start clicks the touchpad. It said PS button.
+
+### Documentation
+- **README**: New app screenshots and shorter texts, checked against the code. Wrong statements corrected: Back + Start clicks the touchpad, a DualSense connected by USB only charges, Extended mode depends on the firmware. Added what is not supported, how to update and the settings that are only in the file.
 
 ### Fixed
 - The update badge was hidden behind the Test Mode card.
