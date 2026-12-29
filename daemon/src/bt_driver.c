@@ -2732,6 +2732,10 @@ int bt_driver_connected_count(void) {
 static void bt_fill_effect_state(uint8_t *state, BtDevice *dev, uint8_t large, uint8_t small, const uint8_t color[3]) {
     state[0] |= 0x03 | 0x0C;       // Enable motors (0x03) + Trigger effects (0x0C)
     state[1] |= 0x04 | 0x10;       // Lightbar Control Enable (0x04) | Player Indicator Enable (0x10)
+    // Explicitly clear the motor/trigger power attenuation. Without this enable bit the
+    // controller keeps its previous reduction, which makes audio-mode rumble feel much weaker.
+    state[1] |= 0x40;              // Vibration attenuation enable
+    state[36] = 0x00;              // 0% attenuation for main motors and trigger effects
     state[2] = small;              // Weak motor
     state[3] = large;              // Strong motor
 
