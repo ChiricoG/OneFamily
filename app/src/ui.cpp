@@ -966,7 +966,7 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
         { ICON_EFFECT, "Adaptive Triggers", "Resistance or vibration of the triggers.", STEPS(DS_TRIGGER_OPTIONS, cfg.ds_trigger_mode) },
         { ICON_TARGET, "Trigger Effect Target", "Which triggers use the effect.", STEPS(DS_TRIGGER_TARGET_OPTIONS, cfg.ds_trigger_target) },
         { ICON_PLAYERS, "Player Lights", "White lights below the touchpad.", STEPS(DS_PLAYER_LEDS_OPTIONS, cfg.ds_player_leds) },
-        { ICON_SPEAKER, "Speaker Volume", "Saved for later: no game audio yet.",
+        { ICON_SPEAKER, "Speaker Volume", "Game and call audio via DualSense.",
           cfg.ds_speaker_volume <= 0 ? std::string("Muted") : format("%d%%", cfg.ds_speaker_volume),
           cfg.ds_speaker_volume > 0, cfg.ds_speaker_volume < 100, NULL, cfg.ds_speaker_volume },
         { ICON_MUTE, "Mute Button", "Can be used as the touchpad click.", TOGGLE(DS_MUTE_OPTIONS, cfg.ds_mute_action) },
@@ -1148,15 +1148,16 @@ void UI::render_wizard(Scene2D* scene, const InstallResult& res, int frameID) {
                     !ok ? "OneFamily was copied, but it cannot start by itself yet." :
                     res.isUpdate ? "Restart the PS4 to use the new version." : "Restart the PS4 to start using your controllers.", CONTENT_W);
 
-    int x = MARGIN_L, w = MARGIN_R - MARGIN_L, y = CONTENT_Y, h = 300;
+    int x = MARGIN_L, w = MARGIN_R - MARGIN_L, y = CONTENT_Y, h = 370;
     draw_card(scene, x, y, w, h);
     draw_text(scene, "What was done", fontCardTitle, x + PAD + 8, y + 42, w - 80, COLOR_WHITE);
     struct { bool ok; const char* name; const char* good; const char* bad; } steps[] = {
         { res.payloadCopied, "Payload", res.isUpdate ? "Old version replaced with the new one (/data/payloads/onefamily.bin)" : "Copied to /data/payloads/onefamily.bin", "Could not be copied to /data/payloads/onefamily.bin" },
         { res.configCreated, "Settings", res.isUpdate ? "Your settings were kept (/data/onefamily/onefamily.ini)" : "Created in /data/onefamily/onefamily.ini", "The settings file could not be created" },
-        { res.autobootConfigured, "Automatic start", res.isUpdate ? "Listed in /data/GoldHEN/payloads.ini" : "Added to /data/GoldHEN/payloads.ini", "Could not be added to /data/GoldHEN/payloads.ini" }
+        { res.autobootConfigured, "Automatic start", res.isUpdate ? "Listed in /data/GoldHEN/payloads.ini" : "Added to /data/GoldHEN/payloads.ini", "Could not be added to /data/GoldHEN/payloads.ini" },
+        { res.audioPluginInstalled, "Game audio plugin", "Installed for DualSense controller-speaker audio", "Not installed (DualSense speaker audio unavailable)" }
     };
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         int cy = y + 106 + i * 64;
         bool skipped = i > 0 && !res.payloadCopied; // the installer stops when it cannot copy the payload
         Color color = steps[i].ok ? COLOR_GREEN : COLOR_RED;

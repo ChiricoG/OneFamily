@@ -15,6 +15,7 @@
 #include "log.h"
 #include "config.h"
 #include "speaker_test_tone.h"
+#include "onefamily_audio.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -119,6 +120,9 @@ static int apply_controller_capacity(BtDevice* dev, int restore);
 static void bt_log_link_state(BtDevice *dev, const char *when);
 
 static void speaker_test_poll(uint64_t now_us);
+static void dualsense_audio_poll(uint64_t now_us);
+static void dualsense_audio_stop(const char *reason, bool restore_link);
+static void dualsense_audio_shutdown(void);
 static void disconnect_test_poll(uint64_t now_us);
 static void pairing_test_poll(uint64_t now_us);
 static void pairing_test_restore(void);
@@ -131,6 +135,7 @@ static struct { // pairing test
 
 // Speaker test (Issue #154) in progress: address of the controller, 0 = none
 static uint64_t s_spk_address = 0;
+static uint64_t s_audio_address = 0;
 
 static void bt_link_diag_reset(BtDevice *dev) {
     dev->reports_seen = 0;
@@ -143,6 +148,7 @@ static void bt_link_diag_reset(BtDevice *dev) {
 
 // Counts output results and logs the first one and the first changes. 0x802F3707 means link busy.
 static void bt_note_output(BtDevice *dev, uint32_t rc) {
+    if (dev->address == s_audio_address) return;
     bool first = !dev->out_ok && !dev->out_busy && !dev->out_error;
     if (rc == 0) dev->out_ok++;
     else if (rc == 0x802F3707U) dev->out_busy++;
@@ -1189,6 +1195,130 @@ static int controller_capacity(void* thread, struct CapacityArgs* args) {
     return rc;
 }
 
+// Fast audio link switch for FW 9.00 (Issue #154): take the bthid mutex and send the HCI commands
+// that the PS4's own DualShock 4 path uses. mode 0 = Exit Sniff (0x0804) + packet type 0x3c18;
+// mode 1 = packet type 0x3318 + Sniff Mode (0x0803, 0x12/0x12/attempt 1/timeout 0).
+struct AudioLinkModeRequest {
+    uint64_t address;
+    uint32_t mode;
+    uint32_t ctx_off, lock_off, unlock_off;
+    uint32_t hci_off, tpl2_off, tpl22_off, tpl22222_off;
+    uint32_t rc;      // Output
+    uint32_t handle;  // Output
+};
+struct AudioLinkModeArgs {
+    void* function;
+    struct AudioLinkModeRequest* request;
+};
+typedef long (*bthid_hci_send_fn)(void* ctx, uint32_t opcode, const char* tpl, ...);
+
+static int dualsense_audio_mode_ring0(void* thread, struct AudioLinkModeArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct AudioLinkModeRequest* r = args->request;
+    r->rc = 22;
+    r->handle = 0;
+    if (!r->address || (r->address >> 48) || r->mode > 1 || !r->ctx_off || !r->hci_off ||
+        r->hci_off < 0x500000 || r->hci_off >= 0xcf0000 ||
+        !r->tpl2_off || !r->tpl22_off || !r->tpl22222_off || (!!r->lock_off != !!r->unlock_off)) return 22;
+
+    const volatile char* t2 = (const volatile char*)(base + r->tpl2_off);
+    const volatile char* t22 = (const volatile char*)(base + r->tpl22_off);
+    const volatile char* t22222 = (const volatile char*)(base + r->tpl22222_off);
+    if (!(t2[0] == '2' && t2[1] == 0 && t22[0] == '2' && t22[1] == '2' && t22[2] == 0 &&
+          t22222[0] == '2' && t22222[1] == '2' && t22222[2] == '2' && t22222[3] == '2' &&
+          t22222[4] == '2' && t22222[5] == 0)) {
+        r->rc = 3;
+        return 0;
+    }
+
+    int (*lock)(void) = r->lock_off ? (void*)(base + r->lock_off) : NULL;
+    int (*unlock)(int) = r->unlock_off ? (void*)(base + r->unlock_off) : NULL;
+    uint64_t flags = 0;
+    if (lock) {
+        int lrc = lock();
+        if (lrc) {
+            r->rc = (uint32_t)lrc;
+            return lrc;
+        }
+    } else {
+        __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) :: "memory");
+    }
+
+    int ret = 0;
+    uint8_t* ctx = *(uint8_t**)(base + r->ctx_off);
+    if (!ctx || ((uint64_t)ctx >> 48) != 0xFFFF) {
+        r->rc = 4;
+        ret = 4;
+        goto done;
+    }
+    uint8_t* found = NULL;
+    uint16_t handle = 0;
+    for (uint32_t offset = 0x42A8; offset < 0x185A0; offset += 0x1588) {
+        uint8_t* link = ctx + offset;
+        if (*(volatile uint64_t*)(link + 0x30) != r->address) continue;
+        uint8_t* dev = *(uint8_t**)(link + 0x638);
+        if (!dev || ((uint64_t)dev >> 48) != 0xFFFF) continue;
+        if (*(volatile uint8_t*)(dev + 0x2f) != 2) continue;
+        if (*(volatile uint16_t*)(dev + 0x28) != 0x054C) continue;
+        uint16_t pid = *(volatile uint16_t*)(dev + 0x2a);
+        if (pid != 0x0CE6 && pid != 0x0DF2) continue;
+        handle = *(volatile uint16_t*)(link + 0x48);
+        if (!handle) continue;
+        found = link;
+        break;
+    }
+    if (!found) {
+        r->rc = 2;
+        ret = 2;
+        goto done;
+    }
+    r->handle = handle;
+    bthid_hci_send_fn hci = (bthid_hci_send_fn)(base + r->hci_off);
+    if (r->mode == 0) {
+        (void)hci(ctx, 0x0804, (const char*)t2, (unsigned)handle);
+        (void)hci(ctx, 0x040F, (const char*)t22, (unsigned)handle, 0x3C18u);
+        *(volatile uint32_t*)(found + 0x1564) = 0x3C18u;
+    } else {
+        (void)hci(ctx, 0x040F, (const char*)t22, (unsigned)handle, 0x3318u);
+        (void)hci(ctx, 0x0803, (const char*)t22222, (unsigned)handle, 0x12u, 0x12u, 1u, 0u);
+        *(volatile uint32_t*)(found + 0x1564) = 0x3318u;
+    }
+    r->rc = 0;
+
+done:
+    if (unlock) unlock(0);
+    else __asm__ volatile("pushq %0; popfq" :: "r"(flags) : "memory", "cc");
+    return ret;
+}
+
+static int set_link_audio_mode(BtDevice* dev, bool fast) {
+    if (!dev || !dev->address || s_current_fw_bcd != 0x0900) return -1;
+    if (verified_ctx_off(s_current_fw_bcd) != 0x2613DB0u) return -1;
+    static struct AudioLinkModeRequest req; // written from Ring 0
+    memset(&req, 0, sizeof(req));
+    req.address = dev->address;
+    req.mode = fast ? 0u : 1u;
+    req.ctx_off = 0x2613DB0u;
+    // FW 9.00 static table has no lock offsets; these are the bthid mutex functions used by the timer dispatcher.
+    req.lock_off = 0x5AFF70u;
+    req.unlock_off = 0x5AFFF0u;
+    req.hci_off = 0x5AB4D0u;
+    req.tpl2_off = 0xAD5CC0u;
+    req.tpl22_off = 0xAD5CC2u;
+    req.tpl22222_off = 0xAD5CC5u;
+    long rc = daemon_syscall(SYS_KEXEC, (long)dualsense_audio_mode_ring0, (long)&req, 0);
+    if (rc != 0 || req.rc != 0) {
+        daemon_log(LOG_LEVEL_WARN, "DualSense BT (0x%llX): audio link mode %s failed (rc=%ld req_rc=%u handle=0x%X)",
+                   (unsigned long long)dev->address, fast ? "fast" : "normal", rc, req.rc, req.handle);
+        return -1;
+    }
+    return 0;
+}
+
 // Read-only copy of the link fields checked by the kernel input path on FW 9.00 before a report reaches
 // /dev/bt (analysis in Issue #154). Used only with a verified context offset.
 struct LinkState {
@@ -2103,6 +2233,7 @@ void bt_driver_poll_step(void) {
     ext_guard_poll(now_us);
     bt_check_timeouts();
     speaker_test_poll(now_us);
+    dualsense_audio_poll(now_us);
     disconnect_test_poll(now_us);
     pairing_test_poll(now_us);
     for (int i = 0; i < BT_MAX_DEVICES; ++i) bt_check_silence(&s_devices[i], now_us);
@@ -2538,6 +2669,7 @@ int bt_driver_init(void) {
 void bt_driver_shutdown(void) {
     s_bt_retries_left = 0;
     pairing_test_restore();
+    dualsense_audio_shutdown();
     if (!s_bt_running && s_bt_fd < 0 && !s_bt_registered) return;
 
     daemon_log(LOG_LEVEL_INFO, "Shutting down DualSense Bluetooth Subsystem...");
@@ -2596,7 +2728,7 @@ int bt_driver_connected_count(void) {
 static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, const uint8_t color[3]) {
     if (!dev || !dev->connected || s_bt_fd < 0 || !dev->address) return;
     if (g_daemon_config.dualsense_bt_mode == 0 || dev->output_unsupported || !dev->capacity_patched) return;
-    if (dev->address == s_spk_address) return;
+    if (dev->address == s_spk_address || dev->address == s_audio_address) return;
 
     dev->last_output_time = daemon_sys_time_us();
     if (color && (color[0] || color[1] || color[2])) {
@@ -2814,19 +2946,43 @@ static long bt_send_output(BtDevice *dev, uint8_t *out, uint32_t size) {
     return rc;
 }
 
-// Audio fields of the controller state block, which starts at out[3] in report 0x31
-static void speaker_state(uint8_t *state, bool on) {
+// Audio fields of the controller state block, which starts at out[3] in report 0x31.
+// The firmware's speaker volume window is 0x3D..0x64 (0 mutes), and the speaker
+// pre-gain byte (audio flags 2 bits 0-2) is 3, as used by the PS5 and dualsensectl.
+static void speaker_state_volume(uint8_t *state, bool on, uint8_t volume) {
+    if (volume > 100) volume = 100;
+    uint8_t hw_volume = 0;
+    if (on && volume > 0) {
+        hw_volume = (uint8_t)(0x3D + (volume * (0x64 - 0x3D)) / 100);
+    }
     state[0] = 0x80 | 0x20;         // apply audio path and speaker volume
     state[1] = 0x80 | 0x02;         // apply preamp gain and mute flags
-    state[5] = on ? 0x64 : 0x00;    // speaker volume
+    state[5] = hw_volume;           // speaker volume (0x3D..0x64, 0 = mute)
     state[7] = on ? 0x30 : 0x00;    // output path: internal speaker
     state[9] = 0x00;                // nothing muted
-    state[37] = on ? 0x02 : 0x00;   // preamp gain
+    state[37] = on ? 0x03 : 0x00;   // speaker pre-gain
+}
+
+static void speaker_state(uint8_t *state, bool on) {
+    speaker_state_volume(state, on, 100);
+}
+
+static uint8_t dualsense_speaker_volume(void) {
+    int v = g_daemon_config.dualsense_speaker_volume;
+    if (v < 0) v = 0;
+    if (v > 100) v = 100;
+    return (uint8_t)v;
 }
 
 static long speaker_route(BtDevice *dev, bool on) {
     uint8_t out[BT_REPORT_CAPACITY] = { 0x31, 0, 0x10 };
     speaker_state(out + 3, on);
+    return bt_send_output(dev, out, sizeof(out));
+}
+
+static long speaker_route_volume(BtDevice *dev, bool on, uint8_t volume) {
+    uint8_t out[BT_REPORT_CAPACITY] = { 0x31, 0, 0x10 };
+    speaker_state_volume(out + 3, on, volume);
     return bt_send_output(dev, out, sizeof(out));
 }
 
@@ -2945,6 +3101,7 @@ static void speaker_test_start(uint64_t now_us) {
         return;
     }
 
+    if (s_audio_address) dualsense_audio_stop("speaker test", true);
     s_spk_address = dev->address;
     long route_rc = speaker_route(dev, true);
     speaker_begin_part(0, now_us + 100000ULL);
@@ -2999,6 +3156,524 @@ static void speaker_test_poll(uint64_t now_us) {
         } else {
             speaker_begin_part(s_spk.part + 1, now_us + SPK_PAUSE_US);
         }
+    }
+}
+
+
+// -------------------------------------------------------------
+// DualSense game speaker audio (Issue #154)
+// -------------------------------------------------------------
+// The GoldHEN plugin onefamily_audio_tap.prx hooks SceAudioOut PADSPK (port type 4) in the
+// running game and sends 10 ms stereo S16LE frames over loopback UDP. This side encodes them
+// to Opus and sends DualSense report 0x36 while the link is in the fast mode (0x0804 + 0x040F
+// 0x3c18), then restores normal sniff/packet-type settings when the stream stops.
+#define DS_AUDIO_QUEUE_FRAMES 12u
+#define DS_AUDIO_INTERVAL_US  10000ULL  // 480 samples at 48 kHz
+#define DS_AUDIO_IDLE_US      1500000ULL
+
+typedef int32_t (*of_net_socket_fn)(const char*, int32_t, int32_t, int32_t);
+typedef int32_t (*of_net_setsockopt_fn)(int32_t, int32_t, int32_t, const void*, uint32_t);
+typedef int32_t (*of_net_bind_fn)(int32_t, const void*, uint32_t);
+typedef int32_t (*of_net_recvfrom_fn)(int32_t, void*, size_t, int32_t, void*, uint32_t*);
+typedef int32_t (*of_net_close_fn)(int32_t);
+
+typedef int (*of_opus_getsize_fn)(int32_t channels);
+typedef int (*of_opus_create_fn)(void* state, int32_t rate, int32_t channels, int32_t application);
+typedef int (*of_opus_ctl_fn)(void* state, int32_t request, ...);
+typedef int (*of_opus_encode_fn)(void* state, const int16_t* samples, int32_t frame_size, uint8_t* data, int32_t max_bytes);
+typedef int (*of_opus_destroy_fn)(void* state);
+
+struct of_sockaddr {
+    uint8_t  len;
+    uint8_t  family;
+    uint16_t port;
+    uint32_t addr;
+    char     zero[8];
+} __attribute__((packed));
+
+static struct {
+    bool     marker_on;
+    bool     marker_checked;
+    uint64_t marker_retry_us;
+    bool     net_ready;
+    bool     net_failed;
+    uint64_t net_retry_us;
+    int      net_fd;
+    of_net_socket_fn p_socket;
+    of_net_setsockopt_fn p_setsockopt;
+    of_net_bind_fn p_bind;
+    of_net_recvfrom_fn p_recvfrom;
+    of_net_close_fn p_close;
+    bool     opus_lib;
+    bool     opus_created;
+    uint64_t opus_retry_us;
+    void*    p_getsize;
+    void*    p_create;
+    void*    p_ctl;
+    void*    p_encode;
+    void*    p_destroy;
+    uint32_t opus_size;
+    _Alignas(16) uint8_t opus_state[2048];
+    bool     active;
+    bool     fast_link;
+    uint64_t address;
+    uint64_t start_us;
+    uint64_t next_send_us;
+    uint64_t last_packet_us;
+    uint64_t start_retry_us;
+    uint64_t pending_target;
+    bool     saw_signal;
+    uint16_t q_head, q_tail, q_count;
+    int16_t  queue[DS_AUDIO_QUEUE_FRAMES][OF_AUDIO_FRAME_FRAMES * 2u];
+    bool     has_pending;
+    uint8_t  pending[200];
+    uint16_t pending_len;
+    uint8_t  counter;
+    uint16_t enc_min, enc_max;
+    uint32_t sent, busy, dropped, errors, started_once;
+} s_audio = { .net_fd = -1 };
+
+bool bt_driver_audio_active(void) {
+    return s_audio.active;
+}
+
+static int ds_audio_find_loaded(const char* probe, int* out_handle) {
+    int handles[256];
+    int count = 0;
+    if (daemon_syscall(592, handles, 256, &count) != 0 || count <= 0) return -1;
+    if (count > 256) count = 256;
+    for (int i = 0; i < count; ++i) {
+        void* addr = NULL;
+        if (daemon_sys_dlsym(handles[i], probe, &addr) == 0 && addr) {
+            *out_handle = handles[i];
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static int ds_audio_load_module(const char* leaf, const char* probe, int* out_handle) {
+    if (ds_audio_find_loaded(probe, out_handle) == 0) return 0;
+    static const char* const dirs[] = { "/system/common/lib/", "/system/priv/lib/", "" };
+    char path[128];
+    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); ++i) {
+        snprintf(path, sizeof(path), "%s%s", dirs[i], leaf);
+        int h = 0;
+        if (daemon_kernel_load_start_module(path, &h) == 0 && h) {
+            *out_handle = h;
+            return 0;
+        }
+        h = 0;
+        if (daemon_sys_load_prx(path, &h) >= 0 && h) {
+            *out_handle = h;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static bool ds_audio_net_init(uint64_t now_us) {
+    if (s_audio.net_ready) return true;
+    if (s_audio.net_failed || now_us < s_audio.net_retry_us) return false;
+    s_audio.net_retry_us = now_us + 2000000ULL;
+    int h = 0;
+    if (ds_audio_load_module("libSceNet.sprx", "sceNetSocket", &h) != 0) {
+        s_audio.net_failed = true;
+        daemon_log(LOG_LEVEL_WARN, "DualSense audio: libSceNet unavailable");
+        return false;
+    }
+    void *f_socket = NULL, *f_set = NULL, *f_bind = NULL, *f_recv = NULL, *f_close = NULL, *f_init = NULL;
+    (void)daemon_sys_dlsym(h, "sceNetInit", &f_init);
+    if (daemon_sys_dlsym(h, "sceNetSocket", &f_socket) != 0 ||
+        daemon_sys_dlsym(h, "sceNetSetsockopt", &f_set) != 0 ||
+        daemon_sys_dlsym(h, "sceNetBind", &f_bind) != 0 ||
+        daemon_sys_dlsym(h, "sceNetRecvfrom", &f_recv) != 0 ||
+        daemon_sys_dlsym(h, "sceNetSocketClose", &f_close) != 0 ||
+        !f_socket || !f_set || !f_bind || !f_recv || !f_close) {
+        s_audio.net_failed = true;
+        daemon_log(LOG_LEVEL_WARN, "DualSense audio: libSceNet symbols missing");
+        return false;
+    }
+    s_audio.p_socket = (of_net_socket_fn)f_socket;
+    s_audio.p_setsockopt = (of_net_setsockopt_fn)f_set;
+    s_audio.p_bind = (of_net_bind_fn)f_bind;
+    s_audio.p_recvfrom = (of_net_recvfrom_fn)f_recv;
+    s_audio.p_close = (of_net_close_fn)f_close;
+    if (f_init) {
+        int (*net_init)(void) = (int (*)(void))f_init;
+        (void)net_init();
+    }
+    int fd = s_audio.p_socket("onefamily_audio", 2 /* AF_INET */, 2 /* SOCK_DGRAM */, 0);
+    if (fd < 0) {
+        s_audio.net_retry_us = now_us + 2000000ULL;
+        daemon_log(LOG_LEVEL_WARN, "DualSense audio: UDP socket failed (0x%X)", (unsigned)fd);
+        return false;
+    }
+    int one = 1;
+    (void)s_audio.p_setsockopt(fd, 0xFFFF, 0x1200, &one, sizeof(one));
+    struct of_sockaddr addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.len = sizeof(addr);
+    addr.family = 2;
+    addr.port = (uint16_t)((OF_AUDIO_UDP_PORT >> 8) | (OF_AUDIO_UDP_PORT << 8));
+    addr.addr = 0x0100007Fu; // 127.0.0.1 in network byte order
+    int brc = s_audio.p_bind(fd, &addr, sizeof(addr));
+    if (brc != 0) {
+        (void)s_audio.p_close(fd);
+        s_audio.net_retry_us = now_us + 2000000ULL;
+        daemon_log(LOG_LEVEL_WARN, "DualSense audio: UDP bind failed (0x%X)", (unsigned)brc);
+        return false;
+    }
+    s_audio.net_fd = fd;
+    s_audio.net_ready = true;
+    daemon_log(LOG_LEVEL_INFO, "DualSense audio: UDP receiver ready on 127.0.0.1:%u", (unsigned)OF_AUDIO_UDP_PORT);
+    return true;
+}
+
+static void ds_audio_net_close(void) {
+    if (s_audio.net_fd >= 0 && s_audio.p_close) s_audio.p_close(s_audio.net_fd);
+    s_audio.net_fd = -1;
+    s_audio.net_ready = false;
+}
+
+static bool ds_audio_opus_load(void) {
+    if (s_audio.opus_lib) return true;
+    int h = 0;
+    if (ds_audio_load_module("libSceOpusCeltEnc.sprx", "sceOpusCeltEncCreate", &h) != 0) {
+        daemon_log(LOG_LEVEL_WARN, "DualSense audio: libSceOpusCeltEnc unavailable");
+        return false;
+    }
+    void *gs = NULL, *cr = NULL, *ct = NULL, *en = NULL, *ds = NULL;
+    if (daemon_sys_dlsym(h, "sceOpusCeltEncGetSize", &gs) != 0 ||
+        daemon_sys_dlsym(h, "sceOpusCeltEncCreate", &cr) != 0 ||
+        daemon_sys_dlsym(h, "sceOpusCeltEncCtl", &ct) != 0 ||
+        daemon_sys_dlsym(h, "sceOpusCeltEncEncode", &en) != 0 ||
+        daemon_sys_dlsym(h, "sceOpusCeltEncDestroy", &ds) != 0 ||
+        !gs || !cr || !ct || !en || !ds) {
+        daemon_log(LOG_LEVEL_WARN, "DualSense audio: Opus symbols missing");
+        return false;
+    }
+    s_audio.p_getsize = gs;
+    s_audio.p_create = cr;
+    s_audio.p_ctl = ct;
+    s_audio.p_encode = en;
+    s_audio.p_destroy = ds;
+    int sz = ((of_opus_getsize_fn)gs)(2);
+    s_audio.opus_size = (sz > 0 && sz <= (int)sizeof(s_audio.opus_state)) ? (uint32_t)sz : 1024u;
+    s_audio.opus_lib = true;
+    return true;
+}
+
+static bool ds_audio_opus_open(void) {
+    if (!ds_audio_opus_load()) return false;
+    if (s_audio.opus_created) return true;
+    of_opus_create_fn create = (of_opus_create_fn)s_audio.p_create;
+    of_opus_ctl_fn ctl = (of_opus_ctl_fn)s_audio.p_ctl;
+    memset(s_audio.opus_state, 0, sizeof(s_audio.opus_state));
+    int rc = create(s_audio.opus_state, 48000, 2, 2051 /* OPUS_APPLICATION_RESTRICTED_LOWDELAY */);
+    if (rc != 0) {
+        daemon_log(LOG_LEVEL_WARN, "DualSense audio: Opus create failed (rc=0x%08X)", (unsigned)rc);
+        return false;
+    }
+    s_audio.opus_created = true;
+    // Standard libopus CTL requests used by the system encoder (failures are not fatal).
+    int ctl_bitrate = ctl(s_audio.opus_state, 4002 /* OPUS_SET_BITRATE_REQUEST */, 160000);
+    int ctl_vbr = ctl(s_audio.opus_state, 4006 /* OPUS_SET_VBR_REQUEST */, 0);
+    int ctl_bw = ctl(s_audio.opus_state, 4008 /* OPUS_SET_BANDWIDTH_REQUEST */, 1105 /* FULLBAND */);
+    int ctl_cplx = ctl(s_audio.opus_state, 4010 /* OPUS_SET_COMPLEXITY_REQUEST */, 5);
+    if (s_audio.started_once++ == 0) {
+        daemon_log(LOG_LEVEL_INFO, "DualSense audio: Opus state=%u bytes, ctl rc=%d/%d/%d/%d",
+                   (unsigned)s_audio.opus_size, ctl_bitrate, ctl_vbr, ctl_bw, ctl_cplx);
+    }
+    return true;
+}
+
+static void ds_audio_opus_close(void) {
+    if (s_audio.opus_created && s_audio.p_destroy) {
+        ((of_opus_destroy_fn)s_audio.p_destroy)(s_audio.opus_state);
+    }
+    s_audio.opus_created = false;
+}
+
+static BtDevice *ds_audio_pick_target(uint32_t user_id) {
+    BtDevice *fallback = NULL;
+    for (int i = 0; i < BT_MAX_DEVICES; ++i) {
+        BtDevice *dev = &s_devices[i];
+        if (!dev->address || !dev->connected || !dev->capacity_patched ||
+            !dev->initialized_output || dev->output_unsupported) continue;
+        if (!fallback) fallback = dev;
+        if (user_id && user_id != 0xFFFFFFFFu && dev->vpad_slot >= 0 &&
+            vpad_get_slot_user_id(dev->vpad_slot) == (int32_t)user_id) {
+            return dev;
+        }
+    }
+    return fallback;
+}
+
+static void ds_audio_update_marker(uint64_t now_us) {
+    bool want = s_current_fw_bcd == 0x0900 && g_daemon_config.dualsense_speaker_volume > 0 && s_bt_fd >= 0;
+    if (want) {
+        bool eligible = false;
+        for (int i = 0; i < BT_MAX_DEVICES; ++i) {
+            BtDevice *dev = &s_devices[i];
+            if (dev->address && dev->connected && dev->capacity_patched &&
+                dev->initialized_output && !dev->output_unsupported) { eligible = true; break; }
+        }
+        want = eligible;
+    }
+    if (!s_audio.marker_checked) {
+        s_audio.marker_checked = true;
+        if (!want) {
+            daemon_sys_unlink(OF_AUDIO_MARKER_FILE);
+            s_audio.marker_on = false;
+        }
+    }
+    if (want && !s_audio.marker_on && now_us >= s_audio.marker_retry_us) {
+        s_audio.marker_retry_us = now_us + 2000000ULL;
+        int fd = daemon_sys_open(OF_AUDIO_MARKER_FILE, 0x0001 | 0x0200 | 0x0400, 0666);
+        if (fd >= 0) {
+            daemon_sys_close(fd);
+            s_audio.marker_on = true;
+            daemon_log(LOG_LEVEL_INFO, "DualSense audio: game speaker routing enabled (volume %u%%)",
+                       (unsigned)dualsense_speaker_volume());
+        }
+    } else if (!want && s_audio.marker_on) {
+        daemon_sys_unlink(OF_AUDIO_MARKER_FILE);
+        s_audio.marker_on = false;
+        daemon_log(LOG_LEVEL_INFO, "DualSense audio: game speaker routing disabled");
+    }
+}
+
+static void ds_audio_build_report(uint8_t *out, const uint8_t *opus, uint16_t opus_len, uint8_t counter, uint8_t volume) {
+    memset(out, 0, SPK_REPORT_SIZE);
+    out[0] = 0x36;
+    out[2] = 0x91; out[3] = 7;
+    out[4] = 0xFE; // microphone off
+    memset(out + 5, 0x30, 5);
+    out[10] = counter;
+    uint32_t at = 11;
+    out[at] = 0x90; out[at + 1] = 63;
+    speaker_state_volume(out + at + 2, true, volume);
+    at += 65;
+    out[at] = 0x92; out[at + 1] = 64; // vibration block: 32 stereo 8-bit samples, silent
+    at += 66;
+    if (opus_len > 200) opus_len = 200;
+    out[at] = 0x93; out[at + 1] = (uint8_t)opus_len;
+    memcpy(out + at + 2, opus, opus_len);
+}
+
+static bool ds_audio_encode_pending(void) {
+    if (s_audio.q_count == 0) return false;
+    of_opus_encode_fn encode = (of_opus_encode_fn)s_audio.p_encode;
+    int n = encode(s_audio.opus_state, s_audio.queue[s_audio.q_tail], OF_AUDIO_FRAME_FRAMES,
+                   s_audio.pending, (int)sizeof(s_audio.pending));
+    s_audio.q_tail = (uint16_t)((s_audio.q_tail + 1u) % DS_AUDIO_QUEUE_FRAMES);
+    s_audio.q_count--;
+    if (n <= 0 || n > (int)sizeof(s_audio.pending)) {
+        s_audio.errors++;
+        if (s_audio.errors <= 5) {
+            daemon_log(LOG_LEVEL_WARN, "DualSense audio: Opus encode failed (%d)", n);
+        }
+        return false;
+    }
+    if (s_audio.enc_min == 0 || (uint16_t)n < s_audio.enc_min) s_audio.enc_min = (uint16_t)n;
+    if ((uint16_t)n > s_audio.enc_max) s_audio.enc_max = (uint16_t)n;
+    s_audio.pending_len = (uint16_t)n;
+    s_audio.has_pending = true;
+    return true;
+}
+
+static void ds_audio_clear_queue(void) {
+    s_audio.q_head = s_audio.q_tail = s_audio.q_count = 0;
+    s_audio.has_pending = false;
+    s_audio.pending_len = 0;
+    s_audio.saw_signal = false;
+}
+
+static bool ds_audio_start(BtDevice *dev, uint64_t now_us) {
+    if (!dev || !dev->connected || !dev->capacity_patched || !dev->initialized_output) return false;
+    if (now_us < s_audio.start_retry_us) return false;
+    if (!ds_audio_opus_open()) {
+        s_audio.start_retry_us = now_us + 5000000ULL;
+        ds_audio_clear_queue();
+        return false;
+    }
+    if (set_link_audio_mode(dev, true) != 0) {
+        s_audio.start_retry_us = now_us + 2000000ULL;
+        ds_audio_opus_close();
+        ds_audio_clear_queue();
+        return false;
+    }
+    uint8_t vol = dualsense_speaker_volume();
+    long route_rc = speaker_route_volume(dev, true, vol);
+    if (route_rc != 0 && (uint32_t)route_rc != SPK_BUSY) {
+        daemon_log(LOG_LEVEL_WARN, "DualSense audio: route on failed (0x%X)", (unsigned)route_rc);
+    }
+    s_audio.active = true;
+    s_audio.fast_link = true;
+    s_audio.address = dev->address;
+    s_audio_address = dev->address;
+    s_audio.start_us = now_us;
+    s_audio.next_send_us = now_us;
+    s_audio.last_packet_us = now_us;
+    s_audio.pending_target = dev->address;
+    s_audio.sent = s_audio.busy = s_audio.dropped = s_audio.errors = 0;
+    s_audio.enc_min = s_audio.enc_max = 0;
+    s_audio.counter = 0;
+    s_audio.has_pending = false;
+    s_audio.pending_len = 0;
+    daemon_log(LOG_LEVEL_INFO, "DualSense audio: streaming started on 0x%llX (volume %u%%, fast link)",
+               (unsigned long long)dev->address, (unsigned)vol);
+    return true;
+}
+
+static void dualsense_audio_stop(const char *reason, bool restore_link) {
+    if (!s_audio.active) {
+        s_audio_address = 0;
+        ds_audio_clear_queue();
+        return;
+    }
+    uint64_t addr = s_audio.address;
+    uint64_t now = daemon_sys_time_us();
+    BtDevice *dev = bt_dev_find(addr);
+    if (restore_link && dev && dev->connected && dev->capacity_patched) {
+        (void)speaker_route_volume(dev, false, 0);
+        if (s_audio.fast_link) (void)set_link_audio_mode(dev, false);
+    }
+    ds_audio_opus_close();
+    daemon_log(LOG_LEVEL_INFO, "DualSense audio: stopped (%s) on 0x%llX after %llu ms: sent=%u busy=%u dropped=%u errors=%u enc=%u..%u",
+               reason, (unsigned long long)addr,
+               (unsigned long long)((now - s_audio.start_us) / 1000ULL),
+               s_audio.sent, s_audio.busy, s_audio.dropped, s_audio.errors,
+               s_audio.enc_min, s_audio.enc_max);
+    s_audio.active = false;
+    s_audio.fast_link = false;
+    s_audio.address = 0;
+    s_audio_address = 0;
+    ds_audio_clear_queue();
+}
+
+static void ds_audio_receive(uint64_t now_us) {
+    if (!s_audio.net_ready) return;
+    static uint8_t pkt[sizeof(OneFamilyAudioHeader) + OF_AUDIO_MAX_FRAMES * 4u];
+    for (int iter = 0; iter < 16; ++iter) {
+        struct of_sockaddr from;
+        uint32_t from_len = sizeof(from);
+        memset(&from, 0, sizeof(from));
+        int len = s_audio.p_recvfrom(s_audio.net_fd, pkt, sizeof(pkt), 0, &from, &from_len);
+        if (len <= 0) break;
+        if (len < (int)sizeof(OneFamilyAudioHeader)) continue;
+        OneFamilyAudioHeader hdr;
+        memcpy(&hdr, pkt, sizeof(hdr));
+        if (hdr.magic != OF_AUDIO_PACKET_MAGIC || hdr.version != OF_AUDIO_PACKET_VERSION ||
+            hdr.frames != OF_AUDIO_FRAME_FRAMES ||
+            len < (int)(sizeof(hdr) + hdr.frames * 4u)) continue;
+        const int16_t *pcm = (const int16_t *)(pkt + sizeof(hdr));
+        bool any = false;
+        for (uint32_t i = 0; i < hdr.frames * 2u; ++i) {
+            if (pcm[i] != 0) { any = true; break; }
+        }
+        if (!s_audio.active) {
+            if (!any) continue;
+            BtDevice *target = ds_audio_pick_target(hdr.user_id);
+            if (!target) continue;
+            if (s_audio.pending_target != 0 && s_audio.pending_target != target->address) ds_audio_clear_queue();
+            s_audio.pending_target = target->address;
+            s_audio.saw_signal = true;
+        } else {
+            BtDevice *target = ds_audio_pick_target(hdr.user_id);
+            if (target && target->address != s_audio.address) continue;
+        }
+        if (s_audio.q_count >= DS_AUDIO_QUEUE_FRAMES) {
+            s_audio.q_tail = (uint16_t)((s_audio.q_tail + 1u) % DS_AUDIO_QUEUE_FRAMES);
+            s_audio.q_count--;
+            s_audio.dropped++;
+        }
+        memcpy(s_audio.queue[s_audio.q_head], pcm, hdr.frames * 4u);
+        s_audio.q_head = (uint16_t)((s_audio.q_head + 1u) % DS_AUDIO_QUEUE_FRAMES);
+        s_audio.q_count++;
+        s_audio.last_packet_us = now_us;
+    }
+}
+
+static void dualsense_audio_poll(uint64_t now_us) {
+    ds_audio_update_marker(now_us);
+    if (s_spk_address) {
+        if (s_audio.active) dualsense_audio_stop("speaker test", true);
+        return;
+    }
+    uint8_t vol = dualsense_speaker_volume();
+    if (s_audio.active && (vol == 0 || s_audio_address == 0)) {
+        dualsense_audio_stop("muted", true);
+    }
+    if (s_audio.active) {
+        BtDevice *dev = bt_dev_find(s_audio_address);
+        if (!dev || !dev->connected || !dev->capacity_patched) {
+            dualsense_audio_stop((!dev || !dev->connected) ? "disconnected" : "link changed",
+                                 dev && dev->connected);
+        }
+    }
+    if (s_audio.marker_on && ds_audio_net_init(now_us)) {
+        ds_audio_receive(now_us);
+    }
+    if (!s_audio.active) {
+        if (s_audio.saw_signal && s_audio.q_count > 0 && s_audio.pending_target != 0) {
+            BtDevice *dev = bt_dev_find(s_audio.pending_target);
+            if (dev) {
+                if (ds_audio_start(dev, now_us)) {
+                    s_audio.pending_target = 0;
+                }
+            } else {
+                ds_audio_clear_queue();
+                s_audio.pending_target = 0;
+            }
+        }
+        return;
+    }
+    BtDevice *dev = bt_dev_find(s_audio_address);
+    if (!dev) {
+        dualsense_audio_stop("device gone", false);
+        return;
+    }
+    // Keep the stream alive while the game keeps writing PADSPK, even if it writes silence:
+    // stopping on a quiet gap makes the first syllable after it late or clipped.
+    if (now_us - s_audio.last_packet_us > DS_AUDIO_IDLE_US) {
+        dualsense_audio_stop("silent", true);
+        return;
+    }
+    if (now_us >= s_audio.next_send_us) {
+        if (!s_audio.has_pending && s_audio.q_count > 0) {
+            if (!ds_audio_encode_pending()) return;
+        }
+        if (s_audio.has_pending) {
+            uint8_t out[SPK_REPORT_SIZE];
+            ds_audio_build_report(out, s_audio.pending, s_audio.pending_len, s_audio.counter, vol);
+            uint32_t rc = speaker_send(dev, out, SPK_REPORT_SIZE);
+            if (rc == 0) {
+                s_audio.has_pending = false;
+                s_audio.sent++;
+                s_audio.counter++;
+                s_audio.next_send_us += DS_AUDIO_INTERVAL_US;
+                // If a long stall put the schedule over one frame behind, resync once.
+                if (s_audio.next_send_us <= now_us) s_audio.next_send_us = now_us + DS_AUDIO_INTERVAL_US;
+            } else if (rc == SPK_BUSY) {
+                s_audio.busy++;
+            } else {
+                s_audio.errors++;
+                daemon_log(LOG_LEVEL_WARN, "DualSense audio: report send failed (0x%08X)", rc);
+                dualsense_audio_stop("send error", true);
+            }
+        }
+    }
+}
+
+static void dualsense_audio_shutdown(void) {
+    if (s_audio.active) dualsense_audio_stop("shutdown", true);
+    ds_audio_opus_close();
+    ds_audio_net_close();
+    if (s_audio.marker_on) {
+        daemon_sys_unlink(OF_AUDIO_MARKER_FILE);
+        s_audio.marker_on = false;
     }
 }
 

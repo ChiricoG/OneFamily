@@ -24,6 +24,13 @@
 #define PAYLOADS_INI_PATH          "/data/GoldHEN/payloads.ini"
 #define PAYLOADS_INI_USER_PATH     "/user/data/GoldHEN/payloads.ini"
 
+#define BUNDLED_AUDIO_PLUGIN_PATH   "/app0/assets/onefamily_audio_tap.prx"
+#define BUNDLED_AUDIO_PLUGIN_FALLBACK "/app0/onefamily_audio_tap.prx"
+#define TARGET_AUDIO_PLUGIN_PATH    "/data/GoldHEN/plugins/onefamily_audio_tap.prx"
+#define TARGET_USER_AUDIO_PLUGIN_PATH "/user/data/GoldHEN/plugins/onefamily_audio_tap.prx"
+#define PLUGINS_INI_PATH            "/data/GoldHEN/plugins.ini"
+#define PLUGINS_INI_USER_PATH       "/user/data/GoldHEN/plugins.ini"
+
 static bool file_exists(const char* path) {
     int fd = sceKernelOpen(path, O_RDONLY, 0);
     if (fd >= 0) {
@@ -152,6 +159,55 @@ static bool update_payloads_ini() {
         return w1 || w2;
     }
     return true;
+}
+
+static bool update_plugins_ini() {
+    const std::string entry = "/data/GoldHEN/plugins/onefamily_audio_tap.prx";
+    std::string content;
+    bool found = read_text_file(PLUGINS_INI_PATH, content);
+    if (!found) found = read_text_file(PLUGINS_INI_USER_PATH, content);
+    if (!found && (file_exists(PLUGINS_INI_PATH) || file_exists(PLUGINS_INI_USER_PATH))) {
+        off_t size = 0;
+        int fd = sceKernelOpen(file_exists(PLUGINS_INI_PATH) ? PLUGINS_INI_PATH : PLUGINS_INI_USER_PATH, O_RDONLY, 0);
+        if (fd < 0) return false;
+        size = sceKernelLseek(fd, 0, SEEK_END);
+        sceKernelClose(fd);
+        if (size != 0) return false;
+    }
+    if (found && content.find(entry) != std::string::npos) return true;
+    if (!found || content.empty()) {
+        static const char fresh[] = "[default]\n/data/GoldHEN/plugins/onefamily_audio_tap.prx\n";
+        bool w1 = write_text_file(PLUGINS_INI_PATH, fresh);
+        bool w2 = write_text_file(PLUGINS_INI_USER_PATH, fresh);
+        return w1 || w2;
+    }
+    std::string lower = content;
+    for (size_t i = 0; i < lower.size(); i++) lower[i] = (char)::tolower((unsigned char)lower[i]);
+    size_t pos = lower.find("[default]");
+    if (pos != std::string::npos) {
+        size_t eol = content.find('\n', pos);
+        if (eol == std::string::npos) content += "\n" + entry + "\n";
+        else content.insert(eol + 1, entry + "\n");
+    } else {
+        if (!content.empty() && content.back() != '\n') content += "\n";
+        content += "\n[default]\n" + entry + "\n";
+    }
+    bool w1 = write_text_file(PLUGINS_INI_PATH, content);
+    bool w2 = write_text_file(PLUGINS_INI_USER_PATH, content);
+    return w1 || w2;
+}
+
+static bool install_audio_plugin() {
+    std::vector<uint8_t> data;
+    const char* bundled = file_exists(BUNDLED_AUDIO_PLUGIN_PATH) ? BUNDLED_AUDIO_PLUGIN_PATH :
+                          (file_exists(BUNDLED_AUDIO_PLUGIN_FALLBACK) ? BUNDLED_AUDIO_PLUGIN_FALLBACK : NULL);
+    if (!bundled || !read_entire_file(bundled, data) || data.empty()) return false;
+    mkdir("/data/GoldHEN/plugins", 0777);
+    mkdir("/user/data/GoldHEN/plugins", 0777);
+    bool w1 = replace_file(TARGET_AUDIO_PLUGIN_PATH, data.data(), data.size(), 0777);
+    bool w2 = replace_file(TARGET_USER_AUDIO_PLUGIN_PATH, data.data(), data.size(), 0777);
+    if (!(w1 || w2)) return false;
+    return update_plugins_ini();
 }
 
 bool Installer::isPayloadUpToDate() {
@@ -406,6 +462,10 @@ InstallResult Installer::runInstallation(bool isUpdate) {
         res.detailMessage = "Failed to configure /data/GoldHEN/payloads.ini";
         return res;
     }
+
+    // 6. Install the optional GoldHEN game-audio tap plugin (DualSense controller speaker).
+    // A missing plugin in an older package is not an installation error.
+    res.audioPluginInstalled = install_audio_plugin();
 
     return res;
 }

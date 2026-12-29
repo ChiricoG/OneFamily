@@ -9,11 +9,12 @@ struct InstallResult {
     bool payloadCopied;
     bool configCreated;
     bool autobootConfigured;
+    bool audioPluginInstalled;
     std::string detailMessage;
 
     InstallResult()
         : isUpdate(false), payloadCopied(false), configCreated(false),
-          autobootConfigured(false), detailMessage("") {}
+          autobootConfigured(false), audioPluginInstalled(false), detailMessage("") {}
 
     bool isSuccess() const {
         return payloadCopied && configCreated && autobootConfigured;

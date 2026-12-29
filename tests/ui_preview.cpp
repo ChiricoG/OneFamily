@@ -220,7 +220,7 @@ int main(int argc, char** argv) {
 
     // First start and update
     InstallResult res;
-    res.payloadCopied = res.configCreated = res.autobootConfigured = true;
+    res.payloadCopied = res.configCreated = res.autobootConfigured = res.audioPluginInstalled = true;
     ui.render_wizard(scene, res, 0);
     finish(scene, "wizard_install");
     res.isUpdate = true;

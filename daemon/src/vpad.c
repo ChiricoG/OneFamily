@@ -1037,6 +1037,10 @@ const char* vpad_get_slot_user(int slot) {
     return vpad_slot_is_active(slot) ? g_slots[slot].assigned_username : "";
 }
 
+int32_t vpad_get_slot_user_id(int slot) {
+    return (slot >= 0 && slot < VPAD_MAX_SLOTS && g_slots[slot].active) ? g_slots[slot].bound_user_id : -1;
+}
+
 int vpad_init(void) {
     int slot = -1;
     return vpad_slot_open(VPAD_SOURCE_USB, &slot);
