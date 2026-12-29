@@ -10,8 +10,8 @@ DaemonConfig g_daemon_config;
 PluginConfig g_config;
 static uint64_t now = 10000000;
 
-enum { XINPUT, ARCADE, KEYBOARD, GIP };
-typedef struct { bool plugged; int kind; uint8_t address; uint16_t vid, pid; uint8_t report[20]; int len; bool open; int writes; uint8_t out[8]; } Fake;
+enum { XINPUT, ARCADE, KEYBOARD, GIP, RECEIVER };
+typedef struct { bool plugged; int kind; uint8_t address; uint16_t vid, pid; uint8_t report[32]; int len; struct { uint8_t d[32]; int n; } next[3]; int queued; bool open; int writes; uint8_t out[8]; } Fake;
 static Fake bus[6];
 static libusb_device *listed[6];
 static int list_calls;
@@ -62,24 +62,28 @@ int vpad_slot_open_dev(VPadSource source, uint64_t key, int *slot) {
 void vpad_slot_close(int slot) { pads[slot].active = false; }
 int vpad_send_data_slot(int slot, const OrbisPadData *d) { assert(pads[slot].active); pads[slot].data = *d; return 0; }
 
-static struct libusb_endpoint_descriptor eps[4][2] = {
+static struct libusb_endpoint_descriptor eps[5][2] = {
     {{.bEndpointAddress = 0x81, .bmAttributes = 3, .wMaxPacketSize = 32, .bInterval = 4},
      {.bEndpointAddress = 0x02, .bmAttributes = 3, .wMaxPacketSize = 32, .bInterval = 8}},
     {{.bEndpointAddress = 0x81, .bmAttributes = 3, .wMaxPacketSize = 8, .bInterval = 10}},
     {{.bEndpointAddress = 0x81, .bmAttributes = 3, .wMaxPacketSize = 8, .bInterval = 10}},
     {{.bEndpointAddress = 0x81, .bmAttributes = 3, .wMaxPacketSize = 64, .bInterval = 4},
      {.bEndpointAddress = 0x01, .bmAttributes = 3, .wMaxPacketSize = 64, .bInterval = 4}},
+    {{.bEndpointAddress = 0x81, .bmAttributes = 3, .wMaxPacketSize = 32, .bInterval = 1},
+     {.bEndpointAddress = 0x01, .bmAttributes = 3, .wMaxPacketSize = 32, .bInterval = 8}},
 };
-static struct libusb_interface_descriptor alts[4] = {
+static struct libusb_interface_descriptor alts[5] = {
     {.bNumEndpoints = 2, .bInterfaceClass = 0xFF, .bInterfaceSubClass = 0x5D, .bInterfaceProtocol = 1, .endpoint = eps[0]},
     {.bNumEndpoints = 1, .bInterfaceClass = 3, .endpoint = eps[1]},
     {.bNumEndpoints = 1, .bInterfaceClass = 3, .bInterfaceSubClass = 1, .bInterfaceProtocol = 1, .endpoint = eps[2]},
     {.bNumEndpoints = 2, .bInterfaceClass = 0xFF, .bInterfaceSubClass = 0x47, .bInterfaceProtocol = 0xD0, .endpoint = eps[3]},
+    {.bNumEndpoints = 2, .bInterfaceClass = 0xFF, .bInterfaceSubClass = 0x5D, .bInterfaceProtocol = 0x81, .endpoint = eps[4]},
 };
-static struct libusb_interface ifaces[4] = {{&alts[0], 1}, {&alts[1], 1}, {&alts[2], 1}, {&alts[3], 1}};
-static struct libusb_config_descriptor cfgs[4] = {
+static struct libusb_interface ifaces[5] = {{&alts[0], 1}, {&alts[1], 1}, {&alts[2], 1}, {&alts[3], 1}, {&alts[4], 1}};
+static struct libusb_config_descriptor cfgs[5] = {
     {.bNumInterfaces = 1, .interface = &ifaces[0]}, {.bNumInterfaces = 1, .interface = &ifaces[1]},
-    {.bNumInterfaces = 1, .interface = &ifaces[2]}, {.bNumInterfaces = 1, .interface = &ifaces[3]}};
+    {.bNumInterfaces = 1, .interface = &ifaces[2]}, {.bNumInterfaces = 1, .interface = &ifaces[3]},
+    {.bNumInterfaces = 1, .interface = &ifaces[4]}};
 
 static ssize_t get_list(libusb_device ***out) {
     int n = 0; list_calls++;
@@ -97,7 +101,15 @@ static int32_t dev_open(libusb_device *d, libusb_device_handle **h) {
     Fake *f = (Fake *)d; assert(f->plugged && !f->open); f->open = true; *h = (libusb_device_handle *)f; return 0;
 }
 static void dev_close(libusb_device_handle *h) { assert(((Fake *)h)->open); ((Fake *)h)->open = false; }
-static int32_t claim(libusb_device_handle *h, int32_t i) { return 0; }
+static int claimed, release_calls;
+static bool refuse_claim, drop_after_claim;
+static int32_t claim(libusb_device_handle *h, int32_t i) {
+    if (refuse_claim) return -6;
+    claimed++; if (drop_after_claim) ((Fake *)h)->plugged = false; return 0;
+}
+static int32_t release(libusb_device_handle *h, int32_t i) { release_calls++; return 0; }
+static bool bt_connected;
+bool bt_driver_is_connected(void) { return bt_connected; }
 static int32_t connected(libusb_device_handle *h) { return ((Fake *)h)->plugged ? 0 : 1; }
 static int32_t control(libusb_device_handle *h, uint8_t t, uint8_t r, uint16_t v, uint16_t i, unsigned char *d, uint16_t n, uint32_t to) {
     Fake *f = (Fake *)h;
@@ -116,7 +128,9 @@ static int32_t interrupt(libusb_device_handle *h, uint8_t ep, uint8_t *d, int32_
     if (!(ep & 0x80)) { if (f->kind == GIP && gip_n < 64) gip[gip_n++] = d[0]; f->writes++; memset(f->out, 0, 8); memcpy(f->out, d, n < 8 ? n : 8); *done = n; return 0; }
     if (to > max_timeout) max_timeout = to;
     if (!f->len) { now += to * 1000; return (int32_t)0x80240007; }
-    memcpy(d, f->report, f->len); *done = f->len; f->len = 0; now += 500; return 0;
+    memcpy(d, f->report, f->len); *done = f->len; f->len = 0; now += f->queued ? 100 : 500;
+    if (f->queued) { memcpy(f->report, f->next[0].d, 32); f->len = f->next[0].n; memmove(f->next, f->next + 1, 2 * sizeof f->next[0]); f->queued--; }
+    return 0;
 }
 
 static void run(uint64_t us) { uint64_t end = now + us; while (now < end) { usb_driver_poll_step(); now += 1000; } }
@@ -129,13 +143,17 @@ static void press_x360(int i, uint8_t buttons_high) {
 static void arcade_report(int i, uint8_t rid, uint8_t x, uint16_t buttons) {
     bus[i].report[0] = rid; bus[i].report[1] = (uint8_t)(x | (buttons << 4)); bus[i].report[2] = (uint8_t)(buttons >> 4); bus[i].len = 3;
 }
+static void queue(int i, const uint8_t *d, int n) {
+    if (!bus[i].len) { memset(bus[i].report, 0, 32); memcpy(bus[i].report, d, n); bus[i].len = n; return; }
+    memset(bus[i].next[bus[i].queued].d, 0, 32); memcpy(bus[i].next[bus[i].queued].d, d, n); bus[i].next[bus[i].queued++].n = n;
+}
 static int pad_count(void) { int n = 0; for (int i = 0; i < VPAD_MAX_SLOTS; i++) n += pads[i].active; return n; }
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     p_sceUsbdGetDeviceList = get_list; p_sceUsbdFreeDeviceList = free_list; p_sceUsbdGetDeviceDescriptor = get_desc;
     p_sceUsbdGetActiveConfigDescriptor = get_cfg; p_sceUsbdOpen = dev_open; p_sceUsbdClose = dev_close;
-    p_sceUsbdClaimInterface = claim; p_sceUsbdCheckConnected = connected; p_sceUsbdControlTransfer = control;
+    p_sceUsbdClaimInterface = claim; p_sceUsbdReleaseInterface = release; p_sceUsbdCheckConnected = connected; p_sceUsbdControlTransfer = control;
     p_sceUsbdInterruptTransfer = interrupt; p_sceUsbdGetBusNumber = get_bus; p_sceUsbdGetDeviceAddress = get_addr;
     vpad_set_rumble_callback(send_usb_rumble);
     g_daemon_config.enable_rumble = 1;
@@ -222,6 +240,59 @@ int main(void) {
     gip_n = 0; plug(4, GIP, 14, 0x045E, 0x0B12); run(2000000);
     assert(usb_active_count() == 1 && gip[0] == 0x05 && !memchr(gip, 0x06, gip_n));
     bus[4].plugged = false; run(100000);
+
+    // Xbox One: a tap that starts and ends inside one burst is sent once, then released without another report
+    plug(4, GIP, 15, 0x045E, 0x0B12); run(4000000);
+    uint8_t x1_idle[18] = { 0x20, 0, 0, 14 }, x1_a[18] = { 0x20, 0, 0, 14, 0x10 };
+    queue(4, x1_a, 18); queue(4, x1_idle, 18);
+    usb_driver_poll_step(); assert(pads[0].data.buttons == DS4_BUTTON_CROSS);
+    run(30000); assert(pads[0].data.buttons == 0);
+    // Guide keeps the other held buttons and follows the remap rules
+    queue(4, x1_a, 18); run(30000);
+    s_devices[0].remap_rules[0] = (ButtonRemapRule){ DS4_BUTTON_PS, DS4_BUTTON_TOUCHPAD }; s_devices[0].remap_rule_count = 1;
+    queue(4, (uint8_t[]){ 0x07, 0x20, 1, 2, 1, 0x5B }, 6); run(30000);
+    assert(pads[0].data.buttons == (DS4_BUTTON_CROSS | DS4_BUTTON_TOUCHPAD));
+    queue(4, (uint8_t[]){ 0x07, 0x20, 2, 2, 0, 0x5B }, 6); run(30000);
+    assert(pads[0].data.buttons == DS4_BUTTON_CROSS);
+    bus[4].plugged = false; run(100000);
+
+    // Xbox 360 receiver: switching the pad off releases everything, also when both packets arrive together
+    uint8_t wl[24] = { 0x00, 0x01, 0x00, 0xF0, 0x00, 0x13, 0x00, 0x10 };
+    plug(5, RECEIVER, 16, 0x045E, 0x0719); run(4000000);
+    assert(pad_count() == 1 && s_devices[0].usb.is_wireless);
+    for (int together = 0; together < 2; together++) {
+        queue(5, (uint8_t[]){ 0x08, 0x80 }, 2); run(30000);
+        queue(5, wl, 24);
+        if (!together) { run(30000); assert(pads[0].data.buttons == DS4_BUTTON_CROSS); }
+        queue(5, (uint8_t[]){ 0x08, 0x00 }, 2); run(30000);
+        assert(pads[0].data.buttons == 0 && pads[0].data.leftStick.x == 128 && pads[0].data.connected);
+    }
+    queue(5, wl, 24); run(30000); assert(pads[0].data.buttons == DS4_BUTTON_CROSS);  // comes back
+
+    // With a Bluetooth controller in use an idle USB one must not hold up the loop
+    max_timeout = 0; run(100000); assert(max_timeout == 8);
+    bt_connected = true; max_timeout = 0; run(100000); assert(max_timeout == 3); bt_connected = false;
+    bus[5].plugged = false; run(100000);
+
+    // A controller that disappears during start, or cannot be claimed, leaves nothing behind
+    release_calls = 0; drop_after_claim = true; plug(0, XINPUT, 17, 0x3537, 0x1098); run(6000000); drop_after_claim = false;
+    assert(release_calls == 1 && !bus[0].open && usb_active_count() == 0 && s_devices[0].claimed_interface == -1);
+    assert(strstr(status, "connected = 0"));
+    refuse_claim = true; plug(0, XINPUT, 18, 0x3537, 0x1098); run(6000000);
+    assert(!bus[0].open && usb_active_count() == 0); refuse_claim = false;
+    bus[0].plugged = false; run(100000);
+
+    // L2/R2 remap: the analog value follows the rule
+    ButtonRemapRule swap[] = { { DS4_BUTTON_L2, DS4_BUTTON_R2 }, { DS4_BUTTON_R2, DS4_BUTTON_L2 } };
+    OrbisPadData d = {0}; d.buttons = DS4_BUTTON_L2; d.analogButtons.l2 = 200; d.analogButtons.r2 = 5;
+    apply_remap_rules(swap, 2, &d);
+    assert(d.buttons == DS4_BUTTON_R2 && d.analogButtons.r2 == 200 && d.analogButtons.l2 == 5);
+    ButtonRemapRule off[] = { { DS4_BUTTON_L2, 0 }, { DS4_BUTTON_R2, DS4_BUTTON_CROSS }, { DS4_BUTTON_L1, DS4_BUTTON_L2 } };
+    memset(&d, 0, sizeof d); d.buttons = DS4_BUTTON_L2 | DS4_BUTTON_R2; d.analogButtons.l2 = d.analogButtons.r2 = 255;
+    apply_remap_rules(off, 3, &d);
+    assert(d.buttons == DS4_BUTTON_CROSS && d.analogButtons.l2 == 0 && d.analogButtons.r2 == 0);
+    memset(&d, 0, sizeof d); d.buttons = DS4_BUTTON_L1; apply_remap_rules(off, 3, &d);
+    assert(d.buttons == DS4_BUTTON_L2 && d.analogButtons.l2 == 255);
 
     // Rest mode: the first transfer after suspend fails and everything is released
     bus[0].plugged = bus[1].plugged = false; run(50000);

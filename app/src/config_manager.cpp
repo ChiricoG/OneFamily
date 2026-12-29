@@ -1,4 +1,5 @@
 #include "config_manager.h"
+#include "file_util.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -99,6 +100,23 @@ static std::string trim(const std::string& str) {
     return str.substr(first, (last - first + 1));
 }
 
+// Index of the option closest to a value from the INI file; raw keeps the value if it is not an option
+static int nearest_option(const std::vector<int>& values, int value, int& raw) {
+    int best = 0;
+    for (size_t i = 1; i < values.size(); i++) {
+        if (abs(values[i] - value) < abs(values[best] - value)) best = (int)i;
+    }
+    raw = (values[best] == value) ? -1 : value;
+    return best;
+}
+
+// The value typed by hand stays valid until another option is chosen
+static int option_value(const std::vector<int>& values, int index, int raw) {
+    int unused;
+    if (raw >= 0 && nearest_option(values, raw, unused) == index) return raw;
+    return values[index];
+}
+
 bool ConfigManager::load() {
     const char* path_to_load = INI_FILE_PATH;
     if (!file_exists(INI_FILE_PATH)) {
@@ -153,16 +171,9 @@ bool ConfigManager::load() {
 
                 if (strcasecmp(key.c_str(), "stick_deadzone") == 0 || strcasecmp(key.c_str(), "deadzone") == 0) {
                     int dz = atoi(val.c_str());
-                    int best_idx = 4; // default 12%
-                    int min_diff = 999;
-                    for (size_t i = 0; i < DEADZONE_VALUES.size(); i++) {
-                        int diff = abs(DEADZONE_VALUES[i] - dz);
-                        if (diff < min_diff) {
-                            min_diff = diff;
-                            best_idx = (int)i;
-                        }
-                    }
-                    config.deadzone_index = best_idx;
+                    if (dz < 0) dz = 0;
+                    if (dz > 127) dz = 127;
+                    config.deadzone_index = nearest_option(DEADZONE_VALUES, dz, config.deadzone_raw);
                 } else if (strcasecmp(key.c_str(), "swap_triggers_bumpers") == 0) {
                     int v = atoi(val.c_str());
                     config.swap_index = (v != 0) ? 1 : 0;
@@ -171,16 +182,9 @@ bool ConfigManager::load() {
                     config.rumble_index = (v != 0) ? 0 : 1; // 0=Enabled, 1=Disabled
                 } else if (strcasecmp(key.c_str(), "trigger_threshold") == 0) {
                     int th = atoi(val.c_str());
-                    int best_idx = 1; // default 30
-                    int min_diff = 999;
-                    for (size_t i = 0; i < TRIGGER_VALUES.size(); i++) {
-                        int diff = abs(TRIGGER_VALUES[i] - th);
-                        if (diff < min_diff) {
-                            min_diff = diff;
-                            best_idx = (int)i;
-                        }
-                    }
-                    config.trigger_index = best_idx;
+                    if (th < 1) th = 1;
+                    if (th > 255) th = 255;
+                    config.trigger_index = nearest_option(TRIGGER_VALUES, th, config.trigger_raw);
                 } else if (strcasecmp(key.c_str(), "switch_positional_layout") == 0) {
                     int v = atoi(val.c_str());
                     config.switch_index = (v != 0) ? 0 : 1; // 0=Positional (1), 1=By Letter (0)
@@ -242,12 +246,16 @@ bool ConfigManager::load() {
                     if (v < 0) v = 0;
                     if (v > 100) v = 100;
                     config.ds_speaker_volume = v;
+                } else if (!key.empty() && config.extra.size() + s.size() < 1024) {
+                    config.extra += s + "\n";
                 }
             }
         }
         line = strtok(NULL, "\r\n");
     }
 
+    // Files from the old GoldHEN folder: their unknown keys are obsolete options, not user choices
+    if (strstr(path_to_load, "/GoldHEN/")) config.extra.clear();
     return true;
 }
 
@@ -258,9 +266,9 @@ bool ConfigManager::save() {
     mkdir("/user/data", 0777);
     mkdir("/user/data/onefamily", 0777);
 
-    char out[2048];
-    int deadzone_val = DEADZONE_VALUES[config.deadzone_index];
-    int trigger_val = TRIGGER_VALUES[config.trigger_index];
+    char out[4096];
+    int deadzone_val = option_value(DEADZONE_VALUES, config.deadzone_index, config.deadzone_raw);
+    int trigger_val = option_value(TRIGGER_VALUES, config.trigger_index, config.trigger_raw);
     int swap_val = (config.swap_index != 0) ? 1 : 0;
     int rumble_val = (config.rumble_index == 0) ? 1 : 0;
     int switch_val = (config.switch_index == 0) ? 1 : 0;
@@ -297,7 +305,8 @@ bool ConfigManager::save() {
         "dualsense_trigger_target = %d\n"
         "dualsense_player_leds = %d\n"
         "dualsense_mute_action = %d\n"
-        "dualsense_speaker_volume = %d\n",
+        "dualsense_speaker_volume = %d\n"
+        "%s%s",
         deadzone_val,
         trigger_val,
         rumble_val,
@@ -316,27 +325,13 @@ bool ConfigManager::save() {
         config.ds_trigger_target,
         config.ds_player_leds,
         config.ds_mute_action,
-        config.ds_speaker_volume
+        config.ds_speaker_volume,
+        config.extra.empty() ? "" : "\n[Advanced]\n",
+        config.extra.c_str()
     );
+    if (len <= 0 || len >= (int)sizeof(out)) return false;
 
-    bool w1 = false, w2 = false;
-    int fd1 = sceKernelOpen(INI_FILE_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd1 >= 0) {
-        if (len > 0) {
-            ssize_t wr = sceKernelWrite(fd1, out, (size_t)len);
-            if (wr == len) w1 = true;
-        }
-        sceKernelClose(fd1);
-    }
-
-    int fd2 = sceKernelOpen(INI_FILE_PATH_USER, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd2 >= 0) {
-        if (len > 0) {
-            ssize_t wr = sceKernelWrite(fd2, out, (size_t)len);
-            if (wr == len) w2 = true;
-        }
-        sceKernelClose(fd2);
-    }
-
+    bool w1 = replace_file(INI_FILE_PATH, out, (size_t)len);
+    bool w2 = replace_file(INI_FILE_PATH_USER, out, (size_t)len);
     return (w1 || w2);
 }

@@ -1,4 +1,5 @@
 #include "installer.h"
+#include "file_util.h"
 #include "config_manager.h"
 
 #include <stdio.h>
@@ -63,30 +64,7 @@ static bool read_text_file(const char* path, std::string& out) {
 }
 
 static bool write_text_file(const char* path, const std::string& content) {
-    int fd = sceKernelOpen(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd < 0) return false;
-    size_t total = 0;
-    while (total < content.size()) {
-        ssize_t wr = sceKernelWrite(fd, content.data() + total, content.size() - total);
-        if (wr <= 0) break;
-        total += wr;
-    }
-    sceKernelClose(fd);
-    return (total == content.size());
-}
-
-static bool write_binary_file(const char* path, const void* data, size_t size) {
-    int fd = sceKernelOpen(path, O_WRONLY | O_CREAT | O_TRUNC, 0777);
-    if (fd < 0) return false;
-    size_t total = 0;
-    const uint8_t* ptr = (const uint8_t*)data;
-    while (total < size) {
-        ssize_t wr = sceKernelWrite(fd, ptr + total, size - total);
-        if (wr <= 0) break;
-        total += wr;
-    }
-    sceKernelClose(fd);
-    return (total == size);
+    return replace_file(path, content.data(), content.size());
 }
 
 static bool update_payloads_ini() {
@@ -95,6 +73,15 @@ static bool update_payloads_ini() {
     if (!found) {
         found = read_text_file(PAYLOADS_INI_USER_PATH, content);
     }
+    if (!found && (file_exists(PAYLOADS_INI_PATH) || file_exists(PAYLOADS_INI_USER_PATH))) {
+        // The list is there but cannot be read: writing a new one would drop the other payloads of the user
+        off_t size = 0;
+        int fd = sceKernelOpen(file_exists(PAYLOADS_INI_PATH) ? PAYLOADS_INI_PATH : PAYLOADS_INI_USER_PATH, O_RDONLY, 0);
+        if (fd < 0) return false;
+        size = sceKernelLseek(fd, 0, SEEK_END);
+        sceKernelClose(fd);
+        if (size != 0) return false;
+    }
 
     const std::string entryLine = "/data/payloads/onefamily.bin = 1";
     const std::string legacyEntry = "/user/data/payloads/onefamily.bin";
@@ -102,9 +89,9 @@ static bool update_payloads_ini() {
     if (!found || content.empty()) {
         // File does not exist yet; create it with default [AutoRun] section
         std::string newIni = "[AutoRun]\n" + entryLine + "\n";
-        write_text_file(PAYLOADS_INI_PATH, newIni);
-        write_text_file(PAYLOADS_INI_USER_PATH, newIni);
-        return true;
+        bool w1 = write_text_file(PAYLOADS_INI_PATH, newIni);
+        bool w2 = write_text_file(PAYLOADS_INI_USER_PATH, newIni);
+        return w1 || w2;
     }
 
     bool modified = false;
@@ -159,8 +146,9 @@ static bool update_payloads_ini() {
     }
 
     if (modified) {
-        write_text_file(PAYLOADS_INI_PATH, content);
-        write_text_file(PAYLOADS_INI_USER_PATH, content);
+        bool w1 = write_text_file(PAYLOADS_INI_PATH, content);
+        bool w2 = write_text_file(PAYLOADS_INI_USER_PATH, content);
+        return w1 || w2;
     }
     return true;
 }
@@ -357,11 +345,9 @@ InstallResult Installer::runInstallation(bool isUpdate) {
         return res;
     }
 
-    // 3. Write payload to destination (overwriting existing file with latest version)
-    sceKernelUnlink(TARGET_PAYLOAD_PATH);
-    sceKernelUnlink(TARGET_USER_PAYLOAD_PATH);
-    bool write1 = write_binary_file(TARGET_PAYLOAD_PATH, payloadData.data(), payloadData.size());
-    bool write2 = write_binary_file(TARGET_USER_PAYLOAD_PATH, payloadData.data(), payloadData.size());
+    // 3. Write payload to destination (the old version stays in place until the new one is complete)
+    bool write1 = replace_file(TARGET_PAYLOAD_PATH, payloadData.data(), payloadData.size(), 0777);
+    bool write2 = replace_file(TARGET_USER_PAYLOAD_PATH, payloadData.data(), payloadData.size(), 0777);
     res.payloadCopied = (write1 || write2);
     if (!res.payloadCopied) {
         res.detailMessage = "Failed to write payload to /data/payloads/onefamily.bin";

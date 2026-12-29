@@ -2,6 +2,38 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [Unreleased]
+
+> Fixes from a full review of the code. Checked with host tests only, not on a console.
+
+### Controllers
+- **Xbox 360 Wireless Receiver**: Switching the pad off with a button or stick held no longer leaves that input pressed.
+- **L2/R2 Remapping**: The analog value now follows the rule (USB and DualSense). A remapped or disabled trigger still worked in games that read the analog axis.
+- **Xbox One / Series**: A very short tap can no longer stay pressed until the next report. The Guide button now follows the remap rules and no longer releases a held View button.
+- **Switch Pro Clones**: Pressing L + R (or Y + R) on pads that send short reports no longer drops the report.
+- **DualSense Bluetooth Start**: If `/dev/bt` is not ready after boot or Rest Mode, OneFamily tries again for about one minute instead of giving up until the next restart.
+- **Latency with USB and Bluetooth Together**: An idle USB controller no longer holds up a Bluetooth DualSense for up to 16 ms.
+- **Interrupted Connections**: A controller that disappears while starting is released completely and no longer shown as connected.
+- **`disable_speaker`**: Applied when a USB DualShock 4 connects, not only at the first vibration.
+- **Malformed HID Descriptors**: Can no longer block the daemon.
+
+### Settings
+- **Hand-Made Settings Kept**: The app no longer removes `mode` and `guide_action`, or rounds `stick_deadzone` and `trigger_threshold`, at every save and update. HID profiles keep their axes, inversion and `rumble_gain`, and a button set to None stays None.
+- **No Fallback to Defaults While Saving**: The daemon could read the file while the app was rewriting it and use the defaults for a moment. Files are now replaced in one step.
+- **Limits**: `trigger_threshold = 0` no longer keeps L2/R2 pressed, and a very high `stick_deadzone` no longer inverts the stick or stops the daemon. Comments after a value are accepted.
+
+### Companion App
+- **Update Download**: An incomplete PKG is now rejected instead of being reported as complete.
+- **Installation**: The old payload stays in place until the new one is complete. An unreadable `payloads.ini` is no longer replaced, which removed the other payloads from the list, and write errors are shown.
+- **Drift Calibration**: It measured the stick after the deadzone and suggested a value that was too low. The result is now applied at once.
+- **Remap HID**: Swapping two different controllers no longer edits the profile of the first one.
+- **Text**: Accented letters and bullets are displayed correctly.
+
+### Diagnostics
+- **Link Fields on FW 9.00 and 13.52 (Issues #120, #125)**: The fields added in v1.2.5-beta3 were never logged on these two firmwares.
+
+---
+
 ## [v1.2.5-beta3] - Pre-release (2026-12-28)
 
 ### Diagnostics

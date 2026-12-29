@@ -477,9 +477,11 @@ bool PkgUpdater::download_file(const std::string& initialUrl, const std::string&
         // Status is 200 OK! Proceed with download stream
         int contentLengthType = 0;
         uint64_t contentLength = 0;
+        bool lengthKnown = false;
         sceHttpGetResponseContentLength(req, &contentLengthType, &contentLength);
         if (contentLengthType == ORBIS_HTTP_CONTENTLEN_EXIST && contentLength > 0) {
             expectedSize = contentLength;
+            lengthKnown = true;
         }
         updater_log("[UPDATER] 200 OK. ContentLength=%llu. Saving to %s\n", (unsigned long long)expectedSize, tempDest.c_str());
 
@@ -540,9 +542,12 @@ bool PkgUpdater::download_file(const std::string& initialUrl, const std::string&
         updater_log("[UPDATER] Download loop finished. totalReceived=%llu, downloadOk=%d\n",
                     (unsigned long long)totalReceived, (int)downloadOk);
 
+        // A connection closed early also ends with a 0-byte read: compare with the announced length
+        if (lengthKnown && totalReceived != contentLength) downloadOk = false;
+
         if (!downloadOk || totalReceived < 1024 * 1024) { // Minimum check (> 1MB for PKG)
-            updater_log("[UPDATER] Validation failed (totalReceived=%llu < 1MB). Removing %s\n",
-                        (unsigned long long)totalReceived, tempDest.c_str());
+            updater_log("[UPDATER] Validation failed (received %llu of %llu bytes). Removing %s\n",
+                        (unsigned long long)totalReceived, (unsigned long long)expectedSize, tempDest.c_str());
             unlink(tempDest.c_str());
             return false;
         }

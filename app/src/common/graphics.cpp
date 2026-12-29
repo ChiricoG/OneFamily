@@ -380,20 +380,41 @@ static const CachedGlyph* get_cached_glyph(FT_Face face, unsigned char ch)
 	return &cg;
 }
 
+// Next character of a UTF-8 string as Latin-1 (the glyph cache has 256 entries); other characters become '?'
+static unsigned char next_char(const char *txt, size_t *pos)
+{
+	const unsigned char *s = (const unsigned char *)txt + *pos;
+	int extra = s[0] >= 0xF0 ? 3 : s[0] >= 0xE0 ? 2 : s[0] >= 0xC0 ? 1 : 0;
+	unsigned int code = extra == 3 ? (s[0] & 0x07) : extra == 2 ? (s[0] & 0x0F) : extra == 1 ? (s[0] & 0x1F) : s[0];
+	for (int i = 1; i <= extra; i++)
+	{
+		if ((s[i] & 0xC0) != 0x80) // not UTF-8
+		{
+			*pos += 1;
+			return s[0];
+		}
+		code = (code << 6) | (s[i] & 0x3F);
+	}
+	*pos += 1 + extra;
+	if (code == 0x2022) return 0xB7; // bullet
+	return code < 256 ? (unsigned char)code : '?';
+}
+
 int Scene2D::GetTextWidth(const char *txt, FT_Face face)
 {
 	if (!txt || !face) return 0;
 	int totalWidth = 0;
 	int lineWidth = 0;
-	for (size_t i = 0; txt[i] != '\0'; i++)
+	for (size_t i = 0; txt[i] != '\0'; )
 	{
-		if (txt[i] == '\n')
+		unsigned char ch = next_char(txt, &i);
+		if (ch == '\n')
 		{
 			if (lineWidth > totalWidth) totalWidth = lineWidth;
 			lineWidth = 0;
 			continue;
 		}
-		const CachedGlyph* cg = get_cached_glyph(face, (unsigned char)txt[i]);
+		const CachedGlyph* cg = get_cached_glyph(face, ch);
 		if (cg)
 		{
 			lineWidth += cg->advanceX;
@@ -410,16 +431,17 @@ void Scene2D::DrawText(char *txt, FT_Face face, int startX, int startY, Color bg
 	int yOffset = 0;
 	size_t len = strlen(txt);
 
-	for (size_t n = 0; n < len; n++)
+	for (size_t n = 0; n < len; )
 	{
-		if (txt[n] == '\n')
+		unsigned char ch = next_char(txt, &n);
+		if (ch == '\n')
 		{
 			xOffset = 0;
 			yOffset += (face->size ? (face->size->metrics.height >> 6) : 24);
 			continue;
 		}
 
-		const CachedGlyph* cg = get_cached_glyph(face, (unsigned char)txt[n]);
+		const CachedGlyph* cg = get_cached_glyph(face, ch);
 		if (!cg || !cg->loaded) continue;
 
 		if (cg->width > 0 && cg->rows > 0 && !cg->buffer.empty())

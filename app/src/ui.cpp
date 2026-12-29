@@ -140,8 +140,8 @@ bool UI::init(Scene2D* scene) {
                 cached_bg[i] = 0x80000000 | (r << 16) | (g << 8) | b;
             }
         }
-        stbi_image_free(data);
     }
+    if (data) stbi_image_free(data);
 
     psBg.init();
 

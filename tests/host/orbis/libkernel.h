@@ -1,0 +1,21 @@
+// Minimal stand-in for the OpenOrbis header, used by app_config.cpp on Linux. Paths go below a test folder.
+#pragma once
+#include <fcntl.h>
+#include <stdint.h>
+#include <string>
+#include <strings.h>
+#include <unistd.h>
+#include <stdio.h>
+#include <sys/stat.h>
+extern std::string g_root;
+extern bool g_fail_write;
+static inline std::string host_path(const char* p) { return g_root + p; }
+static inline int sceKernelOpen(const char* p, int f, int m) { return open(host_path(p).c_str(), f, m); }
+static inline int sceKernelClose(int fd) { return close(fd); }
+static inline ssize_t sceKernelRead(int fd, void* b, size_t n) { return read(fd, b, n); }
+static inline ssize_t sceKernelWrite(int fd, const void* b, size_t n) { return g_fail_write ? -1 : write(fd, b, n); }
+static inline int sceKernelUnlink(const char* p) { return unlink(host_path(p).c_str()); }
+static inline int host_rename(const char* a, const char* b) { return rename(host_path(a).c_str(), host_path(b).c_str()); }
+static inline int host_mkdir(const char* p, mode_t m) { return mkdir(host_path(p).c_str(), m); }
+#define rename host_rename
+#define mkdir host_mkdir

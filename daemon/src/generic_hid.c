@@ -217,6 +217,8 @@ static int parse_descriptor(GenericHidContext *g, const uint8_t *d, int n) {
             case 2: umax = (uint32_t)val; has_range = 1; break;
             }
         } else if (type == 0) { /* main */
+            // Broken descriptor: such a field cannot fit in a report, and size * count could overflow
+            if (gl.size > MAX_REPORT_BITS || gl.count > MAX_REPORT_BITS) return 0;
             if (tag == 10) { /* Collection */
                 uint16_t page = gl.page;
                 uint32_t usage = (nusages > 0) ? usages[0] : 0;

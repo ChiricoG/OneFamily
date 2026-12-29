@@ -1,4 +1,5 @@
 #include "hid_profile.h"
+#include "file_util.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -146,6 +147,7 @@ bool HidProfile::read_status(HidStatus& out) {
 void HidProfile::reset_defaults(int nbuttons) {
     max_buttons = (nbuttons >= 14 && nbuttons <= 32) ? nbuttons : 16;
     custom_rumble = "auto";
+    extra_lines.clear();
     for (int i = 0; i < ACT_COUNT; i++) {
         assignments[i] = 0;
     }
@@ -219,6 +221,7 @@ bool HidProfile::load(uint16_t vid, uint16_t pid, int nbuttons) {
     if (bytes_read <= 0) return false;
     buf[bytes_read] = '\0';
 
+    bool from_file[ACT_COUNT] = { false };
     char* line = strtok(buf, "\r\n");
     while (line != NULL) {
         std::string s = trim(line);
@@ -233,16 +236,28 @@ bool HidProfile::load(uint16_t vid, uint16_t pid, int nbuttons) {
 
                 unsigned btn = 0;
                 if (sscanf(k.c_str(), "button%u", &btn) == 1 && btn >= 1 && btn <= 32) {
+                    // The file decides what this button does: a default for the same button no longer applies,
+                    // otherwise "none" would come back as the default action
+                    for (int a = 0; a < ACT_COUNT; a++) {
+                        if (assignments[a] == (int)btn && !from_file[a]) assignments[a] = 0;
+                    }
                     for (int a = 0; a < ACT_COUNT; a++) {
                         if (strcasecmp(v.c_str(), ACTIONS[a].key_name) == 0 ||
                             (a == ACT_SHARE && strcasecmp(v.c_str(), "share") == 0)) {
                             assignments[a] = (int)btn;
+                            from_file[a] = true;
                         }
                     }
                 } else if (strcasecmp(k.c_str(), "rumble") == 0 ||
                            strcasecmp(k.c_str(), "rumble_report") == 0) {
                     custom_rumble = v;
+                } else if (strncasecmp(k.c_str(), "button", 6) != 0 && strcasecmp(k.c_str(), "name") != 0 &&
+                           strcasecmp(k.c_str(), "vendor_id") != 0 && strcasecmp(k.c_str(), "product_id") != 0 &&
+                           extra_lines.size() + s.size() < 1024) {
+                    extra_lines += s + "\n";
                 }
+            } else if (strncmp(s.c_str(), "invert ", 7) == 0 && extra_lines.size() + s.size() < 1024) {
+                extra_lines += s + "\n"; // old syntax, still read by the daemon
             }
         }
         line = strtok(NULL, "\r\n");
@@ -284,9 +299,8 @@ bool HidProfile::save(uint16_t vid, uint16_t pid, const std::string& name) {
         len += snprintf(out + len, sizeof(out) - len, "button%d = %s\n", b, target);
     }
 
-    // Default axes & invert
-    len += snprintf(out + len, sizeof(out) - len,
-        "\n[Axes]\n"
+    // Keep the axes of the loaded profile, or write the default ones
+    len += snprintf(out + len, sizeof(out) - len, "\n[Axes]\n%s", !extra_lines.empty() ? extra_lines.c_str() :
         "lx = x\n"
         "ly = y\n"
         "rx = z\n"
@@ -308,27 +322,12 @@ bool HidProfile::save(uint16_t vid, uint16_t pid, const std::string& name) {
         );
     }
 
-    bool w1 = false, w2 = false;
+    if (len <= 0 || len >= (int)sizeof(out)) return false;
     char path[128];
     snprintf(path, sizeof(path), "/data/onefamily/controllers/%04X_%04X.ini", vid, pid);
-    int fd1 = sceKernelOpen(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd1 >= 0) {
-        if (len > 0) {
-            ssize_t wr = sceKernelWrite(fd1, out, (size_t)len);
-            if (wr == len) w1 = true;
-        }
-        sceKernelClose(fd1);
-    }
-
+    bool w1 = replace_file(path, out, (size_t)len);
     snprintf(path, sizeof(path), "/user/data/onefamily/controllers/%04X_%04X.ini", vid, pid);
-    int fd2 = sceKernelOpen(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd2 >= 0) {
-        if (len > 0) {
-            ssize_t wr = sceKernelWrite(fd2, out, (size_t)len);
-            if (wr == len) w2 = true;
-        }
-        sceKernelClose(fd2);
-    }
+    bool w2 = replace_file(path, out, (size_t)len);
 
     if (!w1 && !w2) return false;
 

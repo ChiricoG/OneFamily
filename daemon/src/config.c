@@ -102,9 +102,7 @@ static int str_case_eq(const char *a, const char *b) {
 void daemon_config_load(DaemonConfig *cfg) {
     if (!cfg) return;
 
-    daemon_config_init_defaults(cfg);
-    // Always keep global g_config synced with defaults even if no INI file exists yet
-    g_config = *cfg;
+    static bool s_loaded = false;
 
     int fd = daemon_sys_open(ONEFAMILY_CONFIG_PATH, O_RDONLY, 0);
     if (fd < 0) {
@@ -123,6 +121,9 @@ void daemon_config_load(DaemonConfig *cfg) {
         fd = daemon_sys_open(XBOX_CONFIG_PATH_USER, O_RDONLY, 0);
     }
     if (fd < 0) {
+        // No INI file: defaults, also in the global copy
+        daemon_config_init_defaults(cfg);
+        g_config = *cfg;
         return;
     }
 
@@ -132,8 +133,15 @@ void daemon_config_load(DaemonConfig *cfg) {
     daemon_sys_close(fd);
 
     if (bytes_read <= 0) {
+        // The Companion App may be rewriting the file right now: keep what is in use
+        if (!s_loaded) {
+            daemon_config_init_defaults(cfg);
+            g_config = *cfg;
+        }
         return;
     }
+    s_loaded = true;
+    daemon_config_init_defaults(cfg);
 
     char *line = buf;
     char *next_line = NULL;
@@ -155,6 +163,12 @@ void daemon_config_load(DaemonConfig *cfg) {
         if (eq) {
             *eq = '\0';
             char *key = trim_whitespace(trimmed);
+            for (char *c = eq + 1; *c; c++) {
+                if (*c == '#' || *c == ';') { // comment after the value
+                    *c = '\0';
+                    break;
+                }
+            }
             char *val = trim_whitespace(eq + 1);
 
             if (str_case_eq(key, "mode") || str_case_eq(key, "player_slot") || str_case_eq(key, "slot")) {
@@ -199,7 +213,7 @@ void daemon_config_load(DaemonConfig *cfg) {
                 cfg->stick_deadzone = (uint8_t)dz;
             } else if (str_case_eq(key, "trigger_threshold")) {
                 int tt = parse_int(val, 30);
-                if (tt < 0) tt = 0;
+                if (tt < 1) tt = 1; // 0 would keep L2/R2 pressed all the time
                 if (tt > 255) tt = 255;
                 cfg->trigger_threshold = (uint8_t)tt;
             } else if (str_case_eq(key, "swap_triggers_bumpers")) {

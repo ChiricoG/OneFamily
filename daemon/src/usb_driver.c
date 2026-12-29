@@ -168,6 +168,8 @@ typedef struct {
     uint32_t last_switch_buttons, last_stadia_buttons;
     int last_guide_pressed;
     uint8_t xboxone_guide;
+    XboxOneReport xone_last;    // last input report as sent by the controller
+    bool xone_resend;           // a short tap was held for one frame, the real state still has to be sent
     int consecutive_disconnects, consecutive_transfer_errors, consecutive_timeouts;
     int x360_ep_out_stalls, xone_ep_out_stalls, ds4_ep_out_stalls;
     int x360_wireless_present;
@@ -470,24 +472,30 @@ void usb_driver_load_remap_for_bt(void) {
     }
 }
 
+// All rules see the original state, so two buttons can be swapped. L2/R2 are analog too: the value has to
+// follow the rule, otherwise a remapped or disabled trigger still acts in games that read the analog axis.
+static void apply_remap_rules(const ButtonRemapRule *rules, int count, OrbisPadData *ds4) {
+    if (count <= 0) return;
+    const uint32_t orig_btns = ds4->buttons;
+    const uint8_t orig_l2 = ds4->analogButtons.l2, orig_r2 = ds4->analogButtons.r2;
+    for (int i = 0; i < count; i++) {
+        ds4->buttons &= ~rules[i].src_bit;
+        if (rules[i].src_bit == DS4_BUTTON_L2) ds4->analogButtons.l2 = 0;
+        if (rules[i].src_bit == DS4_BUTTON_R2) ds4->analogButtons.r2 = 0;
+    }
+    for (int i = 0; i < count; i++) {
+        bool pressed = (orig_btns & rules[i].src_bit) != 0;
+        uint8_t value = pressed ? 255 : 0;
+        if (rules[i].src_bit == DS4_BUTTON_L2 && orig_l2 != 0) value = orig_l2;
+        if (rules[i].src_bit == DS4_BUTTON_R2 && orig_r2 != 0) value = orig_r2;
+        if (pressed) ds4->buttons |= rules[i].dst_bit;
+        if (rules[i].dst_bit == DS4_BUTTON_L2 && value > ds4->analogButtons.l2) ds4->analogButtons.l2 = value;
+        if (rules[i].dst_bit == DS4_BUTTON_R2 && value > ds4->analogButtons.r2) ds4->analogButtons.r2 = value;
+    }
+}
+
 void usb_driver_apply_bt_remap(OrbisPadData* ds4) {
-    if (!ds4 || s_bt_remap_rule_count <= 0) return;
-    uint32_t orig_btns = ds4->buttons;
-    uint32_t new_btns  = orig_btns;
-    for (int i = 0; i < s_bt_remap_rule_count; i++) {
-        new_btns &= ~s_bt_remap_rules[i].src_bit;
-    }
-    for (int i = 0; i < s_bt_remap_rule_count; i++) {
-        if (orig_btns & s_bt_remap_rules[i].src_bit) {
-            new_btns |= s_bt_remap_rules[i].dst_bit;
-            if (s_bt_remap_rules[i].dst_bit == DS4_BUTTON_L2 && ds4->analogButtons.l2 == 0) {
-                ds4->analogButtons.l2 = 255;
-            } else if (s_bt_remap_rules[i].dst_bit == DS4_BUTTON_R2 && ds4->analogButtons.r2 == 0) {
-                ds4->analogButtons.r2 = 255;
-            }
-        }
-    }
-    ds4->buttons = new_btns;
+    if (ds4) apply_remap_rules(s_bt_remap_rules, s_bt_remap_rule_count, ds4);
 }
 
 void usb_driver_reload_remap(void) {
@@ -563,6 +571,8 @@ static void close_controller(void) {
     s_usb->bus = s_usb->address = 0;
     g_usb_state.connected = false;
     s_xboxone_guide = 0;
+    memset(&s_usb->xone_last, 0, sizeof(s_usb->xone_last));
+    s_usb->xone_resend = false;
     s_logged_first_report = 0;
     s_logged_x360_report = 0;
     s_logged_xone_report = 0;
@@ -611,6 +621,21 @@ static void close_controller(void) {
         break;
     }
     usb_select(closed);
+}
+
+// Gives the interfaces back when a controller cannot be used after all
+static void abandon_claim(libusb_device_handle *h) {
+    if (p_sceUsbdReleaseInterface) {
+        if (s_claimed_kbd_interface >= 0) p_sceUsbdReleaseInterface(h, s_claimed_kbd_interface);
+        if (g_claimed_interface >= 0) p_sceUsbdReleaseInterface(h, g_claimed_interface);
+    }
+    p_sceUsbdClose(h);
+    s_claimed_kbd_interface = -1;
+    g_claimed_interface = -1;
+    g_dev_handle = NULL;
+    g_cur_dev = NULL;
+    s_usb->bus = s_usb->address = 0;
+    g_usb_state.connected = false;
 }
 
 static int send_init_packet(const uint8_t* pkt, int len) {
@@ -1635,7 +1660,6 @@ static int scan_and_open(void) {
 
                     const char* friendly_name = controller_friendly_name(det.type, desc.idVendor, desc.idProduct);
                     load_controller_remap_ini(desc.idVendor, desc.idProduct);
-                    write_connected_status();
 
                     daemon_log(LOG_LEVEL_INFO, "Controller claimed: %s (VID:0x%04X PID:0x%04X, EP_IN:0x%02X, EP_OUT:0x%02X, interval=%dms, wireless=%d)",
                                friendly_name, desc.idVendor, desc.idProduct, det.ep_in, det.ep_out, det.bInterval, det.is_wireless);
@@ -1708,10 +1732,11 @@ static int scan_and_open(void) {
                             int transferred_out = 0;
                             p_sceUsbdInterruptTransfer(h, det.ep_out, (uint8_t*)&init_out, sizeof(init_out), &transferred_out, 50);
                         }
+                        if (g_daemon_config.disable_speaker) {
+                            usb_driver_send_rumble(0, 0); // carries the speaker volume
+                        }
                     } else if (det.type == CONTROLLER_SWITCH_PRO) {
                         init_switch_pro_controller(h, &desc);
-                    } else if (det.type == CONTROLLER_DS4 && g_daemon_config.disable_speaker) {
-                        usb_driver_send_rumble(0, 0);
                     } else if (det.type == CONTROLLER_GENERIC_HID && desc.idVendor == 0x046D) {
                         // Send initial Logitech lg2ff rumble stop (0xF3) so any latched motor state is cleared on claim
                         usb_driver_send_rumble(0, 0);
@@ -1720,9 +1745,7 @@ static int scan_and_open(void) {
                     // Check if controller is still connected and alive after wake-up/handshake
                     if (p_sceUsbdCheckConnected && p_sceUsbdCheckConnected(h) != 0) {
                         daemon_log(LOG_LEVEL_WARN, "Controller detached during initialization handshake — aborting vpad allocation");
-                        p_sceUsbdClose(h);
-                        g_dev_handle = NULL;
-                        g_usb_state.connected = false;
+                        abandon_claim(h);
                         found = 0;
                         continue;
                     }
@@ -1736,6 +1759,8 @@ static int scan_and_open(void) {
                     if (s_primary.slot >= 0) {
                         vpad_send_data_slot(s_primary.slot, &s_primary.last);
                     }
+
+                    write_connected_status();
 
                     int slot = (s_primary.slot >= 0) ? vpad_get_assigned_slot_num(s_primary.slot) : 1;
                     if (is_twin_usb()) {
@@ -1756,7 +1781,7 @@ static int scan_and_open(void) {
                         daemon_log(LOG_LEVEL_WARN, "Device 0x%04X:0x%04X recognized but ClaimInterface(%d) failed (0x%08X)",
                                    desc.idVendor, desc.idProduct, det.interface_num, claim_ret);
                     }
-                    p_sceUsbdClose(h);
+                    abandon_claim(h);
                 }
             }
         }
@@ -2246,24 +2271,7 @@ static void update_deferred_share_keepalive(UsbPad *pad, uint64_t now_us) {
 
 static void send_pad_input(UsbPad *pad, const OrbisPadData* ds4) {
     OrbisPadData out_ds4 = *ds4;
-    if (s_remap_rule_count > 0) {
-        uint32_t orig_btns = out_ds4.buttons;
-        uint32_t new_btns  = orig_btns;
-        for (int i = 0; i < s_remap_rule_count; i++) {
-            new_btns &= ~s_remap_rules[i].src_bit;
-        }
-        for (int i = 0; i < s_remap_rule_count; i++) {
-            if (orig_btns & s_remap_rules[i].src_bit) {
-                new_btns |= s_remap_rules[i].dst_bit;
-                if (s_remap_rules[i].dst_bit == DS4_BUTTON_L2 && out_ds4.analogButtons.l2 == 0) {
-                    out_ds4.analogButtons.l2 = 255;
-                } else if (s_remap_rules[i].dst_bit == DS4_BUTTON_R2 && out_ds4.analogButtons.r2 == 0) {
-                    out_ds4.analogButtons.r2 = 255;
-                }
-            }
-        }
-        out_ds4.buttons = new_btns;
-    }
+    apply_remap_rules(s_remap_rules, s_remap_rule_count, &out_ds4);
     apply_universal_shortcuts(pad, &out_ds4);
 
     pad->last = out_ds4;
@@ -2274,6 +2282,60 @@ static void send_pad_input(UsbPad *pad, const OrbisPadData* ds4) {
 
 static void handle_pad_input_and_send(const OrbisPadData *ds4) {
     send_pad_input(&s_primary, ds4);
+}
+
+// Linux xpad360w: byte 0 bit 3 marks a presence change of the wireless pad (2-byte packets 08 80 / 08 00).
+// Returns true when the pad went away: the caller must not reuse an older input report after that.
+static bool x360_wireless_presence(const uint8_t *rx, int len) {
+    if (len < 2 || !(rx[0] & 0x08)) return false;
+    int pad_present = (rx[1] & 0x80) ? 1 : 0;
+    if (pad_present != s_x360_wireless_present) {
+        s_x360_wireless_present = pad_present;
+        daemon_log(LOG_LEVEL_INFO, "Xbox 360 Wireless pad %s (slot %d, flags=0x%02X)",
+                   pad_present ? "Connected" : "Disconnected / Idle", rx[0] & 0x03, rx[1]);
+        if (!pad_present) {
+            // Release everything, otherwise the last held button or direction stays pressed
+            OrbisPadData neutral;
+            memset(&neutral, 0, sizeof(neutral));
+            neutral.leftStick.x = neutral.leftStick.y = 128;
+            neutral.rightStick.x = neutral.rightStick.y = 128;
+            neutral.connected = neutral.count = 1;
+            neutral.timestamp = daemon_sys_time_us();
+            s_last_guide_pressed = 0;
+            handle_pad_input_and_send(&neutral);
+        }
+    }
+    return !pad_present;
+}
+
+static void sync_translator_config(void) {
+    // Sync user config settings
+    s_trans_cfg.stick_deadzone = g_daemon_config.stick_deadzone;
+    s_trans_cfg.trigger_threshold = g_daemon_config.trigger_threshold;
+
+    if (g_usb_state.type == CONTROLLER_SWITCH || g_usb_state.type == CONTROLLER_SWITCH_PRO) {
+        s_trans_cfg.swap_ab = (g_daemon_config.switch_positional == 0);
+        s_trans_cfg.swap_xy = (g_daemon_config.switch_positional == 0);
+        s_trans_cfg.invert_left_y = 0;
+        s_trans_cfg.invert_right_y = 0;
+    } else {
+        // Xbox and PlayStation controllers: never swap face buttons (A=Cross, B=Circle, X=Square, Y=Triangle)
+        s_trans_cfg.swap_ab = 0;
+        s_trans_cfg.swap_xy = 0;
+        s_trans_cfg.invert_left_y = 1;
+        s_trans_cfg.invert_right_y = 1;
+    }
+}
+
+// Translates the last Xbox One input report again, with the current Guide state
+static void send_xboxone_state(void) {
+    OrbisPadData ds4;
+    memset(&ds4, 0, sizeof(ds4));
+    s_usb->xone_resend = false;
+    sync_translator_config();
+    translator_convert_xboxone(&s_usb->xone_last, &ds4, &s_trans_cfg);
+    if (s_xboxone_guide) ds4.buttons |= get_guide_button_mask();
+    handle_pad_input_and_send(&ds4);
 }
 
 static void keep_usb_pad_alive(UsbPad *pad, uint64_t now, bool neutral) {
@@ -2497,8 +2559,8 @@ static void poll_controller(int active) {
     }
     // Timeout: 8ms for high-polling (bInterval < 4ms) and Xbox One, 16ms for standard 125Hz/250Hz controllers (as in v1.2.1)
     int poll_timeout_ms = (g_usb_state.type == CONTROLLER_XBOXONE || (g_usb_state.bInterval > 0 && g_usb_state.bInterval < 4)) ? 8 : 16;
-    if (active > 1) {
-        // Controllers are read in turn: an idle one must not hold back the others for longer than it
+    if (active > 1 || bt_driver_is_connected()) {
+        // USB and Bluetooth controllers are read in turn: an idle one must not hold back the others for longer than it
         // takes to be polled once.
         int turn_ms = (g_usb_state.bInterval > 0 ? g_usb_state.bInterval : 4) + 2;
         if (turn_ms > 10) turn_ms = 10;
@@ -2512,6 +2574,7 @@ static void poll_controller(int active) {
     // Only drain already-queued packets when initial xfer completed fast (< 2000 us),
     // and abort immediately if a drain xfer approaches its timeout (>= 400 us) so we never block waiting for future frames.
     bool is_high_polling = (g_usb_state.bInterval > 0 && g_usb_state.bInterval < 4);
+    bool xone_burst = false;
     bool should_drain = (is_high_polling || g_usb_state.type == CONTROLLER_XBOXONE);
     if (ret == 0 && should_drain && xfer_dur_us < 2000ULL &&
         ((g_usb_state.type == CONTROLLER_XBOX360 && transferred >= 14) ||
@@ -2535,11 +2598,9 @@ static void poll_controller(int active) {
                             transferred = next_transferred;
                         } else {
                             // Non-input RF report (keepalive 0x00, status 0x0F, announce, etc.)
-                            if (next_rx[0] & 0x08) {
-                                s_x360_wireless_present = (next_rx[1] & 0x80) ? 1 : 0;
-                            }
+                            bool pad_gone = x360_wireless_presence(next_rx, next_transferred);
                             // Only overwrite rx if rx is not already holding a valid input report
-                            if (!(transferred >= 24 && rx[1] == 0x01 && rx[4] == XBOX360_REPORT_INPUT)) {
+                            if (pad_gone || !(transferred >= 24 && rx[1] == 0x01 && rx[4] == XBOX360_REPORT_INPUT)) {
                                 memcpy(rx, next_rx, next_transferred);
                                 transferred = next_transferred;
                             }
@@ -2602,6 +2663,8 @@ static void poll_controller(int active) {
         // Analog sticks and triggers remain at the newest real-time snapshot,
         // while any button or D-pad tap that occurred during the burst is guaranteed to be held for this 4ms frame.
         if (g_usb_state.type == CONTROLLER_XBOXONE && rx[0] == XBOXONE_REPORT_INPUT && transferred >= 6) {
+            memcpy(&s_usb->xone_last, rx, transferred < (int)sizeof(XboxOneReport) ? (size_t)transferred : sizeof(XboxOneReport));
+            xone_burst = (xone_burst_btn_low & ~rx[4]) || (xone_burst_btn_high & ~rx[5]);
             rx[4] |= xone_burst_btn_low;
             rx[5] |= xone_burst_btn_high;
         }
@@ -2620,21 +2683,10 @@ static void poll_controller(int active) {
         OrbisPadData ds4;
         memset(&ds4, 0, sizeof(ds4));
 
-        // Sync user config settings
-        s_trans_cfg.stick_deadzone = g_daemon_config.stick_deadzone;
-        s_trans_cfg.trigger_threshold = g_daemon_config.trigger_threshold;
+        sync_translator_config();
 
-        if (g_usb_state.type == CONTROLLER_SWITCH || g_usb_state.type == CONTROLLER_SWITCH_PRO) {
-            s_trans_cfg.swap_ab = (g_daemon_config.switch_positional == 0);
-            s_trans_cfg.swap_xy = (g_daemon_config.switch_positional == 0);
-            s_trans_cfg.invert_left_y = 0;
-            s_trans_cfg.invert_right_y = 0;
-        } else {
-            // Xbox and PlayStation controllers: never swap face buttons (A=Cross, B=Circle, X=Square, Y=Triangle)
-            s_trans_cfg.swap_ab = 0;
-            s_trans_cfg.swap_xy = 0;
-            s_trans_cfg.invert_left_y = 1;
-            s_trans_cfg.invert_right_y = 1;
+        if (g_usb_state.type == CONTROLLER_XBOX360 && g_usb_state.is_wireless) {
+            x360_wireless_presence(rx, transferred);
         }
 
         if (g_usb_state.type == CONTROLLER_XBOX360 && transferred >= 14) {
@@ -2648,25 +2700,6 @@ static void poll_controller(int active) {
             Xbox360Report temp_report;
 
             if (g_usb_state.is_wireless) {
-                // Linux xpad360w: byte 0 bit 3 (rx[0] & 0x08) indicates a presence change event
-                if (rx[0] & 0x08) {
-                    int pad_present = (rx[1] & 0x80) ? 1 : 0;
-                    if (pad_present != s_x360_wireless_present) {
-                        s_x360_wireless_present = pad_present;
-                        daemon_log(LOG_LEVEL_INFO, "Xbox 360 Wireless pad %s (slot %d, flags=0x%02X)",
-                                   pad_present ? "Connected" : "Disconnected / Idle", rx[0] & 0x03, rx[1]);
-                        if (!pad_present) {
-                            // Reset virtual pad to neutral state when wireless pad disconnects or sleeps
-                            memset(&ds4, 0, sizeof(ds4));
-                            ds4.leftStick.x = 128;
-                            ds4.leftStick.y = 128;
-                            ds4.rightStick.x = 128;
-                            ds4.rightStick.y = 128;
-                            handle_pad_input_and_send(&ds4);
-                        }
-                    }
-                }
-
                 // Wireless receiver report (4-byte RF/slot header prefix, payload at &rx[4])
                 // Linux xpad360w: ONLY rx[1] == 0x01 indicates a valid controller input report.
                 // Status, keepalive, and announce packets (rx[1] == 0x00, 0x0F, 0xF8) must NOT be parsed as input.
@@ -2715,6 +2748,8 @@ static void poll_controller(int active) {
                                (unsigned)xone_ptr->left_trigger, (unsigned)xone_ptr->right_trigger);
                     s_logged_xone_report++;
                 }
+                if (!xone_burst) memcpy(&s_usb->xone_last, xone_ptr, sizeof(XboxOneReport));
+                s_usb->xone_resend = xone_burst;
                 translator_convert_xboxone(xone_ptr, &ds4, &s_trans_cfg);
                 if (s_xboxone_guide) {
                     ds4.buttons |= get_guide_button_mask();
@@ -2737,14 +2772,7 @@ static void poll_controller(int active) {
                                guide_pressed ? "PRESSED" : "RELEASED", gval, transferred, get_guide_button_mask());
                 }
                 s_xboxone_guide = guide_pressed;
-                s_primary.last.buttons &= ~(DS4_BUTTON_PS | DS4_BUTTON_TOUCHPAD | DS4_BUTTON_SHARE);
-                if (s_xboxone_guide) {
-                    s_primary.last.buttons |= get_guide_button_mask();
-                }
-                s_primary.last.timestamp = daemon_sys_time_us();
-                if (s_primary.slot >= 0) {
-                    vpad_send_data_slot(s_primary.slot, &s_primary.last);
-                }
+                send_xboxone_state();
             } else {
                 // Handle general GIP control / status / announce packets requiring host ACK
                 if (transferred >= 3 && ((rx[1] & 0x10) || (rx[1] & 0x01))) {
@@ -2776,27 +2804,26 @@ static void poll_controller(int active) {
                 s_logged_sw_report++;
             }
 
-            if (rx[0] == 0x30 || rx[0] == 0x21 || rx[0] == 0x31) {
-                if (transferred >= 12) {
-                    SwitchFullReport sw_pkt;
-                    const SwitchFullReport* sw_ptr = (const SwitchFullReport*)rx;
-                    if (transferred < (int)sizeof(SwitchFullReport) || rx[0] == 0x21) {
-                        memset(&sw_pkt, 0, sizeof(sw_pkt));
-                        memcpy(&sw_pkt, rx, transferred < (int)sizeof(sw_pkt) ? transferred : sizeof(sw_pkt));
-                        if (transferred < 25 || rx[0] == 0x21) {
-                            memset(sw_pkt.imu_data, 0, sizeof(sw_pkt.imu_data));
-                        }
-                        sw_ptr = &sw_pkt;
+            // Short reports have no ID: there the same values are buttons (0x30 = L + R)
+            if (transferred >= 12 && (rx[0] == 0x30 || rx[0] == 0x21 || rx[0] == 0x31)) {
+                SwitchFullReport sw_pkt;
+                const SwitchFullReport* sw_ptr = (const SwitchFullReport*)rx;
+                if (transferred < (int)sizeof(SwitchFullReport) || rx[0] == 0x21) {
+                    memset(&sw_pkt, 0, sizeof(sw_pkt));
+                    memcpy(&sw_pkt, rx, transferred < (int)sizeof(sw_pkt) ? transferred : sizeof(sw_pkt));
+                    if (transferred < 25 || rx[0] == 0x21) {
+                        memset(sw_pkt.imu_data, 0, sizeof(sw_pkt.imu_data));
                     }
-                    translator_convert_switch_pro(sw_ptr, &ds4, &s_trans_cfg);
-
-                    if (ds4.buttons != s_last_sw_btn) {
-                        s_last_sw_btn = ds4.buttons;
-                        daemon_log(LOG_LEVEL_INFO, "Switch Pro buttons active: 0x%08X", ds4.buttons);
-                    }
-
-                    handle_pad_input_and_send(&ds4);
+                    sw_ptr = &sw_pkt;
                 }
+                translator_convert_switch_pro(sw_ptr, &ds4, &s_trans_cfg);
+
+                if (ds4.buttons != s_last_sw_btn) {
+                    s_last_sw_btn = ds4.buttons;
+                    daemon_log(LOG_LEVEL_INFO, "Switch Pro buttons active: 0x%08X", ds4.buttons);
+                }
+
+                handle_pad_input_and_send(&ds4);
             } else if (rx[0] == 0x3F && transferred >= sizeof(SwitchSimpleReport)) {
                 const SwitchSimpleReport* simple = (const SwitchSimpleReport*)rx;
                 SwitchInputOnlyReport sw_fallback;
@@ -2953,6 +2980,9 @@ static void poll_controller(int active) {
                 // Controller is still present on the bus, just idle
                 s_consecutive_timeouts = 0;
             }
+
+            // The controller sends reports only when something changes: end a tap that was held for one frame
+            if (s_usb->xone_resend) send_xboxone_state();
 
             // Normal USB interrupt timeout: keep 250 Hz stream alive with last known state
             uint64_t now_to = daemon_sys_time_us();

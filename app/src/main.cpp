@@ -197,6 +197,7 @@ int main() {
     HidProfile::read_status(hidStatus);
     HidProfile hidProfile;
     bool hidLoaded = false;
+    uint16_t hidLoadedVid = 0, hidLoadedPid = 0;
     int remapSelectedRow = 0;
     bool remapTestMode = false;
 
@@ -323,7 +324,10 @@ int main() {
         bool hasHid = (hidStatus.connected && isHidType);
         bool hasDualSense = (hidStatus.connected && (hidStatus.type == "dualsense_bt" || hidStatus.type == "dualsense" || (hidStatus.vid == 0x054C && (hidStatus.pid == 0x0CE6 || hidStatus.pid == 0x0DF2))));
 
-        if (hasHid && !hidLoaded) {
+        // Another HID controller may take the place of the first one: never edit or save the wrong profile
+        if (hasHid && (!hidLoaded || hidStatus.vid != hidLoadedVid || hidStatus.pid != hidLoadedPid)) {
+            hidLoadedVid = hidStatus.vid;
+            hidLoadedPid = hidStatus.pid;
             hidProfile.load(hidStatus.vid, hidStatus.pid, hidStatus.nbuttons);
             hidLoaded = true;
         } else if (!hasHid) {
@@ -509,6 +513,7 @@ int main() {
                     if (tester.calib.completed) {
                         cfg.deadzone_index = tester.calib.suggestedIndex;
                         if (configMgr.save()) {
+                            notify_daemon_reload();
                             toastText = "Deadzone auto-calibrated & saved!";
                             toastFrames = 180;
                         }
@@ -567,7 +572,13 @@ int main() {
                     tester.calib.completed = true;
 
                     // Find smallest deadzone >= (maxNoise + 2) in DEADZONE_VALUES
-                    int needed = tester.calib.maxNoise + 2;
+                    // The daemon has already applied the current deadzone: with no movement left, the current
+                    // value is enough (a lower one could bring the drift back). Otherwise undo its scaling.
+                    int activeDz = cfg.deadzone_raw >= 0 ? cfg.deadzone_raw : ConfigManager::DEADZONE_VALUES[cfg.deadzone_index];
+                    int needed = activeDz;
+                    if (tester.calib.maxNoise > 0) {
+                        needed = activeDz + (tester.calib.maxNoise * (127 - activeDz) + 126) / 127 + 2;
+                    }
                     int bestIdx = 0;
                     for (size_t i = 0; i < ConfigManager::DEADZONE_VALUES.size(); i++) {
                         if (ConfigManager::DEADZONE_VALUES[i] >= needed) {
@@ -735,8 +746,10 @@ int main() {
 
             // In Info tab: SQUARE re-runs installation & ensures files/autoboot are up-to-date
             if (justPressed & ORBIS_PAD_BUTTON_SQUARE) {
-                Installer::runInstallation();
-                toastText = "OneFamily reinstalled to /data/payloads/onefamily.bin";
+                InstallResult reinstall = Installer::runInstallation();
+                bool reinstalled = reinstall.payloadCopied && reinstall.autobootConfigured;
+                toastText = reinstalled ? "OneFamily reinstalled to /data/payloads/onefamily.bin"
+                                        : "Reinstall failed: " + reinstall.detailMessage;
                 toastFrames = 180;
             }
 

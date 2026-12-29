@@ -22,7 +22,9 @@ int daemon_sys_mkdir(const char *p, int m) { return 0; }
 static bool requested;
 static uint32_t exported;
 static bool *marker(const char *p) { return strstr(p, "pending") ? &pending : strstr(p, "blocked") ? &blocked : strstr(p, "request") ? &requested : NULL; }
+static int bt_opens;
 int daemon_sys_open(const char *p, int flags, int mode) {
+    if (!strcmp(p, "/dev/bt")) { bt_opens++; return -1; }
     if (strstr(p, "bthid_1100.bin")) return 9;
     bool *m = marker(p);
     if (!m) return -1;
@@ -36,6 +38,18 @@ int daemon_sys_write(int fd, const void *b, size_t n) {
 }
 int daemon_sys_unlink(const char *p) { bool *m = marker(p); if (m) *m = false; return 0; }
 void usb_driver_load_remap_for_bt(void) {}
+void usb_driver_apply_bt_remap(OrbisPadData *d) {}
+int daemon_sys_read(int fd, void *b, size_t n) { return -35; }
+long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { return 0; }
+int daemon_kernel_get_handle(void) { return 1; }
+static int sw_version(void *p) { ((uint32_t *)p)[9] = s_current_fw_bcd << 16; return 0; }
+int daemon_sys_dlsym(int h, const char *n, void **o) { *o = sw_version; return 0; }
+int vpad_ensure_subsystem(void) { return 0; }
+int vpad_get_assigned_slot_num(int s) { return 1; }
+void vpad_reactivate_slot(int s) {}
+int vpad_slot_open_dev(VPadSource s, uint64_t k, int *slot) { return -1; }
+int vpad_send_data_slot(int s, const OrbisPadData *d) { return 0; }
+void vpad_slot_close(int s) {}
 long daemon_syscall(long n, ...) {
     va_list v; va_start(v, n); long a = va_arg(v, long), b = va_arg(v, long); va_end(v);
     if (n == SYS_SYNC || n == SYS_FSYNC) { synced++; return 0; }
@@ -131,6 +145,18 @@ int main(int argc, char **argv) {
     g_daemon_config.dualsense_bt_mode = 1; ext_guard_refresh(); assert(!blocked);       // user changed the option
     g_daemon_config.dualsense_bt_mode = 2; ext_guard_refresh();
     assert(apply_controller_capacity(&dev, 0) == 0 && pending);
+
+    // /dev/bt not ready: a limited number of new attempts, 3 s apart, none after a shutdown
+    s_current_fw_bcd = 0x0900;
+    assert(bt_driver_init() == -2 && bt_opens == 1);
+    for (int i = 0; i < 1000; i++) { bt_driver_poll_step(); now += 1000; }
+    assert(bt_opens == 1);
+    for (int i = 0; i < 100; i++) { bt_driver_poll_step(); now += 1000000; }
+    assert(bt_opens == 1 + BT_RETRY_COUNT);
+    assert(bt_driver_init() == -2); bt_driver_shutdown(); now += 10000000; bt_driver_poll_step();
+    assert(bt_opens == 2 + BT_RETRY_COUNT);
+    s_current_fw_bcd = 0x0505; assert(bt_driver_init() == -1); now += 10000000; bt_driver_poll_step();
+    assert(bt_opens == 2 + BT_RETRY_COUNT);
     puts("bthid_context: OK");
     return 0;
 }

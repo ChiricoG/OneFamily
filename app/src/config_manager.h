@@ -34,6 +34,11 @@ struct AppConfig {
     int ds_mute_action;     // 0=Default, 1=Touchpad Click
     int ds_speaker_volume;  // 0..100 (Default: 80)
 
+    // Set by hand in the INI file: written back as they are
+    int deadzone_raw;       // Value behind deadzone_index if it is not one of the options, else -1
+    int trigger_raw;        // Same for trigger_index
+    std::string extra;      // Lines with keys the app does not show (e.g. mode, guide_action)
+
     AppConfig() {
         set_defaults();
     }
@@ -58,6 +63,8 @@ struct AppConfig {
         ds_player_leds = 0;
         ds_mute_action = 0;
         ds_speaker_volume = 80;
+        deadzone_raw = trigger_raw = -1;
+        extra.clear();
     }
 };
 

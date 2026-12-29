@@ -89,6 +89,7 @@ private:
     int max_buttons;
     std::string current_path;
     std::string custom_rumble;
+    std::string extra_lines;    // axes, inversion and other settings of the file, kept when saving
 
     static bool file_exists(const char* path);
 };

@@ -55,3 +55,14 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 `speaker_test.c` runs the one-shot speaker test against a simulated `/dev/bt` that enforces the link capacity. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It checks the report layout, CRC, sequence numbers, timing, that the larger limit is only there while an audio report is sent, and that nothing is written on other firmwares, in Safe Mode or when the request file cannot be deleted. It also simulates a link that stays busy for 60 ms after each report, as seen on a console, and a connection that goes silent after two input reports. It cannot tell whether the controller plays the sound.
 
 `gen_speaker_tone.c` generates `daemon/include/speaker_test_tone.h` (needs `libopus-dev`) and checks the result by decoding it.
+
+## Settings host tests
+
+`config_test.c` checks the INI parser of the daemon (an empty file while the app is writing, limits, comments) and the stick deadzone for every setting. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`.
+
+`app_config.cpp` checks the settings and HID profiles written by the Companion App. It needs no SDK: `tests/host` replaces the console functions.
+
+```sh
+g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src tests/app_config.cpp -o /tmp/onefamily-app
+/tmp/onefamily-app
+```

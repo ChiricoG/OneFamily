@@ -58,8 +58,10 @@ uint8_t translator_apply_deadzone(uint8_t value, uint8_t deadzone) {
         return 128;
     }
 
-    int16_t range = 127 - deadzone;
-    int16_t scaled = ((abs_centered - deadzone) * 127) / range;
+    int range = 127 - deadzone;
+    if (range < 1) range = 1;
+    int scaled = ((abs_centered - deadzone) * 127) / range;
+    if (scaled > 127) scaled = (centered < 0) ? 128 : 127; // never wrap to the opposite side
 
     if (centered < 0) {
         return (uint8_t)(128 - scaled);

@@ -1225,21 +1225,31 @@ static int read_link_state(void* thread, struct LinkStateArgs* args) {
     uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
     if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
     struct LinkStateRequest* r = args->request;
-    if (!r->address || !r->ctx_off || !r->lock_off || !r->unlock_off) return 22;
+    if (!r->address || !r->ctx_off || !r->lock_off != !r->unlock_off) return 22;
 
-    int (*lock)(void) = (void*)(base + r->lock_off);
-    int (*unlock)(int) = (void*)(base + r->unlock_off);
-    int rc = lock();
-    if (rc) return rc;
+    // Same rule as controller_capacity: interrupts off where the lock address is not known (FW 9.00, 13.52)
+    int (*lock)(void) = r->lock_off ? (void*)(base + r->lock_off) : NULL;
+    int (*unlock)(int) = r->unlock_off ? (void*)(base + r->unlock_off) : NULL;
+    uint64_t flags = 0;
+    if (lock) {
+        int rc = lock();
+        if (rc) return rc;
+    } else {
+        __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) :: "memory");
+    }
     const uint8_t* context = *(void**)(base + r->ctx_off);
     if (context && ((uint64_t)context >> 48) == 0xFFFF) copy_link_state(context, r);
-    unlock(0);
+    if (unlock) {
+        unlock(0);
+    } else {
+        __asm__ volatile("pushq %0; popfq" :: "r"(flags) : "memory", "cc");
+    }
     return r->count ? 0 : 2;
 }
 
 static void bt_log_link_state(BtDevice *dev, const char *when) {
     uint32_t ctx_off = verified_ctx_off(s_current_fw_bcd);
-    if (!ctx_off || !s_discovered_lock || !s_discovered_unlock) return;
+    if (!ctx_off) return;
     static struct LinkStateRequest req; // written from Ring 0
     memset(&req, 0, sizeof(req));
     req.address = dev->address;
@@ -2068,17 +2078,35 @@ static void bt_check_timeouts(void) {
 // Non-Blocking Polling Step (250 Hz Daemon Loop)
 // -------------------------------------------------------------
 
-void bt_driver_poll_step(void) {
-    if (!s_bt_running || s_bt_fd < 0 || s_bt_queue < 0) return;
+// /dev/bt may not be ready yet right after boot or Rest Mode. Without another attempt the DualSense would
+// stay unusable until the daemon is restarted.
+#define BT_RETRY_COUNT        20
+#define BT_RETRY_INTERVAL_US  3000000ULL
+static int      s_bt_retries_left = 0;
+static uint64_t s_bt_retry_at_us = 0;
+static uint64_t s_last_poll_step_us = 0;
 
+static void bt_driver_reinit(void) {
+    bt_driver_shutdown();
+    bt_driver_init();
+}
+
+void bt_driver_poll_step(void) {
     uint64_t now_us = daemon_sys_time_us();
-    static uint64_t s_last_poll_step_us = 0;
+    if (!s_bt_running || s_bt_fd < 0 || s_bt_queue < 0) {
+        if (s_bt_retries_left <= 0 || now_us < s_bt_retry_at_us) return;
+        int left = s_bt_retries_left - 1;
+        daemon_log(LOG_LEVEL_INFO, "DualSense BT: trying to start again (%d attempts left)", left);
+        s_last_poll_step_us = 0;
+        if (bt_driver_init() != 0 && s_bt_retries_left > left) s_bt_retries_left = left;
+        return;
+    }
+
     if (s_last_poll_step_us != 0 && (now_us - s_last_poll_step_us) > 15000000ULL) {
         daemon_log(LOG_LEVEL_INFO, "DualSense BT: system resume from Rest Mode detected (gap=%llu ms) — reinitializing /dev/bt",
                    (unsigned long long)((now_us - s_last_poll_step_us) / 1000ULL));
         s_last_poll_step_us = now_us;
-        bt_driver_shutdown();
-        bt_driver_init();
+        bt_driver_reinit();
         return;
     }
     s_last_poll_step_us = now_us;
@@ -2184,8 +2212,7 @@ void bt_driver_poll_step(void) {
     long ready = daemon_sys_call6(SYS_KEVENT, s_bt_queue, 0, 0, (long)&event, 1, (long)&timeout);
     if (ready < 0 && ready != -4 /* -EINTR */) {
         daemon_log(LOG_LEVEL_WARN, "DualSense BT: kevent returned %ld — reinitializing /dev/bt after Rest Mode / reset", ready);
-        bt_driver_shutdown();
-        bt_driver_init();
+        bt_driver_reinit();
         return;
     }
     if (ready > 0) {
@@ -2193,8 +2220,7 @@ void bt_driver_poll_step(void) {
         long count = daemon_sys_read(s_bt_fd, buffer, sizeof(buffer));
         if (count < 0 && count != -35 /* -EAGAIN */ && count != -4 /* -EINTR */) {
             daemon_log(LOG_LEVEL_WARN, "DualSense BT: /dev/bt read returned %ld — reinitializing Bluetooth subsystem", count);
-            bt_driver_shutdown();
-            bt_driver_init();
+            bt_driver_reinit();
             return;
         }
         if (count > 0 && count <= (long)sizeof(buffer)) {
@@ -2354,7 +2380,7 @@ void bt_driver_poll_step(void) {
 // Public Subsystem API
 // -------------------------------------------------------------
 
-int bt_driver_init(void) {
+static int bt_driver_start(void) {
     daemon_log(LOG_LEVEL_INFO, "Initializing DualSense Bluetooth Subsystem (up to %d controllers)...", BT_MAX_DEVICES);
     bt_devices_reset();
     ext_guard_refresh();
@@ -2504,7 +2530,21 @@ int bt_driver_init(void) {
     return 0;
 }
 
+int bt_driver_init(void) {
+    int rc = bt_driver_start();
+    // Only the /dev/bt steps are worth repeating (-2 open, -3 kqueue, -4 kevent, -5 subscribe): an unsupported
+    // firmware or a refused kernel patch will not change.
+    if (rc <= -2 && rc >= -5) {
+        s_bt_retries_left = BT_RETRY_COUNT;
+        s_bt_retry_at_us = daemon_sys_time_us() + BT_RETRY_INTERVAL_US;
+    } else {
+        s_bt_retries_left = 0;
+    }
+    return rc;
+}
+
 void bt_driver_shutdown(void) {
+    s_bt_retries_left = 0;
     if (!s_bt_running && s_bt_fd < 0 && !s_bt_registered) return;
 
     daemon_log(LOG_LEVEL_INFO, "Shutting down DualSense Bluetooth Subsystem...");
