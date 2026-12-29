@@ -15,6 +15,7 @@ $CFLAGS = @(
     "--target=x86_64-pc-freebsd12-elf",
     "-fPIC",
     "-funwind-tables",
+    "-mno-red-zone", # parts of bt_driver.c run in Ring 0
     "-fno-delete-null-pointer-checks",
     "-c",
     "-Wall",

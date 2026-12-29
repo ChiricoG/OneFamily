@@ -1,0 +1,137 @@
+// Linux host test for the pairing test (Issues #120, #125, #152, #154): it finds the kernel jump, changes only its
+// displacement and restores it. The code image follows the FW 9.00 disassembly by @MaCHeaMaRoBi in Issue #154.
+// It cannot tell whether the DualSense works afterwards on a console.
+#include <assert.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "../daemon/src/bt_driver.c"
+
+DaemonConfig g_daemon_config;
+PluginConfig g_config;
+static uint64_t now = 1000000;
+static uint8_t image[AOB_SAFE_SCAN_END + 0x1000];
+static bool pending, blocked, readonly_disk, stuck;
+static int synced, notified, writes;
+static char all_log[1 << 16];
+
+void daemon_log(int l, const char *f, ...) { char t[512]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); assert(strlen(all_log) + strlen(t) + 2 < sizeof all_log); strcat(strcat(all_log, t), "\n"); if (getenv("VERBOSE")) puts(t); }
+void app_link_input(int slot, uint32_t pressed) {}
+void daemon_notify(const char *f, ...) { notified++; }
+uint64_t daemon_sys_time_us(void) { return now; }
+int daemon_sys_mkdir(const char *p, int m) { return 0; }
+static bool requested;
+static bool *marker(const char *p) { return strstr(p, "pending") ? &pending : strstr(p, "blocked") ? &blocked : strstr(p, "pairing.test") ? &requested : NULL; }
+static int bt_opens;
+int daemon_sys_open(const char *p, int flags, int mode) {
+    if (!strcmp(p, "/dev/bt")) { bt_opens++; return -1; }
+    bool *m = marker(p);
+    if (!m) return -1;
+    if (flags & 0x0200) { if (readonly_disk) return -1; *m = true; return 5; }
+    return *m ? 5 : -1;
+}
+int daemon_sys_close(int fd) { return 0; }
+int daemon_sys_write(int fd, const void *b, size_t n) { return (int)n; }
+int daemon_sys_unlink(const char *p) { bool *m = marker(p); if (m && !stuck) *m = false; return 0; }
+void usb_driver_load_remap_for_bt(void) {}
+void usb_driver_apply_bt_remap(OrbisPadData *d) {}
+int daemon_sys_read(int fd, void *b, size_t n) { return -35; }
+long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { return 0; }
+int daemon_kernel_get_handle(void) { return 1; }
+static int sw_version(void *p) { ((uint32_t *)p)[9] = s_current_fw_bcd << 16; return 0; }
+int daemon_sys_dlsym(int h, const char *n, void **o) { *o = sw_version; return 0; }
+int vpad_ensure_subsystem(void) { return 0; }
+int vpad_get_assigned_slot_num(int s) { return 1; }
+void vpad_reactivate_slot(int s) {}
+int vpad_slot_open_dev(VPadSource s, uint64_t k, int *slot) { return -1; }
+int vpad_send_data_slot(int s, const OrbisPadData *d) { return 0; }
+void vpad_slot_close(int s) {}
+long daemon_syscall(long n, ...) {
+    va_list v; va_start(v, n); long a = va_arg(v, long), b = va_arg(v, long); va_end(v);
+    if (n == SYS_SYNC) { synced++; return 0; }
+    assert(n == SYS_KEXEC);
+    if (a == (long)read_refresh_jump) return find_refresh_jump(image, (struct RefreshRequest *)b);
+    if (a == (long)write_refresh_jump) {
+        struct RefreshWrite *w = (struct RefreshWrite *)b;
+        assert(!requested && synced); // the request file is gone before the kernel is changed
+        if (!refresh_write_allowed(image, w)) return 2;
+        memcpy(image + w->jump + 2, &w->to, 4); writes++; return 0;
+    }
+    assert(!"unexpected kexec"); return -1;
+}
+
+static void put(uint32_t at, const char *bytes, int n) { memcpy(image + at, bytes, n); }
+static void rel(uint32_t at, uint32_t dest) { uint32_t v = dest - (at + 4); memcpy(image + at, &v, 4); }
+static void sequence(uint32_t jump, uint32_t target, uint32_t out) {
+    put(jump - 7, "\xF6\x40\x36\x01\x8B\x4D\x90\x0F\x84", 9); rel(jump + 2, target);
+    put(jump + 6, "\x48\x89\xC7\x85\xC9\x0F\x85", 7); rel(jump + 13, out - 5);
+    image[jump + 17] = 0xE8; rel(jump + 18, jump + 0x10A0F); image[jump + 22] = 0xE9; rel(jump + 23, out);
+    image[out - 5] = 0xE8; rel(out - 4, 0x5A6390);
+    put(target, "\x0F\xB6\xF1\x48\x89\xC7\x31\xD2\xE8", 9); rel(target + 9, 0x5A8260); image[target + 13] = 0xE9; rel(target + 14, out);
+}
+static void build(uint32_t jump, uint32_t target, uint32_t out) {
+    memset(image, 0x90, sizeof image);
+    put(0x520000, "\x0F\x84\x81\x07\x00\x00", 6);                                       // unrelated jump
+    sequence(jump, target, out);
+}
+static int count(const char *t) { int n = 0; for (const char *p = all_log; (p = strstr(p, t)); p++) n++; return n; }
+static uint8_t before[sizeof image];
+static void ask(uint32_t fw) {
+    s_current_fw_bcd = fw; requested = true; all_log[0] = 0; synced = writes = 0;
+    memcpy(before, image, sizeof image); now += 3000000; pairing_test_poll(now); now += 3000000; pairing_test_poll(now);
+}
+static void changed(uint32_t jump, const char *bytes) { // only these six bytes, and back again
+    assert(s_refresh.active && writes == 1 && !requested && !memcmp(image + jump, bytes, 6));
+    assert(!memcmp(image, before, jump + 2) && !memcmp(image + jump + 6, before + jump + 6, sizeof image - jump - 6));
+    pairing_test_restore(); assert(!s_refresh.active && writes == 2 && !memcmp(image, before, sizeof image));
+    pairing_test_restore(); assert(writes == 2);
+}
+static void refused(void) { assert(!s_refresh.active && !writes && !requested && !memcmp(image, before, sizeof image) && count("nothing was changed") == 1); }
+
+int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    // The two published places: old and new bytes as written by the testers
+    build(0x5A2E81, 0x5A3608, 0x5A538F); assert(!memcmp(image + 0x5A2E81, "\x0F\x84\x81\x07\x00\x00", 6));
+    pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes);              // no file, no change
+    ask(0x0900); assert(count("matches=1, jump=0x5A2E81")); changed(0x5A2E81, "\x0F\x84\x08\x25\x00\x00");
+    build(0x5A1B41, 0x5A22C8, 0x5A404F); ask(0x1250); changed(0x5A1B41, "\x0F\x84\x08\x25\x00\x00");
+
+    // Known firmware with other code around the jump: allowed, but never with another jump, exit or place
+    build(0x5A2E81, 0x5A3608, 0x5A538F); image[0x5A2E81 - 1] = 0x88; image[0x5A2E81 + 7] = 0x8B; ask(0x0900);
+    assert(count("matches=0")); changed(0x5A2E81, "\x0F\x84\x08\x25\x00\x00");
+    build(0x5A2E81, 0x5A3608, 0x5A538F); image[0x5A2E83] ^= 1; ask(0x0900); refused(); assert(count("detail=1"));
+    build(0x5A2E81, 0x5A3608, 0x5A5396); ask(0x0900); refused(); assert(count("detail=2"));
+    build(0x5A2E81, 0x5A3608, 0x5A538F); sequence(0x5C0000, 0x5C0800, 0x5C2000); ask(0x0900); refused(); assert(count("detail=3"));
+    build(0x5A1B41, 0x5A22C8, 0x5A404F); ask(0x0900); refused();
+
+    // Other firmwares: the whole sequence, exactly once
+    build(0x5A2F13, 0x5A3700, 0x5A5480); ask(0x1402); assert(count("jump=0x5A2F13") && s_refresh.active);
+    assert(code_dest(image, 0x5A2F15) == 0x5A5480);
+    pairing_test_restore(); assert(!memcmp(image, before, sizeof image));
+    sequence(0x5C0000, 0x5C0800, 0x5C2000); ask(0x1402); refused(); assert(count("matches=2"));
+    static const int at[] = { -7, -6, -5, -4, -3, -2, 0, 1, 6, 7, 8, 9, 10, 11, 12, 17, 22 };
+    for (unsigned i = 0; i < sizeof at / sizeof *at; i++) { build(0x5A2F13, 0x5A3700, 0x5A5480); image[0x5A2F13 + at[i]] ^= 0x10; ask(0x1402); refused(); }
+    for (int i = 0; i < 9; i++) { build(0x5A2F13, 0x5A3700, 0x5A5480); image[0x5A3700 + i] ^= 0x10; ask(0x1402); refused(); }
+    build(0x5A2F13, 0x5A3700, 0x5A5480); rel(0x5A2F13 + 23, 0x5A5481); ask(0x1402); refused();  // two different exits
+    build(0x5A2F13, 0x5A3700, 0x5A5480); rel(0x5A2F13 + 2, 0x100000); ask(0x1402); refused();   // leaves the window
+
+    // Already changed (payload loaded again after a crash): never changed twice
+    build(0x5A2E81, 0x5A3608, 0x5A538F); rel(0x5A2E83, 0x5A538F); ask(0x0900); refused();
+    // The kernel code changed in the meantime: the restore refuses
+    build(0x5A2E81, 0x5A3608, 0x5A538F); ask(0x0900); image[0x5A2E84] = 0; pairing_test_restore(); assert(writes == 1 && count("rc=2"));
+    // Rest Mode opens /dev/bt again: original code meanwhile, then the test continues without a new file
+    build(0x5A2E81, 0x5A3608, 0x5A538F); ask(0x0900); bt_driver_reinit();
+    assert(!s_refresh.active && writes == 2 && !memcmp(image, before, sizeof image));
+    s_current_fw_bcd = 0x0900; pairing_test_poll(now); assert(s_refresh.active && writes == 3);
+    pairing_test_restore(); pairing_test_poll(now += 3000000); assert(!s_refresh.active && writes == 4);
+    // File that cannot be deleted
+    build(0x5A2E81, 0x5A3608, 0x5A538F); stuck = true; ask(0x0900); assert(!s_refresh.active && !writes && count("cannot delete") == 1);
+
+    // "Controller ready" is counted for each controller and connection
+    all_log[0] = 0;
+    pairing_test_event(0x18, 1); pairing_test_event(0x1A, 1); pairing_test_event(0x18, 2); pairing_test_event(0x1A, 2); pairing_test_event(0x1A, 1);
+    assert(count("ready #1") == 2 && count("(0x1): controller ready #2 in this connection (pairing test off)") == 1);
+    pairing_test_event(0x18, 1); pairing_test_event(0x1A, 1); pairing_test_event(0x20, 1); assert(count("ready #1") == 3 && count("ready") == 4);
+    puts("pairing_test: OK");
+    return 0;
+}

@@ -120,6 +120,14 @@ static void bt_log_link_state(BtDevice *dev, const char *when);
 
 static void speaker_test_poll(uint64_t now_us);
 static void disconnect_test_poll(uint64_t now_us);
+static void pairing_test_poll(uint64_t now_us);
+static void pairing_test_restore(void);
+static void pairing_test_event(uint8_t type, uint64_t address);
+static struct { // pairing test
+    bool     active;      // the kernel jump is changed
+    bool     again;       // it was active before /dev/bt was opened again
+    uint32_t jump, from, to;
+} s_refresh;
 
 // Speaker test (Issue #154) in progress: address of the controller, 0 = none
 static uint64_t s_spk_address = 0;
@@ -2046,7 +2054,9 @@ static uint64_t s_bt_retry_at_us = 0;
 static uint64_t s_last_poll_step_us = 0;
 
 static void bt_driver_reinit(void) {
+    bool pairing_test = s_refresh.active;
     bt_driver_shutdown();
+    s_refresh.again = pairing_test;
     bt_driver_init();
 }
 
@@ -2094,6 +2104,7 @@ void bt_driver_poll_step(void) {
     bt_check_timeouts();
     speaker_test_poll(now_us);
     disconnect_test_poll(now_us);
+    pairing_test_poll(now_us);
     for (int i = 0; i < BT_MAX_DEVICES; ++i) bt_check_silence(&s_devices[i], now_us);
 
     // Feature Report 0x05 request for factory IMU calibration and 0x01 -> 0x31 extended mode switch
@@ -2214,6 +2225,7 @@ void bt_driver_poll_step(void) {
                     address |= ((uint64_t)buffer[pos + 8 + i]) << (8 * i);
                 }
 
+                pairing_test_event(ev_type, address);
                 if (ev_type == 0x18 || ev_type == 0x19) {
                     daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): kernel %s event (ev_type=0x%02X)",
                                (unsigned long long)address, ev_type == 0x19 ? "disconnect" : "connect", ev_type);
@@ -2525,6 +2537,7 @@ int bt_driver_init(void) {
 
 void bt_driver_shutdown(void) {
     s_bt_retries_left = 0;
+    pairing_test_restore();
     if (!s_bt_running && s_bt_fd < 0 && !s_bt_registered) return;
 
     daemon_log(LOG_LEVEL_INFO, "Shutting down DualSense Bluetooth Subsystem...");
@@ -3052,6 +3065,214 @@ static void disconnect_test_poll(uint64_t now_us) {
     }
     s_disc_address = address;
     s_disc_start_us = now_us;
+}
+
+// -------------------------------------------------------------
+// Pairing test (Issues #120, #125, #152, #154)
+// -------------------------------------------------------------
+// Right after pairing, a DualSense often sends two reports and then nothing. In those connections the console opened
+// the HID channels twice (event 0x1A comes twice). Analysis by @ezecernadas (FW 12.50) and @MaCHeaMaRoBi (FW 9.00):
+// HCI event 0x30 (Encryption Key Refresh Complete) runs the link state machine a second time, before HID is ready.
+//
+//   F6 40 36 01        test byte [rax+0x36], 1
+//   8B 4D xx           mov  ecx, [rbp-xx]          ; status
+//   0F 84 rel32        je   target                 ; <- patched: goes to the exit
+//   48 89 C7 85 C9     mov  rdi, rax / test ecx, ecx
+//   0F 85 rel32        jne  exit - 5               ; a call right before the exit
+//   E8 rel32 E9 rel32  call ... / jmp exit
+//   target: 0F B6 F1 48 89 C7 31 D2 E8 rel32 E9 rel32   ; state machine, then jmp exit
+//
+// The target does nothing else. PAIR_REQUEST_FILE turns the patch on until the console restarts or OneFamily stops.
+#define PAIR_REQUEST_FILE "/data/onefamily/pairing.test"
+
+struct RefreshRequest {
+    uint32_t fw_version;
+    uint32_t matches;     // Output: places with the whole sequence above
+    uint32_t jump;        // Output: offset of the je, 0 = not usable
+    uint32_t from, to;    // Output: its displacement now, and the one that reaches the exit
+    uint32_t detail;      // Output: why a known firmware was refused
+    uint8_t  code[48];    // Output: code from 7 bytes before the je, for the log
+};
+
+struct RefreshWrite {
+    uint32_t jump, from, to;
+};
+
+struct RefreshArgs {
+    void* function;
+    void* request;
+};
+
+// Destination of a 32-bit relative jump or call whose displacement is at `at`; 0 outside the scan window
+static uint32_t code_dest(const uint8_t *base, uint32_t at) {
+    int64_t dest = (int64_t)at + 4 + (int32_t)code_u32(base + at);
+    if (dest < (int64_t)AOB_SAFE_SCAN_START + 0x100 || dest > (int64_t)AOB_SAFE_SCAN_END - 0x100) return 0;
+    return (uint32_t)dest;
+}
+
+// Exit reached by the jump target: its only call is followed by a jmp
+static uint32_t refresh_exit(const uint8_t *base, uint32_t target) {
+    for (uint32_t i = 0; i <= 0x10; ++i) {
+        if (base[target + i] == 0xE8 && base[target + i + 5] == 0xE9) return code_dest(base, target + i + 6);
+    }
+    return 0;
+}
+
+static bool refresh_sequence_at(const uint8_t *base, uint32_t jump) {
+    const uint8_t *c = base + jump;
+    if (c[-7] != 0xF6 || c[-6] != 0x40 || c[-5] != 0x36 || c[-4] != 0x01 || c[-3] != 0x8B || c[-2] != 0x4D ||
+        c[0] != 0x0F || c[1] != 0x84 || c[6] != 0x48 || c[7] != 0x89 || c[8] != 0xC7 || c[9] != 0x85 || c[10] != 0xC9 ||
+        c[11] != 0x0F || c[12] != 0x85 || c[17] != 0xE8 || c[22] != 0xE9) return false;
+    uint32_t target = code_dest(base, jump + 2), failed = code_dest(base, jump + 13), out = code_dest(base, jump + 23);
+    if (!target || !failed || !out || failed + 5 != out || base[failed] != 0xE8) return false;
+    const uint8_t *t = base + target;
+    return t[0] == 0x0F && t[1] == 0xB6 && t[2] == 0xF1 && t[3] == 0x48 && t[4] == 0x89 && t[5] == 0xC7 &&
+           t[6] == 0x31 && t[7] == 0xD2 && t[8] == 0xE8 && refresh_exit(base, target) == out;
+}
+
+// Only reads kernel code, inside the window already covered by the allowlist scan
+static int find_refresh_jump(const uint8_t *base, struct RefreshRequest *r) {
+    r->matches = r->jump = r->from = r->to = r->detail = 0;
+    uint32_t found = 0, known = 0, known_exit = 0;
+    for (uint32_t a = AOB_SAFE_SCAN_START + 0x100; a < AOB_SAFE_SCAN_END - 0x100; ++a) {
+        if (base[a] != 0x0F || base[a + 1] != 0x84 || !refresh_sequence_at(base, a)) continue;
+        found = a;
+        r->matches++;
+    }
+    // Read from the kernel of these firmwares by the two testers
+    if (r->fw_version == 0x0900) { known = 0x5A2E81; known_exit = 0x5A538F; }
+    if (r->fw_version == 0x1250) { known = 0x5A1B41; known_exit = 0x5A404F; }
+
+    uint32_t jump = known ? known : found;
+    if (jump) {
+        for (uint32_t i = 0; i < sizeof(r->code); ++i) r->code[i] = base[jump - 7 + i];
+    }
+    if (known) {
+        if (base[known] != 0x0F || base[known + 1] != 0x84 || code_u32(base + known + 2) != 0x781) r->detail = 1;
+        else if (refresh_exit(base, known + 6 + 0x781) != known_exit) r->detail = 2;
+        else if (r->matches > 1 || (r->matches == 1 && found != known)) r->detail = 3;
+        if (r->detail) return 2;
+    } else if (r->matches != 1) {
+        return 2;
+    }
+    r->jump = jump;
+    r->from = code_u32(base + jump + 2);
+    r->to = refresh_exit(base, code_dest(base, jump + 2)) - (jump + 6);
+    return 0;
+}
+
+static int read_refresh_jump(void* thread, struct RefreshArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    return find_refresh_jump((const uint8_t*)base, args->request);
+}
+
+static bool refresh_write_allowed(const uint8_t *base, const struct RefreshWrite *w) {
+    return w->jump >= AOB_SAFE_SCAN_START && w->jump <= AOB_SAFE_SCAN_END - 6 && base[w->jump] == 0x0F &&
+           base[w->jump + 1] == 0x84 && code_u32(base + w->jump + 2) == w->from;
+}
+
+static int write_refresh_jump(void* thread, struct RefreshArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct RefreshWrite *w = args->request;
+    if (!refresh_write_allowed((const uint8_t*)base, w)) return 2;
+
+    uint64_t flags, cr0;
+    __asm__ volatile("pushfq; popq %0; cli; mov %%cr0, %1" : "=r"(flags), "=r"(cr0) :: "memory");
+    uint64_t writable = cr0 & ~(1UL << 16);
+    __asm__ volatile("mov %0, %%cr0" :: "r"(writable) : "memory");
+    *(volatile uint32_t*)(base + w->jump + 2) = w->to; // one write: the jump is always either the old or the new one
+    __asm__ volatile("mov %0, %%cr0; pushq %1; popfq" :: "r"(cr0), "r"(flags) : "memory", "cc");
+    return 0;
+}
+
+static void pairing_test_start(void) {
+    struct RefreshRequest req;
+    memset(&req, 0, sizeof(req));
+    req.fw_version = s_current_fw_bcd;
+    long rc = daemon_syscall(SYS_KEXEC, (long)read_refresh_jump, (long)&req, 0);
+    daemon_log(LOG_LEVEL_INFO, "Pairing test: FW 0x%04X, rc=%ld, matches=%u, jump=0x%06X, 0x%X -> 0x%X, detail=%u",
+               s_current_fw_bcd, rc, req.matches, req.jump, req.from, req.to, req.detail);
+    char hex[2 * sizeof(req.code) + 1];
+    for (uint32_t i = 0; i < sizeof(req.code); ++i) snprintf(hex + 2 * i, 3, "%02X", req.code[i]);
+    daemon_log(LOG_LEVEL_INFO, "Pairing test: code %s", hex);
+    if (rc != 0) {
+        daemon_log(LOG_LEVEL_WARN, "Pairing test not started: kernel code not recognised, nothing was changed");
+        daemon_notify("OneFamily: pairing test not started, see the log");
+        return;
+    }
+
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
+    struct RefreshWrite w = { req.jump, req.from, req.to };
+    rc = daemon_syscall(SYS_KEXEC, (long)write_refresh_jump, (long)&w, 0);
+    if (rc == 0) {
+        s_refresh.active = true;
+        s_refresh.jump = w.jump;
+        s_refresh.from = w.from;
+        s_refresh.to = w.to;
+    }
+    daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "Pairing test: %s (rc=%ld)", rc == 0 ? "on" : "FAILED", rc);
+    daemon_notify(rc == 0 ? "OneFamily: pairing test on until the PS4 restarts" : "OneFamily: pairing test failed");
+}
+
+static void pairing_test_restore(void) {
+    if (!s_refresh.active) return;
+    struct RefreshWrite w = { s_refresh.jump, s_refresh.to, s_refresh.from };
+    long rc = daemon_syscall(SYS_KEXEC, (long)write_refresh_jump, (long)&w, 0);
+    s_refresh.active = false;
+    daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "Pairing test: off, kernel code restored (rc=%ld)", rc);
+}
+
+static void pairing_test_poll(uint64_t now_us) {
+    static uint64_t s_next_check_us = 0;
+    if (s_refresh.active) return;
+    if (s_refresh.again) {
+        s_refresh.again = false;
+        pairing_test_start();
+        return;
+    }
+    if (now_us < s_next_check_us) return;
+    s_next_check_us = now_us + 2000000ULL;
+    if (!ext_marker_exists(PAIR_REQUEST_FILE)) return;
+    // Removed before anything else, so a crash can never repeat the test at the next start
+    daemon_sys_unlink(PAIR_REQUEST_FILE);
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
+    if (ext_marker_exists(PAIR_REQUEST_FILE)) {
+        s_next_check_us = ~0ULL;
+        daemon_log(LOG_LEVEL_WARN, "Pairing test: cannot delete %s, not started", PAIR_REQUEST_FILE);
+        return;
+    }
+    pairing_test_start();
+}
+
+// Counts "controller ready" (0x1A) in each connection: one when it works, two when the controller goes silent
+static void pairing_test_event(uint8_t type, uint64_t address) {
+    static struct { uint64_t address; uint32_t ready; } s_seen[BT_MAX_DEVICES];
+    static uint32_t s_next = 0;
+    if (type != 0x18 && type != 0x1A) return;
+    int at = -1;
+    for (int i = 0; i < BT_MAX_DEVICES; ++i) {
+        if (s_seen[i].address == address) at = i;
+    }
+    if (at < 0) {
+        at = (int)(s_next++ % BT_MAX_DEVICES);
+        s_seen[at].address = address;
+        s_seen[at].ready = 0;
+    }
+    if (type == 0x18) {
+        s_seen[at].ready = 0;
+        return;
+    }
+    s_seen[at].ready++;
+    daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): controller ready #%u in this connection (pairing test %s)",
+               (unsigned long long)address, s_seen[at].ready, s_refresh.active ? "on" : "off");
 }
 
 void bt_driver_send_rumble_slot(int vpad_slot, uint8_t large, uint8_t small, const uint8_t color[3]) {

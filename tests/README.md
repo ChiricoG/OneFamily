@@ -66,6 +66,8 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 `bt_reconnect.c` runs the whole Bluetooth driver against a simulated `/dev/bt` with the events of Issue #152: a DualSense that sends two reports and then nothing (#120, #125), and its next connection. It checks that `/dev/bt` stays open, that the virtual pad is kept, that a second DualSense is not disturbed, and the event log. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It cannot tell whether a real console recovers. `VERBOSE=1` prints the log.
 
+`pairing_test.c` checks the pairing test of the same problem on a code image laid out like the FW 9.00 disassembly of Issue #154: only the four bytes of the jump change, they are restored, and any other code is refused. Build it like `bthid_context.c`, with `daemon/src/translator.c`.
+
 ## Settings host tests
 
 `config_test.c` checks the INI parser of the daemon (an empty file while the app is writing, limits, comments) and the stick deadzone for every setting. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`.

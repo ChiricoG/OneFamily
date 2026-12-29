@@ -2,7 +2,20 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
-## [Unreleased]
+## [v1.2.5-beta7] - Pre-release (2026-12-29)
+
+> Adds an optional test for the DualSense that stops sending input right after pairing. It is off by default: without the file below, Bluetooth works as in beta6. Checked with host tests only, not on a console.
+
+### DualSense Connected Without Input ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125), [#152](https://github.com/ChiricoG/OneFamily/issues/152), [#154](https://github.com/ChiricoG/OneFamily/issues/154))
+The probable cause is known: right after pairing, the PS4 opens the input channels twice, and the DualSense stops after two reports. @ezecernadas found where this happens on FW 12.50, and @MaCHeaMaRoBi found the same code on FW 9.00 and showed the double event with the same controller that works in a normal connection.
+- **Pairing Test**: Create the empty file `/data/onefamily/pairing.test` while OneFamily is running. A message appears within a few seconds, and until the PS4 restarts the second opening is skipped. Then remove the DualSense from the Bluetooth devices of the PS4 and pair it again.
+- **How It Works**: It changes four bytes of the Bluetooth code of the kernel, in memory only, for all Bluetooth controllers. They are restored when OneFamily stops. On FW 9.00 and 12.50 the place is the one found by the testers. On other firmwares it is used only if the whole sequence of instructions is found exactly once, otherwise nothing is changed.
+- **Risk**: It has never run on a console and could freeze the PS4. The file is deleted before the change, so the test never starts again by itself after a restart.
+- **Log**: Counts how many times the controller becomes ready in each connection: once when it works, twice in the silent ones.
+- **Next Connections**: This test is about the first connection after pairing. A DualSense that does not reconnect for some minutes may be a separate problem.
+
+### Fixed
+- **Kernel Code**: The parts of OneFamily that run in the kernel no longer keep data below the stack pointer, where an interrupt could overwrite it. In rare cases this could have stopped the console while OneFamily starts. Found by reading the compiled code, not from a report.
 
 ### Documentation
 - **License**: The copyright line names ChiricoG and OneFamily, together with the old project name (`xbox_controller_plugin`). The terms are the same (MIT).
