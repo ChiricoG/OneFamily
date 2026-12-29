@@ -63,6 +63,9 @@ typedef struct {
     hid_field home, back;               /* consumer page: AC Home, AC Back */
     int nbuttons;
     uint16_t in_report_len;             /* Expected main input report length in bytes (RID 0) */
+    uint8_t  report_sizes[32];          /* Bit n: some input report is n bytes long, with its ID */
+    bool     described;                 /* The controller sent its report descriptor */
+    bool     probe;                     /* Only checking, no log */
 
     uint8_t role[ROLE_N];               /* AX_* per role */
     uint8_t invert[ROLE_N];
@@ -294,6 +297,11 @@ static int parse_descriptor(GenericHidContext *g, const uint8_t *d, int n) {
             umin = umax = 0;
         }
     }
+    for (int id = 0; id < 256; id++) {
+        int bytes = offset[id] ? (offset[id] + 7) / 8 + (id != 0) : 0;
+        if (bytes > 0 && bytes < 256) g->report_sizes[bytes >> 3] |= (uint8_t)(1 << (bytes & 7));
+    }
+    if (g->probe) return 1;
     // Some single-pad clones share this VID/PID. Require two matching joystick
     // collections differing only in Report ID, each with a complete pad state.
     const uint8_t joystick[] = {0x05, 0x01, 0x09, 0x04, 0xa1, 0x01, 0x85};
@@ -735,7 +743,7 @@ static uint8_t to_byte(const hid_field *f, int32_t v) {
 
 /* ---- Public API ---- */
 
-int generic_hid_detect(libusb_device* dev, DetectedController* out) {
+int generic_hid_detect(libusb_device* dev, int hid_index, DetectedController* out) {
     if (!dev || !out) return 0;
 
     struct libusb_config_descriptor* cfg = NULL;
@@ -743,8 +751,8 @@ int generic_hid_detect(libusb_device* dev, DetectedController* out) {
         return 0;
     }
 
-    uint8_t kbd_iface = 0xFF;
-    int gamepad_found = 0;
+    uint32_t keyboards = controller_keyboard_interfaces(cfg);
+    int gamepad_found = 0, last_iface = -1;
     uint8_t gp_iface = 0;
     uint8_t gp_alt = 0;
     uint8_t gp_ep_in = 0;
@@ -757,12 +765,8 @@ int generic_hid_detect(libusb_device* dev, DetectedController* out) {
         for (int a = 0; a < intf->num_altsetting; a++) {
             const struct libusb_interface_descriptor* alt = &intf->altsetting[a];
 
-            // Detect composite keyboard interface (e.g. 8BitDo / GameSir macro keyboard)
-            if (alt->bInterfaceClass == USB_CLASS_HID && alt->bInterfaceProtocol == 1) {
-                kbd_iface = alt->bInterfaceNumber;
-                daemon_log(LOG_LEVEL_INFO, "Generic HID: detected composite keyboard interface %d", kbd_iface);
-                continue;
-            }
+            // Skip composite keyboard interfaces (e.g. 8BitDo / GameSir macro keyboard)
+            if (alt->bInterfaceClass == USB_CLASS_HID && alt->bInterfaceProtocol == 1) continue;
 
             // Skip boot mouse
             if (alt->bInterfaceClass == USB_CLASS_HID && alt->bInterfaceSubClass == 1 && alt->bInterfaceProtocol == 2) {
@@ -789,7 +793,9 @@ int generic_hid_detect(libusb_device* dev, DetectedController* out) {
                         }
                     }
                 }
-                if (ep_in != 0) {
+                if (ep_in != 0 && alt->bInterfaceNumber != last_iface) {
+                    last_iface = alt->bInterfaceNumber;
+                    if (hid_index-- > 0) continue;
                     gp_iface = alt->bInterfaceNumber;
                     gp_alt = alt->bAlternateSetting;
                     gp_ep_in = ep_in;
@@ -810,7 +816,7 @@ int generic_hid_detect(libusb_device* dev, DetectedController* out) {
         out->alt_setting = gp_alt;
         out->ep_in = gp_ep_in;
         out->ep_out = gp_ep_out;
-        out->kbd_interface_num = kbd_iface;
+        out->kbd_interfaces = keyboards;
         out->wMaxPacketSize = gp_mps;
         out->bInterval = gp_interval;
         return 1;
@@ -819,8 +825,68 @@ int generic_hid_detect(libusb_device* dev, DetectedController* out) {
     return 0;
 }
 
-int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8_t iface,
-                      int (*ctrl_transfer)(libusb_device_handle*, uint8_t, uint8_t, uint16_t, uint16_t, unsigned char*, uint16_t, uint32_t)) {
+// Descriptor of an interface: 0 or less when the controller does not answer
+static int read_report_descriptor(libusb_device_handle* h, uint8_t iface, uint8_t *buf, int size, ctrl_transfer_t ctrl_transfer) {
+    // GET_DESCRIPTOR: type 0x22 (HID Report Descriptor), bmRequestType 0x81 (Standard, In, Interface)
+    int len = ctrl_transfer(h, 0x81, 0x06, 0x2200, (uint16_t)iface, buf, 256, 500);
+    if (len == 256) {
+        // Possibly truncated: ask again for the whole descriptor, keeping the first answer on failure
+        int full_len = ctrl_transfer(h, 0x81, 0x06, 0x2200, (uint16_t)iface, buf, (uint16_t)size, 500);
+        if (full_len > 256) len = full_len;
+    }
+    return len;
+}
+
+static bool has_controls(const GenericHidContext *g) {
+    if (g->nbuttons > 0) return true;
+    for (int a = 0; a < AX_N; a++) {
+        if (g->axis[a].present) return true;
+    }
+    return false;
+}
+
+static bool looks_like_gamepad(const GenericHidContext *g) {
+    return g->is_gamepad || (g->axis[AX_X].present && g->axis[AX_Y].present) || g->axis[AX_HAT].present;
+}
+
+// A builtin map only names the buttons: where they are in the report comes from the descriptor.
+// Do not ask the fragile chipsets, generic_hid_parse_report() has a fixed layout for them.
+static bool has_fixed_layout(uint16_t vid, uint16_t pid) {
+    return vid == 0x2563 || vid == 0x20BC || (vid == 0x046D && has_builtin_map(vid, pid));
+}
+
+bool generic_hid_can_skip(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8_t iface, bool first, ctrl_transfer_t ctrl_transfer) {
+    static GenericHidContext probe;
+    static uint8_t buf[1024];
+    if (!ctrl_transfer || has_fixed_layout(vid, pid)) return !first;
+    memset(&probe, 0, sizeof(probe));
+    probe.vid = vid;
+    probe.pid = pid;
+    probe.probe = true;
+    int len = read_report_descriptor(h, iface, buf, sizeof(buf), ctrl_transfer);
+    if (len <= 0 || !parse_descriptor(&probe, buf, len)) return !first;
+    if (!first && !probe.is_gamepad) return true;
+    return !has_controls(&probe) || (!looks_like_gamepad(&probe) && !has_builtin_map(vid, pid));
+}
+
+bool generic_hid_was_described(void) {
+    return s_ctx.described;
+}
+
+int generic_hid_read_len(int packet) {
+    int len = packet > 0 && packet <= 64 ? packet : 64;
+    if (!s_configured) return len;
+    for (int n = len + 1; n <= 128; n++) {
+        if (s_ctx.report_sizes[n >> 3] & (1 << (n & 7))) len = n;
+    }
+    // A shorter report made only of full packets would not end the transfer: keep reading packet by packet
+    for (int n = packet; packet > 0 && n < len; n += packet) {
+        if (s_ctx.report_sizes[n >> 3] & (1 << (n & 7))) return packet <= 64 ? packet : 64;
+    }
+    return len;
+}
+
+int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8_t iface, ctrl_transfer_t ctrl_transfer) {
     memset(&s_ctx, 0, sizeof(s_ctx));
     memset(&s_state, 0, sizeof(s_state));
     s_state.lx = s_state.ly = s_state.rx = s_state.ry = 128;
@@ -838,19 +904,11 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
     static uint8_t report_desc[1024];
     int desc_len = 0;
 
-    // A builtin map only names the buttons: where they are in the report comes from the descriptor.
-    // Do not ask the fragile chipsets, generic_hid_parse_report() has a fixed layout for them.
-    bool has_fixed_layout = is_legacy_hid || (vid == 0x046D && has_builtin);
-    if (ctrl_transfer && !has_fixed_layout) {
-        // GET_DESCRIPTOR: type 0x22 (HID Report Descriptor), bmRequestType 0x81 (Standard, In, Interface)
-        desc_len = ctrl_transfer(h, 0x81, 0x06, 0x2200, (uint16_t)iface, report_desc, 256, 500);
+    if (ctrl_transfer && !has_fixed_layout(vid, pid)) {
+        desc_len = read_report_descriptor(h, iface, report_desc, sizeof(report_desc), ctrl_transfer);
         if (desc_len <= 0) {
             // Fallback: bmRequestType 0x80 (Standard, In, Device), wIndex = 0
             desc_len = ctrl_transfer(h, 0x80, 0x06, 0x2200, 0, report_desc, 256, 500);
-        } else if (desc_len == 256) {
-            // Possibly truncated: ask again for the whole descriptor, keeping the first answer on failure
-            int full_len = ctrl_transfer(h, 0x81, 0x06, 0x2200, (uint16_t)iface, report_desc, sizeof(report_desc), 500);
-            if (full_len > 256) desc_len = full_len;
         }
         // Universal HID Wake-up: Send SET_IDLE (bmRequestType: 0x21, bRequest: 0x0A, wValue: 0, wIndex: iface)
         // Many microcontroller pads/dongles stay in low-power idle until a SET_IDLE arrives.
@@ -862,6 +920,7 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
         }
     }
 
+    s_ctx.described = desc_len > 0;
     if (desc_len > 0) {
         if (!parse_descriptor(&s_ctx, report_desc, desc_len)) {
             daemon_log(LOG_LEVEL_WARN, "Generic HID (0x%04X:0x%04X): malformed report descriptor (%d bytes)", vid, pid, desc_len);
@@ -877,11 +936,7 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
             }
             s_configured = 1;
 
-            int has_axes = 0;
-            for (int a = 0; a < AX_N; a++) {
-                if (s_ctx.axis[a].present) { has_axes = 1; break; }
-            }
-            if (s_ctx.nbuttons == 0 && !has_axes) {
+            if (!has_controls(&s_ctx)) {
                 daemon_log(LOG_LEVEL_WARN, "Generic HID (0x%04X:0x%04X): device has 0 buttons and 0 axes (idle receiver/non-gamepad) — rejecting claim", vid, pid);
                 return 0;
             }
@@ -899,8 +954,7 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
                        vid, pid, desc_len);
         }
     } else {
-        bool has_directional_control = (s_ctx.axis[AX_X].present && s_ctx.axis[AX_Y].present) || s_ctx.axis[AX_HAT].present;
-        if (!s_ctx.is_gamepad && !has_builtin && !has_directional_control) {
+        if (!looks_like_gamepad(&s_ctx)) { // a builtin map already counts as a gamepad
             daemon_log(LOG_LEVEL_INFO, "Generic HID (0x%04X:0x%04X): non-gamepad HID device (no Gamepad/Joystick collection or directional axes) — rejecting claim",
                        vid, pid);
             return 0;

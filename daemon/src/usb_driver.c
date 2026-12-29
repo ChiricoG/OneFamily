@@ -160,7 +160,8 @@ typedef struct {
     libusb_device_handle *handle;
     libusb_device *dev;
     uint8_t bus, address;
-    int claimed_interface, claimed_kbd_interface;
+    int claimed_interface;
+    uint32_t claimed_keyboards;     // bit n = interface n
     UsbPad primary, secondary;
     ButtonRemapRule remap_rules[MAX_REMAP_RULES];
     int remap_rule_count;
@@ -185,7 +186,7 @@ typedef struct {
     bool is_reenum_ds4; // true when DS4 third-party claimed as re-enum step
 } UsbDevice;
 
-#define USB_DEVICE_INIT { .claimed_interface = -1, .claimed_kbd_interface = -1, .x360_wireless_present = -1, \
+#define USB_DEVICE_INIT { .claimed_interface = -1, .x360_wireless_present = -1, \
                           .primary = { .slot = -1 }, .secondary = { .slot = -1 } }
 
 static UsbDevice s_devices[USB_MAX_CONTROLLERS] = { [0 ... USB_MAX_CONTROLLERS - 1] = USB_DEVICE_INIT };
@@ -196,7 +197,7 @@ static UsbDevice *s_usb = &s_devices[0];
 #define g_dev_handle                       (s_usb->handle)
 #define g_cur_dev                          (s_usb->dev)
 #define g_claimed_interface                (s_usb->claimed_interface)
-#define s_claimed_kbd_interface            (s_usb->claimed_kbd_interface)
+#define s_claimed_keyboards                (s_usb->claimed_keyboards)
 #define s_primary                          (s_usb->primary)
 #define s_secondary                        (s_usb->secondary)
 #define s_remap_rules                      (s_usb->remap_rules)
@@ -250,10 +251,6 @@ static uint64_t usb_pad_key(int port) {
 
 static void close_controller(void);
 
-static uint16_t s_failed_cooldown_vid = 0;
-static uint16_t s_failed_cooldown_pid = 0;
-static uint64_t s_failed_cooldown_until_us = 0;
-
 // Track multi-mode Switch Pro / DS4 clones cycling on the USB bus (e.g. GXtrust Muta 542)
 static uint64_t s_last_switch_clone_seen_us = 0;
 static uint64_t s_last_unclaimed_ds4_disconnect_us = 0;
@@ -263,32 +260,34 @@ static uint16_t s_cached_sony_vid = 0;
 static uint16_t s_cached_sony_pid = 0;
 static int      s_cached_sony_result = -1;
 
-// Blacklist of non-gamepad HID devices (e.g. USB headsets/DACs/mice) rejected by generic_hid_setup
-// so scan_and_open does not re-open and detach their kernel driver every 1.5s.
-#define MAX_REJECTED_HID_DEVICES 16
+// What went wrong with a model that is on the bus, to try again without disturbing. Forgotten once it is unplugged.
+#define MAX_USB_TROUBLES 16
+#define USB_FAILURE_PAUSE_US 15000000ULL
 typedef struct {
-    uint16_t vid;
-    uint16_t pid;
-} RejectedHidEntry;
-static RejectedHidEntry s_rejected_hid[MAX_REJECTED_HID_DEVICES];
-static int s_rejected_hid_count = 0;
+    uint16_t vid, pid;
+    bool     rejected;          // no interface is a gamepad: leave it to the PS4 (headsets, DACs, mice, keyboards)
+    uint8_t  hid_index;         // HID interface to try, the previous ones are not a gamepad
+    uint8_t  silent_reads;      // times it did not send its report descriptor
+    uint8_t  claim_failures;    // consecutive
+    uint64_t retry_us;          // not before this time
+} UsbTrouble;
+static UsbTrouble s_troubles[MAX_USB_TROUBLES];
+static int s_trouble_count = 0;
 
-static bool is_rejected_hid_device(uint16_t vid, uint16_t pid) {
-    for (int i = 0; i < s_rejected_hid_count; i++) {
-        if (s_rejected_hid[i].vid == vid && s_rejected_hid[i].pid == pid) {
-            return true;
-        }
+static UsbTrouble *find_trouble(uint16_t vid, uint16_t pid) {
+    for (int i = 0; i < s_trouble_count; i++) {
+        if (s_troubles[i].vid == vid && s_troubles[i].pid == pid) return &s_troubles[i];
     }
-    return false;
+    return NULL;
 }
 
-static void add_rejected_hid_device(uint16_t vid, uint16_t pid) {
-    if (is_rejected_hid_device(vid, pid)) return;
-    if (s_rejected_hid_count < MAX_REJECTED_HID_DEVICES) {
-        s_rejected_hid[s_rejected_hid_count].vid = vid;
-        s_rejected_hid[s_rejected_hid_count].pid = pid;
-        s_rejected_hid_count++;
-    }
+static UsbTrouble *note_trouble(uint16_t vid, uint16_t pid) {
+    UsbTrouble *trouble = find_trouble(vid, pid);
+    if (trouble) return trouble;
+    // Table full: reuse the last entry
+    trouble = &s_troubles[s_trouble_count < MAX_USB_TROUBLES ? s_trouble_count++ : MAX_USB_TROUBLES - 1];
+    *trouble = (UsbTrouble){ .vid = vid, .pid = pid };
+    return trouble;
 }
 
 // Universal per-controller button remapping (Issue #59: supports all native and generic controllers via VVVV_PPPP.ini)
@@ -500,6 +499,25 @@ static void close_usb_pads(void) {
     s_secondary = (UsbPad){ .slot = -1 };
 }
 
+// Keyboard interfaces of a controller (8BitDo and GameSir dongles): claimed so that the PS4 does not see a keyboard.
+// Only once the controller itself is ours, so ordinary keyboards and headsets are never touched (Issue #119).
+static void claim_keyboards(libusb_device_handle *h, uint32_t interfaces) {
+    for (int i = 0; i < 32; i++) {
+        if (!(interfaces & (1u << i))) continue;
+        int detach_ret = p_sceUsbdDetachKernelDriver ? p_sceUsbdDetachKernelDriver(h, i) : -1;
+        int claim_ret = p_sceUsbdClaimInterface(h, i);
+        if (claim_ret == 0) s_claimed_keyboards |= 1u << i;
+        daemon_log(LOG_LEVEL_INFO, "Secondary keyboard IF %d: detach=0x%08X, claim=0x%08X", i, detach_ret, claim_ret);
+    }
+}
+
+static void release_keyboards(libusb_device_handle *h) {
+    for (int i = 0; i < 32 && p_sceUsbdReleaseInterface; i++) {
+        if (s_claimed_keyboards & (1u << i)) p_sceUsbdReleaseInterface(h, i);
+    }
+    s_claimed_keyboards = 0;
+}
+
 static void close_controller(void) {
     bool had_vpad = vpad_slot_is_active(s_primary.slot) || vpad_slot_is_active(s_secondary.slot);
     uint16_t closing_vid = g_usb_state.vid;
@@ -518,10 +536,7 @@ static void close_controller(void) {
     close_usb_pads();
     generic_hid_reset();
     if (g_dev_handle) {
-        if (s_claimed_kbd_interface >= 0 && p_sceUsbdReleaseInterface) {
-            p_sceUsbdReleaseInterface(g_dev_handle, s_claimed_kbd_interface);
-            s_claimed_kbd_interface = -1;
-        }
+        release_keyboards(g_dev_handle);
         if (g_claimed_interface >= 0 && p_sceUsbdReleaseInterface) {
             p_sceUsbdReleaseInterface(g_dev_handle, g_claimed_interface);
         }
@@ -530,7 +545,6 @@ static void close_controller(void) {
         }
         g_dev_handle = NULL;
     }
-    s_claimed_kbd_interface = -1;
     g_claimed_interface = -1;
     g_cur_dev = NULL;
     s_usb->bus = s_usb->address = 0;
@@ -558,9 +572,7 @@ static void close_controller(void) {
     // Notification loop mitigation: if controller closed due to persistent transfer errors without streaming,
     // apply a 15-second cooldown before attempting to claim this device again.
     if (!had_any_reports && closing_vid != 0 && had_errors >= 25) {
-        s_failed_cooldown_vid = closing_vid;
-        s_failed_cooldown_pid = closing_pid;
-        s_failed_cooldown_until_us = daemon_sys_time_us() + 15000000ULL;
+        note_trouble(closing_vid, closing_pid)->retry_us = daemon_sys_time_us() + USB_FAILURE_PAUSE_US;
         daemon_log(LOG_LEVEL_WARN, "Controller VID:0x%04X PID:0x%04X entered 15s cooldown (persistent transfer errors=%d)",
                    closing_vid, closing_pid, had_errors);
     }
@@ -581,12 +593,9 @@ static void close_controller(void) {
 
 // Gives the interfaces back when a controller cannot be used after all
 static void abandon_claim(libusb_device_handle *h) {
-    if (p_sceUsbdReleaseInterface) {
-        if (s_claimed_kbd_interface >= 0) p_sceUsbdReleaseInterface(h, s_claimed_kbd_interface);
-        if (g_claimed_interface >= 0) p_sceUsbdReleaseInterface(h, g_claimed_interface);
-    }
+    release_keyboards(h);
+    if (p_sceUsbdReleaseInterface && g_claimed_interface >= 0) p_sceUsbdReleaseInterface(h, g_claimed_interface);
     p_sceUsbdClose(h);
-    s_claimed_kbd_interface = -1;
     g_claimed_interface = -1;
     g_dev_handle = NULL;
     g_cur_dev = NULL;
@@ -1324,6 +1333,29 @@ static bool probe_microsoft_os_descriptor(libusb_device_handle* h) {
     return false;
 }
 
+static void note_claim_failure(const struct libusb_device_descriptor *desc, const char *what, int iface, int ret) {
+    UsbTrouble *trouble = note_trouble(desc->idVendor, desc->idProduct);
+    if (trouble->claim_failures == 0) {
+        daemon_log(LOG_LEVEL_WARN, "Device 0x%04X:0x%04X recognized but %s failed (IF %d, 0x%08X)",
+                   desc->idVendor, desc->idProduct, what, iface, ret);
+    }
+    // At once a few times, then rarely
+    if (trouble->claim_failures < 5) trouble->claim_failures++;
+    else trouble->retry_us = daemon_sys_time_us() + USB_FAILURE_PAUSE_US;
+}
+
+// This HID interface is not a gamepad: go on with the next one, or leave the device alone if there is none
+static void skip_hid_interface(libusb_device *dev, const struct libusb_device_descriptor *desc, int iface) {
+    UsbTrouble *trouble = note_trouble(desc->idVendor, desc->idProduct);
+    DetectedController next;
+    trouble->silent_reads = 0;
+    trouble->hid_index++;
+    trouble->rejected = !generic_hid_detect(dev, trouble->hid_index, &next);
+    daemon_log(LOG_LEVEL_INFO, "Generic HID (0x%04X:0x%04X): IF %d is not a gamepad, %s", desc->idVendor, desc->idProduct, iface,
+               trouble->rejected ? "device left to the PS4 until it is unplugged" : "trying the next HID interface");
+    if (!trouble->rejected && s_scan_passes_left < 1) s_scan_passes_left = 1;
+}
+
 static int scan_and_open(void) {
     if (g_dev_handle != NULL) return 0;
     if (!p_sceUsbdGetDeviceList || !p_sceUsbdFreeDeviceList) return -1;
@@ -1351,17 +1383,12 @@ static int scan_and_open(void) {
             s_last_bus_device_count = 0;
             memset(s_last_bus_devices, 0, sizeof(s_last_bus_devices));
             s_cached_sony_result = -1;
-            s_rejected_hid_count = 0;
+            s_trouble_count = 0;
         }
         if (s_force_claim_cycling_ds4 && s_last_unclaimed_ds4_disconnect_us != 0 &&
             (daemon_sys_time_us() - s_last_unclaimed_ds4_disconnect_us) > 20000000ULL) {
             s_force_claim_cycling_ds4 = false;
             s_unclaimed_ds4_cycle_count = 0;
-        }
-        if (s_failed_cooldown_vid != 0) {
-            s_failed_cooldown_vid = 0;
-            s_failed_cooldown_pid = 0;
-            s_failed_cooldown_until_us = 0;
         }
         if (list) p_sceUsbdFreeDeviceList(list);
         return -1;
@@ -1422,21 +1449,21 @@ static int scan_and_open(void) {
                 }
             }
         }
-        // Prune rejected HID cache entries that are no longer on the bus
+        // Forget the troubles of models that are no longer on the bus
         int write_idx = 0;
-        for (int i = 0; i < s_rejected_hid_count; i++) {
+        for (int i = 0; i < s_trouble_count; i++) {
             bool present = false;
             for (int j = 0; j < cur_count; j++) {
-                if (cur_devices[j].vid == s_rejected_hid[i].vid && cur_devices[j].pid == s_rejected_hid[i].pid) {
+                if (cur_devices[j].vid == s_troubles[i].vid && cur_devices[j].pid == s_troubles[i].pid) {
                     present = true;
                     break;
                 }
             }
             if (present) {
-                s_rejected_hid[write_idx++] = s_rejected_hid[i];
+                s_troubles[write_idx++] = s_troubles[i];
             }
         }
-        s_rejected_hid_count = write_idx;
+        s_trouble_count = write_idx;
         s_cached_sony_result = -1;
 
         daemon_log(LOG_LEVEL_INFO, "USB Bus topology change detected (%d devices on bus):", (int)count);
@@ -1459,7 +1486,6 @@ static int scan_and_open(void) {
     }
 
     int found = 0;
-    int cooldown_seen = 0;
 
     for (ssize_t i = 0; i < count && !found; i++) {
         libusb_device* dev = list[i];
@@ -1467,23 +1493,9 @@ static int scan_and_open(void) {
         if (p_sceUsbdGetDeviceDescriptor(dev, &desc) != 0) continue;
         if (is_device_in_use(dev)) continue;
 
-        // Skip non-gamepad HID peripherals (USB headsets, DACs, mice) already rejected on this bus session
-        if (is_rejected_hid_device(desc.idVendor, desc.idProduct)) {
-            continue;
-        }
-
-        // Skip device if currently under failure cooldown to prevent notification loops
-        if (s_failed_cooldown_vid != 0 && desc.idVendor == s_failed_cooldown_vid && desc.idProduct == s_failed_cooldown_pid) {
-            cooldown_seen = 1;
-            uint64_t now_us = daemon_sys_time_us();
-            if (now_us < s_failed_cooldown_until_us) {
-                continue;
-            } else {
-                s_failed_cooldown_vid = 0;
-                s_failed_cooldown_pid = 0;
-                s_failed_cooldown_until_us = 0;
-            }
-        }
+        // Not a gamepad, or it failed too many times just now
+        const UsbTrouble *trouble = find_trouble(desc.idVendor, desc.idProduct);
+        if (trouble && (trouble->rejected || daemon_sys_time_us() < trouble->retry_us)) continue;
 
         // Skip USB Hubs (Class 0x09) and Mass Storage (Class 0x08)
         if (desc.bDeviceClass == 0x09 || desc.bDeviceClass == 0x08) continue;
@@ -1492,7 +1504,7 @@ static int scan_and_open(void) {
 
         DetectedController det;
         memset(&det, 0, sizeof(det));
-        if (controller_identify(dev, &desc, &det)) {
+        if (controller_identify(dev, &desc, trouble ? trouble->hid_index : 0, &det)) {
             if (det.type == CONTROLLER_DUALSENSE) {
                 static bool s_ds_usb_logged = false;
                 if (!s_ds_usb_logged) {
@@ -1502,17 +1514,9 @@ static int scan_and_open(void) {
                 continue; // Leave USB port free for charging, do not claim or stall
             }
 
-            // Report open / claim failures once per device: the scan retries them continuously
-            static uint32_t s_failed_logged = 0;
-            uint32_t vid_pid = ((uint32_t)desc.idVendor << 16) | desc.idProduct;
-
             libusb_device_handle* h = NULL;
             int open_ret = p_sceUsbdOpen(dev, &h);
-            if (open_ret != 0 && s_failed_logged != vid_pid) {
-                s_failed_logged = vid_pid;
-                daemon_log(LOG_LEVEL_WARN, "Device 0x%04X:0x%04X recognized but sceUsbdOpen failed (0x%08X)",
-                           desc.idVendor, desc.idProduct, open_ret);
-            }
+            if (open_ret != 0 || !h) note_claim_failure(&desc, "sceUsbdOpen", 0, open_ret);
             if (open_ret == 0 && h != NULL) {
 
                 // Probe Microsoft OS String Descriptor (Index 0xEE "MSFT100"):
@@ -1530,23 +1534,13 @@ static int scan_and_open(void) {
                     }
                 }
 
-                // If device exposed a secondary composite keyboard interface (e.g. 8BitDo / GameSir dongles),
-                // detach and claim it so Orbis OS ukbd driver will not recognize it as a keyboard.
-                // Issue #119: Controllers already identified by VID/PID/descriptor can be handled right away;
-                // Generic HID candidates must wait until generic_hid_setup() confirms they are real gamepads
-                // so ordinary USB keyboards and headsets are never detached from Orbis OS ukbd.
-                if (det.kbd_interface_num != 0xFF && det.type != CONTROLLER_GENERIC_HID) {
-                    if (p_sceUsbdDetachKernelDriver) {
-                        int dkr = p_sceUsbdDetachKernelDriver(h, det.kbd_interface_num);
-                        daemon_log(LOG_LEVEL_INFO, "Secondary Keyboard IF %d DetachKernelDriver = 0x%08X", det.kbd_interface_num, dkr);
-                    }
-                    if (p_sceUsbdClaimInterface) {
-                        int ckr = p_sceUsbdClaimInterface(h, det.kbd_interface_num);
-                        daemon_log(LOG_LEVEL_INFO, "Secondary Keyboard IF %d ClaimInterface = 0x%08X", det.kbd_interface_num, ckr);
-                        if (ckr == 0) {
-                            s_claimed_kbd_interface = det.kbd_interface_num;
-                        }
-                    }
+                // An interface that says it is not a gamepad is never taken from the PS4 (media keys, headsets): try the next one
+                if (det.type == CONTROLLER_GENERIC_HID &&
+                    generic_hid_can_skip(h, desc.idVendor, desc.idProduct, det.interface_num,
+                                         !trouble || trouble->hid_index == 0, p_sceUsbdControlTransfer)) {
+                    p_sceUsbdClose(h);
+                    skip_hid_interface(dev, &desc, det.interface_num);
+                    continue;
                 }
 
                 if (p_sceUsbdDetachKernelDriver) {
@@ -1580,39 +1574,20 @@ static int scan_and_open(void) {
 
                     if (det.type == CONTROLLER_GENERIC_HID) {
                         if (!generic_hid_setup(h, desc.idVendor, desc.idProduct, det.interface_num, p_sceUsbdControlTransfer)) {
-                            daemon_log(LOG_LEVEL_INFO, "Generic HID (0x%04X:0x%04X) rejected: not an active gamepad — blacklisting for this bus session and releasing interface",
-                                       desc.idVendor, desc.idProduct);
-                            add_rejected_hid_device(desc.idVendor, desc.idProduct);
-                            if (s_claimed_kbd_interface >= 0 && p_sceUsbdReleaseInterface) {
-                                p_sceUsbdReleaseInterface(h, s_claimed_kbd_interface);
-                                s_claimed_kbd_interface = -1;
+                            abandon_claim(h);
+                            // Some controllers and receivers do not answer right after they are plugged in
+                            UsbTrouble *silent = note_trouble(desc.idVendor, desc.idProduct);
+                            if (generic_hid_was_described() || ++silent->silent_reads >= 3) {
+                                skip_hid_interface(dev, &desc, det.interface_num);
+                            } else if (s_scan_passes_left < 1) {
+                                s_scan_passes_left = 1;
                             }
-                            if (p_sceUsbdReleaseInterface) {
-                                p_sceUsbdReleaseInterface(h, det.interface_num);
-                            }
-                            p_sceUsbdClose(h);
-                            g_dev_handle = NULL;
-                            g_usb_state.connected = false;
                             found = 0;
                             continue;
                         }
-
-                        // Issue #119: Now that Generic HID device is confirmed to be a gamepad,
-                        // detach and claim any secondary composite keyboard interface.
-                        if (det.kbd_interface_num != 0xFF) {
-                            if (p_sceUsbdDetachKernelDriver) {
-                                int dkr = p_sceUsbdDetachKernelDriver(h, det.kbd_interface_num);
-                                daemon_log(LOG_LEVEL_INFO, "Secondary Keyboard IF %d DetachKernelDriver = 0x%08X", det.kbd_interface_num, dkr);
-                            }
-                            if (p_sceUsbdClaimInterface) {
-                                int ckr = p_sceUsbdClaimInterface(h, det.kbd_interface_num);
-                                daemon_log(LOG_LEVEL_INFO, "Secondary Keyboard IF %d ClaimInterface = 0x%08X", det.kbd_interface_num, ckr);
-                                if (ckr == 0) {
-                                    s_claimed_kbd_interface = det.kbd_interface_num;
-                                }
-                            }
-                        }
                     }
+                    claim_keyboards(h, det.kbd_interfaces);
+                    if (trouble) note_trouble(desc.idVendor, desc.idProduct)->claim_failures = 0;
 
                     const char* friendly_name = controller_friendly_name(det.type, desc.idVendor, desc.idProduct);
                     load_controller_remap_ini(desc.idVendor, desc.idProduct);
@@ -1730,21 +1705,11 @@ static int scan_and_open(void) {
                         daemon_notify("OneFamily: %s Connected", friendly_name);
                     }
                 } else {
-                    if (s_failed_logged != vid_pid) {
-                        s_failed_logged = vid_pid;
-                        daemon_log(LOG_LEVEL_WARN, "Device 0x%04X:0x%04X recognized but ClaimInterface(%d) failed (0x%08X)",
-                                   desc.idVendor, desc.idProduct, det.interface_num, claim_ret);
-                    }
                     abandon_claim(h);
+                    note_claim_failure(&desc, "ClaimInterface", det.interface_num, claim_ret);
                 }
             }
         }
-    }
-
-    if (s_failed_cooldown_vid != 0 && !cooldown_seen) {
-        s_failed_cooldown_vid = 0;
-        s_failed_cooldown_pid = 0;
-        s_failed_cooldown_until_us = 0;
     }
 
     p_sceUsbdFreeDeviceList(list);
@@ -2561,11 +2526,7 @@ static void poll_controller(int active) {
         g_usb_state.type == CONTROLLER_SWITCH) {
         read_len = 64; // DualSense, DS4, DS3, Stadia, and Switch Pro endpoints have wMaxPacketSize = 64 bytes
     } else if (g_usb_state.type == CONTROLLER_GENERIC_HID) {
-        if (g_usb_state.wMaxPacketSize > 0 && g_usb_state.wMaxPacketSize <= 64) {
-            read_len = g_usb_state.wMaxPacketSize;
-        } else {
-            read_len = 64; // Safe fallback
-        }
+        read_len = generic_hid_read_len(g_usb_state.wMaxPacketSize);
     }
     // Timeout: 8ms for high-polling (bInterval < 4ms) and Xbox One, 16ms for standard 125Hz/250Hz controllers (as in v1.2.1)
     int poll_timeout_ms = (g_usb_state.type == CONTROLLER_XBOXONE || (g_usb_state.bInterval > 0 && g_usb_state.bInterval < 4)) ? 8 : 16;
@@ -3101,9 +3062,7 @@ static void poll_controller(int active) {
             if (s_consecutive_transfer_errors >= max_allowed_errors) {
                 daemon_log(LOG_LEVEL_INFO, "Closing controller after persistent transfer failure (ret=0x%08X, err_count=%d)",
                            ret, s_consecutive_transfer_errors);
-                s_consecutive_transfer_errors = 0;
-                s_consecutive_disconnects = 0;
-                close_controller();
+                close_controller(); // reads the error count to pause before the next attempt
             } else {
                 // Prevent "ghost phase" during USB transfer error loops: after 3 consecutive transfer errors
                 // (e.g. pipe stall 0x802400FF), neutralize held buttons and sticks so the game never latches

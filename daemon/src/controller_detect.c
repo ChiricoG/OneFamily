@@ -67,6 +67,20 @@ static int is_xone_pid(uint16_t pid) {
 #define EP_XFER_MASK                0x03
 #define EP_XFER_INTERRUPT           0x03
 
+uint32_t controller_keyboard_interfaces(const struct libusb_config_descriptor* cfg) {
+    uint32_t mask = 0;
+    for (int i = 0; i < cfg->bNumInterfaces; i++) {
+        const struct libusb_interface* intf = &cfg->interface[i];
+        for (int a = 0; a < intf->num_altsetting; a++) {
+            const struct libusb_interface_descriptor* alt = &intf->altsetting[a];
+            if (alt->bInterfaceClass == USB_CLASS_HID && alt->bInterfaceProtocol == 1 && alt->bInterfaceNumber < 32) {
+                mask |= 1u << alt->bInterfaceNumber;
+            }
+        }
+    }
+    return mask;
+}
+
 int controller_detect_by_descriptor(libusb_device* dev, DetectedController* out) {
     if (dev == NULL || out == NULL) {
         return 0;
@@ -142,24 +156,11 @@ int controller_detect_by_descriptor(libusb_device* dev, DetectedController* out)
             out->bInterval      = interval;
             out->wMaxPacketSize = max_pkt;
             out->is_wireless    = is_wireless;
-            out->kbd_interface_num = 0xFF;
             found = 1;
         }
     }
 
-    if (found) {
-        for (int i = 0; i < cfg->bNumInterfaces; i++) {
-            const struct libusb_interface* intf = &cfg->interface[i];
-            for (int a = 0; a < intf->num_altsetting; a++) {
-                const struct libusb_interface_descriptor* alt = &intf->altsetting[a];
-                if (alt->bInterfaceClass == USB_CLASS_HID && alt->bInterfaceProtocol == 1) {
-                    out->kbd_interface_num = alt->bInterfaceNumber;
-                    daemon_log(LOG_LEVEL_INFO, "Composite keyboard interface %d detected on XInput device", out->kbd_interface_num);
-                    break;
-                }
-            }
-        }
-    }
+    if (found) out->kbd_interfaces = controller_keyboard_interfaces(cfg);
 
     usbd_free_config_descriptor(cfg);
     return found;
@@ -238,17 +239,13 @@ static int detect_switch_pro_endpoints(libusb_device* dev, DetectedController* o
     }
 
     int found = 0;
-    uint8_t kbd_iface = 0xFF;
     for (int i = 0; i < cfg->bNumInterfaces; i++) {
         const struct libusb_interface* intf = &cfg->interface[i];
         for (int a = 0; a < intf->num_altsetting; a++) {
             const struct libusb_interface_descriptor* alt = &intf->altsetting[a];
 
             if (alt->bInterfaceClass != USB_CLASS_HID) continue;
-            if (alt->bInterfaceProtocol == 1) {
-                if (kbd_iface == 0xFF) kbd_iface = alt->bInterfaceNumber;
-                continue;
-            }
+            if (alt->bInterfaceProtocol == 1) continue; // keyboard
             if (alt->bInterfaceSubClass == 1 && alt->bInterfaceProtocol == 2) {
                 continue;
             }
@@ -283,9 +280,7 @@ static int detect_switch_pro_endpoints(libusb_device* dev, DetectedController* o
         }
     }
 
-    if (found) {
-        out->kbd_interface_num = kbd_iface;
-    }
+    if (found) out->kbd_interfaces = controller_keyboard_interfaces(cfg);
     usbd_free_config_descriptor(cfg);
     return found;
 }
@@ -348,18 +343,13 @@ static int detect_ds4_endpoints(libusb_device* dev, DetectedController* out) {
     }
 
     int found = 0;
-    uint8_t kbd_iface = 0xFF;
     for (int i = 0; i < cfg->bNumInterfaces; i++) {
         const struct libusb_interface* intf = &cfg->interface[i];
         for (int a = 0; a < intf->num_altsetting; a++) {
             const struct libusb_interface_descriptor* alt = &intf->altsetting[a];
 
             if (alt->bInterfaceClass != USB_CLASS_HID) continue;
-            // Record composite keyboard so it can be detached from Orbis OS ukbd driver
-            if (alt->bInterfaceProtocol == 1) {
-                if (kbd_iface == 0xFF) kbd_iface = alt->bInterfaceNumber;
-                continue;
-            }
+            if (alt->bInterfaceProtocol == 1) continue; // keyboard
             if (alt->bInterfaceSubClass == 1 && alt->bInterfaceProtocol == 2) {
                 continue;
             }
@@ -394,9 +384,7 @@ static int detect_ds4_endpoints(libusb_device* dev, DetectedController* out) {
         }
     }
 
-    if (found) {
-        out->kbd_interface_num = kbd_iface;
-    }
+    if (found) out->kbd_interfaces = controller_keyboard_interfaces(cfg);
     usbd_free_config_descriptor(cfg);
     return found;
 }
@@ -486,10 +474,9 @@ void controller_log_interfaces(libusb_device* dev, const struct libusb_device_de
     usbd_free_config_descriptor(cfg);
 }
 
-int controller_identify(libusb_device* dev, const struct libusb_device_descriptor* desc, DetectedController* out) {
+int controller_identify(libusb_device* dev, const struct libusb_device_descriptor* desc, int hid_index, DetectedController* out) {
     if (!dev || !desc || !out) return 0;
     memset(out, 0, sizeof(*out));
-    out->kbd_interface_num = 0xFF;
 
     // 0. PlayStation 4 controllers:
     // If it's a native PS4 controller (Sony VID 0x054C with DS4 PID 0x05C4, 0x09CC, 0x0BA0):
@@ -524,7 +511,7 @@ int controller_identify(libusb_device* dev, const struct libusb_device_descripto
             out->type = CONTROLLER_DS3;
             out->vid = desc->idVendor;
             out->pid = desc->idProduct;
-            out->kbd_interface_num = 0xFF;
+            out->kbd_interfaces = 0;
             return 1;
         } else if (desc->idProduct == SONY_DUALSENSE_PID || desc->idProduct == SONY_DUALSENSE_EDGE_PID) {
             int verbose = should_log_vid_pid_once(desc->idVendor, desc->idProduct);
@@ -679,7 +666,7 @@ int controller_identify(libusb_device* dev, const struct libusb_device_descripto
         return 0;
     }
 
-    if (generic_hid_detect(dev, out)) {
+    if (generic_hid_detect(dev, hid_index, out)) {
         out->generic = 1;
         out->vid = desc->idVendor;
         out->pid = desc->idProduct;

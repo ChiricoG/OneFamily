@@ -40,7 +40,9 @@ void usb_driver_apply_bt_remap(OrbisPadData *d) {}
 int vpad_ensure_subsystem(void) { return 0; }
 int vpad_get_assigned_slot_num(int s) { return s + 1; }
 void vpad_reactivate_slot(int s) { assert(slots_open >> s & 1); }
+static int slot_calls;
 int vpad_slot_open_dev(VPadSource s, uint64_t k, int *slot) {
+    slot_calls++;
     if (open_rc) return open_rc;
     for (int i = 0; i < 4; i++) if (!(slots_open >> i & 1)) { slots_open |= 1 << i; *slot = i; slot_opens++; return 0; }
     return -1;
@@ -104,6 +106,10 @@ int main(void) {
 
     // The PS4 is busy with another new pad (-16): the next report tries again
     restart(); open_rc = -16; connect_pad(PAD_A); assert(!slot_opens); open_rc = 0; stream(PAD_A, 0.1); assert(slot_opens == 1);
+
+    // No virtual pad available: not at every report (it would also fill the log), and it still joins later
+    restart(); open_rc = -1; connect_pad(PAD_A); slot_calls = 0; stream(PAD_A, 10); assert(slot_calls >= 3 && slot_calls <= 5);
+    open_rc = 0; stream(PAD_A, 3); assert(slot_opens == 1);
 
     // Event log: every type but 0x1F, with a limit
     restart(); event(0x18, PAD_A); event(0x1B, PAD_A); run(0.01);

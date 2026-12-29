@@ -10,7 +10,7 @@ DaemonConfig g_daemon_config;
 PluginConfig g_config;
 static uint64_t now = 10000000;
 
-enum { XINPUT, ARCADE, KEYBOARD, GIP, RECEIVER };
+enum { XINPUT, ARCADE, KEYBOARD, GIP, RECEIVER, XI2KBD, SECONDHID, KBDMEDIA, SMALLMPS, MOUSEAXES };
 typedef struct { bool plugged; int kind; uint8_t address; uint16_t vid, pid; uint8_t report[32]; int len; struct { uint8_t d[32]; int n; } next[3]; int queued; bool open; int writes; uint8_t out[8]; } Fake;
 static Fake bus[6];
 static libusb_device *listed[6];
@@ -28,11 +28,13 @@ static const uint8_t arcade[] = {
     0x05,0x09, 0x19,0x01, 0x29,0x0C, 0x15,0x00, 0x25,0x01, 0x75,0x01, 0x95,0x0C, 0x81,0x02, 0xC0,
 };
 
+static int logs, notes;
 void daemon_log(int level, const char *fmt, ...) {
+    logs++;
     if (!getenv("VERBOSE")) return;
     va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a); puts("");
 }
-void daemon_notify(const char *fmt, ...) {}
+void daemon_notify(const char *fmt, ...) { notes++; }
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_usleep(uint32_t us) { now += us; return 0; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
@@ -93,6 +95,31 @@ static struct libusb_config_descriptor cfgs[5] = {
     {.bNumInterfaces = 1, .interface = &ifaces[2]}, {.bNumInterfaces = 1, .interface = &ifaces[3]},
     {.bNumInterfaces = 1, .interface = &ifaces[4]}};
 
+// Devices with several interfaces: XInput + two keyboards, media keys + gamepad, keyboard + media keys,
+// a gamepad whose reports take two packets, keyboard + media keys + mouse axes
+static struct libusb_endpoint_descriptor xe[4] = {
+    {.bEndpointAddress = 0x81, .bmAttributes = 3, .wMaxPacketSize = 32, .bInterval = 4}, {.bEndpointAddress = 0x82, .bmAttributes = 3, .wMaxPacketSize = 8, .bInterval = 10},
+    {.bEndpointAddress = 0x83, .bmAttributes = 3, .wMaxPacketSize = 8, .bInterval = 10}, {.bEndpointAddress = 0x81, .bmAttributes = 3, .wMaxPacketSize = 8, .bInterval = 10}};
+static struct libusb_interface_descriptor xa[] = {
+    {.bInterfaceNumber = 0, .bNumEndpoints = 1, .bInterfaceClass = 0xFF, .bInterfaceSubClass = 0x5D, .bInterfaceProtocol = 1, .endpoint = &xe[0]},
+    {.bInterfaceNumber = 1, .bNumEndpoints = 1, .bInterfaceClass = 3, .bInterfaceSubClass = 1, .bInterfaceProtocol = 1, .endpoint = &xe[1]},
+    {.bInterfaceNumber = 2, .bNumEndpoints = 1, .bInterfaceClass = 3, .bInterfaceSubClass = 1, .bInterfaceProtocol = 1, .endpoint = &xe[2]},
+    {.bInterfaceNumber = 0, .bNumEndpoints = 1, .bInterfaceClass = 3, .endpoint = &xe[3]},
+    {.bInterfaceNumber = 1, .bNumEndpoints = 1, .bInterfaceClass = 3, .endpoint = &xe[1]},
+    {.bInterfaceNumber = 0, .bNumEndpoints = 1, .bInterfaceClass = 3, .bInterfaceSubClass = 1, .bInterfaceProtocol = 1, .endpoint = &xe[3]},
+    {.bInterfaceNumber = 2, .bNumEndpoints = 1, .bInterfaceClass = 3, .endpoint = &xe[2]}};
+static struct libusb_interface x1[] = {{&xa[0], 1}, {&xa[1], 1}, {&xa[2], 1}}, x2[] = {{&xa[3], 1}, {&xa[4], 1}}, x3[] = {{&xa[5], 1}, {&xa[4], 1}},
+    x4[] = {{&xa[3], 1}}, x5[] = {{&xa[5], 1}, {&xa[4], 1}, {&xa[6], 1}};
+static struct libusb_config_descriptor xc[] = {{.bNumInterfaces = 3, .interface = x1}, {.bNumInterfaces = 2, .interface = x2},
+    {.bNumInterfaces = 2, .interface = x3}, {.bNumInterfaces = 1, .interface = x4}, {.bNumInterfaces = 3, .interface = x5}};
+static const uint8_t media[] = { 0x05,0x0C, 0x09,0x01, 0xA1,0x01, 0x15,0x00, 0x25,0x01, 0x09,0xE9, 0x09,0xEA, 0x75,0x01, 0x95,0x02, 0x81,0x02, 0x75,0x06, 0x95,0x01, 0x81,0x01, 0xC0 };
+// Four axes, four reserved bytes, 12 buttons: 10 bytes
+static const uint8_t ten[] = { 0x05,0x01, 0x09,0x05, 0xA1,0x01, 0x15,0x00, 0x26,0xFF,0x00, 0x75,0x08, 0x95,0x04, 0x09,0x30, 0x09,0x31, 0x09,0x32, 0x09,0x35, 0x81,0x02, 0x95,0x04, 0x81,0x01,
+    0x05,0x09, 0x19,0x01, 0x29,0x0C, 0x15,0x00, 0x25,0x01, 0x75,0x01, 0x95,0x0C, 0x81,0x02, 0x95,0x04, 0x81,0x01, 0xC0 };
+static const uint8_t mouse[] = { 0x05,0x01, 0x09,0x02, 0xA1,0x01, 0x15,0x00, 0x26,0xFF,0x00, 0x75,0x08, 0x95,0x02, 0x09,0x30, 0x09,0x31, 0x81,0x02, 0xC0 };
+static int taken[4], detached[4], desc_fail;
+static bool always_error;
+static int32_t detach(libusb_device_handle *h, int32_t i) { detached[i]++; return 0; }
 static ssize_t get_list(libusb_device ***out) {
     int n = 0; list_calls++;
     for (int i = 0; i < 6; i++) if (bus[i].plugged) listed[n++] = (libusb_device *)&bus[i];
@@ -102,7 +129,7 @@ static void free_list(libusb_device **l) {}
 static int32_t get_desc(libusb_device *d, struct libusb_device_descriptor *o) {
     Fake *f = (Fake *)d; memset(o, 0, sizeof *o); o->idVendor = f->vid; o->idProduct = f->pid; return 0;
 }
-static int32_t get_cfg(libusb_device *d, struct libusb_config_descriptor **o) { *o = &cfgs[((Fake *)d)->kind]; return 0; }
+static int32_t get_cfg(libusb_device *d, struct libusb_config_descriptor **o) { int k = ((Fake *)d)->kind; *o = k >= XI2KBD ? &xc[k - XI2KBD] : &cfgs[k]; return 0; }
 static uint8_t get_bus(libusb_device *d) { return 1; }
 static uint8_t get_addr(libusb_device *d) { return ((Fake *)d)->address; }
 static int32_t dev_open(libusb_device *d, libusb_device_handle **h) {
@@ -113,7 +140,7 @@ static int claimed, release_calls;
 static bool refuse_claim, drop_after_claim;
 static int32_t claim(libusb_device_handle *h, int32_t i) {
     if (refuse_claim) return -6;
-    claimed++; if (drop_after_claim) ((Fake *)h)->plugged = false; return 0;
+    claimed++; taken[i]++; if (drop_after_claim) ((Fake *)h)->plugged = false; return 0;
 }
 static int32_t release(libusb_device_handle *h, int32_t i) { release_calls++; return 0; }
 static bool bt_connected;
@@ -128,6 +155,13 @@ static int32_t control(libusb_device_handle *h, uint8_t t, uint8_t r, uint16_t v
         int half = sizeof arcade; assert(n >= 2 * half);
         memcpy(d, arcade, half); memcpy(d + half, arcade, half); d[half + 7] = 2; return 2 * half;
     }
+    if (r == 6 && v == 0x2200 && f->kind >= SECONDHID) {
+        if (desc_fail) { desc_fail--; return -7; }
+        const uint8_t *s = ten; int l = sizeof ten;
+        if (f->kind == KBDMEDIA || (f->kind == SECONDHID && i == 0) || (f->kind == MOUSEAXES && i == 1)) { s = media; l = sizeof media; }
+        if (f->kind == MOUSEAXES && i == 2) { s = mouse; l = sizeof mouse; }
+        memcpy(d, s, l); return l;
+    }
     return -1;
 }
 static uint32_t max_timeout;
@@ -138,6 +172,8 @@ static int32_t interrupt(libusb_device_handle *h, uint8_t ep, uint8_t *d, int32_
     if (!f->plugged) return (int32_t)0x80240004;
     if (!(ep & 0x80)) { if (f->kind == GIP && gip_n < 64) gip[gip_n++] = d[0]; f->writes++; memset(f->out, 0, 8); memcpy(f->out, d, n < 8 ? n : 8); *done = n; return 0; }
     if (to > max_timeout) max_timeout = to;
+    if (always_error) { now += 500; return (int32_t)0x802400FF; }
+    if (f->kind == SMALLMPS && f->len > n) { memcpy(d, f->report, n); *done = n; f->len -= n; memmove(f->report, f->report + n, f->len); return 0; }
     if (!f->len) { now += to * 1000; return (int32_t)0x80240007; }
     memcpy(d, f->report, f->len); *done = f->len; f->len = 0; now += f->queued ? 100 : 500;
     if (f->queued) { memcpy(f->report, f->next[0].d, 32); f->len = f->next[0].n; memmove(f->next, f->next + 1, 2 * sizeof f->next[0]); f->queued--; }
@@ -162,13 +198,14 @@ static void queue(int i, const uint8_t *d, int n) {
 static const char *get_status(void) { app_link_write_status(); assert(strstr(status, "\nend = 1\n")); return status; }
 static int listed_pads(void) { int n = 0; for (const char *p = get_status(); (p = strstr(p, "[pad]")); p++) n++; return n; }
 static void ask(const char *request) { strcpy(learn, request); learned[0] = 0; app_link_poll_learn(now); assert(!learn[0]); }
+static void again(void) { run(300000); memset(taken, 0, sizeof taken); memset(detached, 0, sizeof detached); claimed = logs = notes = adds = 0; }
 static int pad_count(void) { int n = 0; for (int i = 0; i < VPAD_MAX_SLOTS; i++) n += pads[i].active; return n; }
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     p_sceUsbdGetDeviceList = get_list; p_sceUsbdFreeDeviceList = free_list; p_sceUsbdGetDeviceDescriptor = get_desc;
     p_sceUsbdGetActiveConfigDescriptor = get_cfg; p_sceUsbdOpen = dev_open; p_sceUsbdClose = dev_close;
-    p_sceUsbdClaimInterface = claim; p_sceUsbdReleaseInterface = release; p_sceUsbdCheckConnected = connected; p_sceUsbdControlTransfer = control;
+    p_sceUsbdClaimInterface = claim; p_sceUsbdDetachKernelDriver = detach; p_sceUsbdReleaseInterface = release; p_sceUsbdCheckConnected = connected; p_sceUsbdControlTransfer = control;
     p_sceUsbdInterruptTransfer = interrupt; p_sceUsbdGetBusNumber = get_bus; p_sceUsbdGetDeviceAddress = get_addr;
     vpad_set_rumble_callback(send_usb_rumble);
     g_daemon_config.enable_rumble = 1;
@@ -326,6 +363,37 @@ int main(void) {
     refuse_claim = true; plug(0, XINPUT, 18, 0x3537, 0x1098); run(6000000);
     assert(!bus[0].open && usb_active_count() == 0); refuse_claim = false;
     bus[0].plugged = false; run(100000);
+
+    // A controller that only returns errors is left alone for 15 s, not taken again at once
+    again(); always_error = true; plug(0, XINPUT, 19, 0x3537, 0x1098); run(60000000);
+    assert(claimed >= 3 && claimed <= 4 && notes <= 8); always_error = false; run(16000000); assert(usb_active_count() == 1);
+    // So is one that cannot be claimed, after a few attempts and without filling the log
+    bus[0].plugged = false; again(); refuse_claim = true; plug(0, XI2KBD, 20, 0x3537, 0x1098); run(10000000); logs = 0; run(60000000);
+    assert(logs <= 5 && !detached[1] && !detached[2]); refuse_claim = false; run(16000000);
+    // All its keyboard interfaces are taken from the PS4, and given back
+    assert(usb_active_count() == 1 && taken[0] == 1 && taken[1] == 1 && taken[2] == 1);
+    release_calls = 0; bus[0].plugged = false; run(100000); assert(release_calls == 3);
+
+    // The gamepad is the second HID interface: found, also while another controller is in use
+    again(); plug(0, SECONDHID, 21, 0x1234, 0x5678); run(6000000);
+    assert(usb_active_count() == 1 && s_devices[0].claimed_interface == 1 && !detached[0] && !taken[0]);
+    bus[0].plugged = false; run(3000000); plug(1, XINPUT, 22, 0x3537, 0x1098); g_daemon_config.multi_usb = 1; run(12000000);
+    plug(0, SECONDHID, 23, 0x1234, 0x5678); run(20000000); assert(usb_active_count() == 2);
+    bus[0].plugged = bus[1].plugged = false; g_daemon_config.multi_usb = 0; run(3000000);
+    // Keyboards keep their media keys, and are not taken for their mouse axes. Then nothing more is logged
+    for (int kind = KBDMEDIA; kind <= MOUSEAXES; kind += MOUSEAXES - KBDMEDIA) {
+        again(); plug(0, kind, 24, 0x1234, 0x9999); run(12000000);
+        assert(!usb_active_count() && !claimed && !detached[0] && !detached[1] && !detached[2]);
+        logs = 0; run(30000000); assert(!logs); bus[0].plugged = false; run(3000000);
+    }
+    plug(0, KEYBOARD, 25, 0x046D, 0xC31C); run(12000000); logs = 0; run(30000000); assert(!logs); bus[0].plugged = false; run(3000000);
+    // No answer at first (three requests per attempt): tried again. One that never answers is left alone
+    again(); desc_fail = 5; plug(0, SMALLMPS, 26, 0x1234, 0x5679); run(9000000); assert(usb_active_count() == 1);
+    // Its reports are longer than one packet: the second one has the buttons
+    memset(bus[0].report, 128, 4); memset(bus[0].report + 4, 0, 6); bus[0].report[8] = 2; bus[0].len = 10; run(50000);
+    assert(pads[0].data.buttons == DS4_BUTTON_CROSS && !bus[0].len);
+    bus[0].plugged = false; run(3000000); again(); desc_fail = 1000; plug(0, SMALLMPS, 27, 0x1234, 0x5679); run(60000000);
+    assert(!usb_active_count() && claimed == 3); desc_fail = 0; bus[0].plugged = false; run(3000000);
 
     // L2/R2 remap: the analog value follows the rule
     ButtonRemapRule swap[] = { { DS4_BUTTON_L2, DS4_BUTTON_R2 }, { DS4_BUTTON_R2, DS4_BUTTON_L2 } };

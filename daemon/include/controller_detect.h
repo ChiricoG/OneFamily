@@ -31,7 +31,7 @@ typedef struct {
     uint8_t  ep_out;            // interrupt OUT endpoint address, 0 if none
     int      generic;           // 1 = found via descriptor, 0 = known VID/PID
     int      is_wireless;       // 1 = wireless receiver (e.g. protocol 0x81)
-    uint8_t  kbd_interface_num; // Secondary keyboard interface to detach (0xFF if none)
+    uint32_t kbd_interfaces;    // Secondary keyboard interfaces to claim (bit n = interface n)
     uint8_t  bInterval;         // Endpoint IN polling interval in ms (1 = 1000Hz, 2 = 500Hz, 4 = 250Hz, 8 = 125Hz)
     uint16_t wMaxPacketSize;    // Endpoint IN max packet size in bytes
 } DetectedController;
@@ -55,7 +55,11 @@ int controller_detect_by_descriptor(libusb_device* dev, DetectedController* out)
  * @param out   Filled on success
  * @return 1 if recognized, 0 otherwise
  */
-int controller_identify(libusb_device* dev, const struct libusb_device_descriptor* desc, DetectedController* out);
+// hid_index: which HID interface a generic controller uses (0 = first), when the previous ones were not a gamepad
+int controller_identify(libusb_device* dev, const struct libusb_device_descriptor* desc, int hid_index, DetectedController* out);
+
+// Bit n set: interface n is a keyboard (HID boot protocol 1)
+uint32_t controller_keyboard_interfaces(const struct libusb_config_descriptor* cfg);
 
 // Log every interface and endpoint of a device, once per VID:PID (Issues #143, #151)
 void controller_log_interfaces(libusb_device* dev, const struct libusb_device_descriptor* desc);

@@ -110,6 +110,7 @@ typedef struct {
     bool     silence_probed;
     bool     link_logged;
     uint64_t diag_start_us;   // start of this connection
+    uint64_t slot_retry_us;   // no virtual pad was available: next attempt
 } BtDevice;
 
 static BtDevice s_devices[BT_MAX_DEVICES];
@@ -1670,11 +1671,14 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
             }
         } else {
             // New device connection
+            uint64_t now_open = daemon_sys_time_us();
+            if (now_open < dev->slot_retry_us) return;
             int open_rc = vpad_slot_open_dev(VPAD_SOURCE_BT, dev->address, &dev->vpad_slot);
             if (open_rc != 0 || dev->vpad_slot < 0) {
                 if (open_rc != -16) {
                     daemon_log(LOG_LEVEL_WARN, "DualSense BT 0x%llX: no virtual pad slot available (rc=%d)",
                                (unsigned long long)dev->address, open_rc);
+                    dev->slot_retry_us = now_open + 2500000ULL; // e.g. all virtual pads are taken
                 }
                 dev->vpad_slot = -1;
                 return;

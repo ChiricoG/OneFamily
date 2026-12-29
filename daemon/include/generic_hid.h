@@ -22,13 +22,14 @@ extern "C" {
 
 /*
  * Detect if device has a valid generic HID gamepad interface.
- * Also scans for and records any secondary composite boot keyboard interface.
+ * Also records the secondary boot keyboard interfaces.
  *
- * @param dev  libusb device
+ * @param dev        libusb device
+ * @param hid_index  Which HID interface to use (0 = first), keyboards and mice not counted
  * @param out  Output DetectedController struct
  * @return 1 if generic HID gamepad found, 0 otherwise
  */
-int generic_hid_detect(libusb_device* dev, DetectedController* out);
+int generic_hid_detect(libusb_device* dev, int hid_index, DetectedController* out);
 
 /*
  * Query and parse the HID report descriptor, apply built-in or user .map overrides.
@@ -40,8 +41,19 @@ int generic_hid_detect(libusb_device* dev, DetectedController* out);
  * @param ctrl_transfer  Pointer to sceUsbdControlTransfer
  * @return 1 on success, 0 on failure
  */
-int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8_t iface,
-                      int (*ctrl_transfer)(libusb_device_handle*, uint8_t, uint8_t, uint16_t, uint16_t, unsigned char*, uint16_t, uint32_t));
+typedef int (*ctrl_transfer_t)(libusb_device_handle*, uint8_t, uint8_t, uint16_t, uint16_t, unsigned char*, uint16_t, uint32_t);
+int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8_t iface, ctrl_transfer_t ctrl_transfer);
+
+// Before claiming: true if the interface answers and is not a gamepad, so the PS4 can keep it (media keys, headsets).
+// With first = false only an interface that calls itself gamepad or joystick is good: gaming keyboards and mice also have
+// interfaces with X and Y.
+bool generic_hid_can_skip(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8_t iface, bool first, ctrl_transfer_t ctrl_transfer);
+
+// After generic_hid_setup(): false when the controller did not send its report descriptor
+bool generic_hid_was_described(void);
+
+// Bytes to ask for in each read: the longest input report, which can take several packets
+int generic_hid_read_len(int packet);
 
 /*
  * Reset internal generic HID parser state on disconnect.
