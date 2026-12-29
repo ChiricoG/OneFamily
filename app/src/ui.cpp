@@ -951,35 +951,52 @@ void UI::render_wizard(Scene2D* scene, const InstallResult& res, int frameID) {
 
     bool ok = res.isSuccess();
     draw_page_title(scene, !ok ? "Something went wrong" : res.isUpdate ? "OneFamily is updated" : "OneFamily is installed",
-                    !ok ? "Not every step worked. Check the list below." :
+                    !res.payloadCopied ? (res.isUpdate ? "The new version was not installed. The old one was not changed." : "OneFamily was not installed.") :
+                    !ok ? "OneFamily was copied, but it cannot start by itself yet." :
                     res.isUpdate ? "Restart the PS4 to use the new version." : "Restart the PS4 to start using your controllers.", CONTENT_W);
 
     int x = MARGIN_L, w = MARGIN_R - MARGIN_L, y = CONTENT_Y, h = 300;
     draw_card(scene, x, y, w, h);
     draw_text(scene, "What was done", fontCardTitle, x + PAD + 8, y + 42, w - 80, COLOR_WHITE);
     struct { bool ok; const char* name; const char* good; const char* bad; } steps[] = {
-        { res.payloadCopied, "Payload", "Copied to /data/payloads/onefamily.bin", "Could not be copied to /data/payloads/onefamily.bin" },
+        { res.payloadCopied, "Payload", res.isUpdate ? "Old version replaced with the new one (/data/payloads/onefamily.bin)" : "Copied to /data/payloads/onefamily.bin", "Could not be copied to /data/payloads/onefamily.bin" },
         { res.configCreated, "Settings", res.isUpdate ? "Your settings were kept (/data/onefamily/onefamily.ini)" : "Created in /data/onefamily/onefamily.ini", "The settings file could not be created" },
-        { res.autobootConfigured, "Automatic start", "Added to /data/GoldHEN/payloads.ini", "Could not be added to /data/GoldHEN/payloads.ini" }
+        { res.autobootConfigured, "Automatic start", res.isUpdate ? "Listed in /data/GoldHEN/payloads.ini" : "Added to /data/GoldHEN/payloads.ini", "Could not be added to /data/GoldHEN/payloads.ini" }
     };
     for (int i = 0; i < 3; i++) {
         int cy = y + 106 + i * 64;
+        bool skipped = i > 0 && !res.payloadCopied; // the installer stops when it cannot copy the payload
         Color color = steps[i].ok ? COLOR_GREEN : COLOR_RED;
-        draw_icon(scene, steps[i].ok ? ICON_OK : ICON_FAIL, x + PAD + 22, cy, color);
+        if (skipped) draw_ring(scene, x + PAD + 22, cy, 12, 2, COLOR_OFF);
+        else draw_icon(scene, steps[i].ok ? ICON_OK : ICON_FAIL, x + PAD + 22, cy, color);
         draw_text(scene, steps[i].name, fontCardTitle, x + PAD + 60, cy, 260, COLOR_WHITE);
-        draw_text(scene, steps[i].ok ? steps[i].good : steps[i].bad, fontCardDesc, x + 360, cy, w - 400, steps[i].ok ? COLOR_TEXT : COLOR_RED);
+        draw_text(scene, skipped ? "Skipped, nothing was changed" : steps[i].ok ? steps[i].good : steps[i].bad, fontCardDesc, x + 360, cy, w - 400,
+                  skipped ? COLOR_TEXT_DIM : steps[i].ok ? COLOR_TEXT : COLOR_RED);
     }
 
     y += h + GAP;
     h = CONTENT_Y + CONTENT_H - y;
     draw_card(scene, x, y, w, h);
-    draw_text(scene, "Next steps", fontCardTitle, x + PAD + 8, y + 42, w - 80, COLOR_WHITE);
-    const char* next[4] = {
+    draw_text(scene, ok ? "Next steps" : "How to fix it", fontCardTitle, x + PAD + 8, y + 42, w - 80, COLOR_WHITE);
+    static const char* const fixPayload[4] = {
+        "Check that the PS4 has free space: Settings > Storage.",
+        "Close this page and open OneFamily again. It repeats the setup.",
+        "If it fails again, install the OneFamily PKG again.",
+        "Still not working? Write to github.com/ChiricoG/OneFamily/issues"
+    };
+    static const char* const fixAutorun[4] = {
+        "Close this page and open OneFamily again. It repeats the setup.",
+        "If it fails again, open /data/GoldHEN/payloads.ini with a file manager or by FTP.",
+        "Add this line below [AutoRun]:  /data/payloads/onefamily.bin = 1",
+        "Turn the PS4 off and on again, then start GoldHEN."
+    };
+    const char* const done[4] = {
         "Turn the PS4 off and on again.",
         "Start GoldHEN. Settings > PayLoader > Enable AutoRun must be on.",
         "OneFamily starts by itself in the background.",
         res.isUpdate ? "Open this app at any time to change the settings." : "Connect your controller by USB or with its wireless adapter, and play."
     };
+    const char* const* next = ok ? done : !res.payloadCopied ? fixPayload : fixAutorun;
     for (int i = 0; i < 4; i++) {
         int cy = y + 116 + i * 80;
         draw_circle(scene, x + PAD + 26, cy, 24, COLOR_SELECTED);

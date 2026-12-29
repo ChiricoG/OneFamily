@@ -171,9 +171,15 @@ int main(int argc, char** argv) {
     res.payloadCopied = res.configCreated = res.autobootConfigured = true;
     ui.render_wizard(scene, res, 0);
     finish(scene, "wizard_install");
-    res.isUpdate = true; res.autobootConfigured = false;
+    res.isUpdate = true;
     ui.render_wizard(scene, res, 0);
-    finish(scene, "wizard_update_error");
+    finish(scene, "wizard_update");
+    res.autobootConfigured = false; res.detailMessage = "Failed to configure /data/GoldHEN/payloads.ini";
+    ui.render_wizard(scene, res, 0);
+    finish(scene, "wizard_autorun_error");
+    res.payloadCopied = res.configCreated = false; res.detailMessage = "Could not locate bundled onefamily.bin in /app0/assets/payload/";
+    ui.render_wizard(scene, res, 0);
+    finish(scene, "wizard_payload_error");
 
     printf("ui_preview: %d layout problems\n", s_problems);
     return s_problems != 0;

@@ -19,7 +19,7 @@ All notable changes to the OneFamily project are documented in this file.
 - The download progress bar was longer than its card.
 - Confirmation messages covered the drift result and the vibration test. They are now in the footer.
 - Descriptions and values overlapped in the DualSense page, and the logo text overlapped the Input Tester and Remap pages.
-- After an update, the setup page said that the settings had been replaced with defaults. They are kept. It also said "completed" when a step had failed.
+- After an update, the setup page said that the settings had been replaced with defaults. They are kept. It also said "completed" when a step had failed. Now it shows which step failed and how to fix it.
 - The app now uses the regular font if a font file cannot be loaded.
 - Input Tester: a player selected with the D-pad was deselected at once by the controller that pressed it.
 - Input Tester: the vibration test could run during the drift check and spoil the result.
