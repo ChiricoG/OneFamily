@@ -2,7 +2,7 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
-## [Unreleased]
+## [v1.2.5-beta4] - Pre-release (2026-12-29)
 
 > Fixes from a full review of the code. Checked with host tests only, not on a console.
 
@@ -31,6 +31,10 @@ All notable changes to the OneFamily project are documented in this file.
 
 ### Diagnostics
 - **Link Fields on FW 9.00 and 13.52 (Issues #120, #125)**: The fields added in v1.2.5-beta3 were never logged on these two firmwares.
+- **Disconnect Test (Issues #120, #125)**: Turning a silent DualSense off and on often makes it work. If `/data/onefamily/disconnect.test` exists, OneFamily asks one controller to disconnect, once, with the kernel request found by @MaCHeaMaRoBi (#154). FW 9.00 only. The controller may have to be paired again: this is what the test has to find out before OneFamily can do it by itself.
+
+### Confirmed on Hardware
+- **First DualSense Speaker Sound (Issue #154)**: The beeps of the speaker test were heard on FW 9.00 (@MaCHeaMaRoBi), so the audio format is correct. The link carries only about 7 KB/s, while the current format needs about 37 KB/s: game audio is still not available.
 
 ---
 

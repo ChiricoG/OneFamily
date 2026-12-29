@@ -119,6 +119,7 @@ static int apply_controller_capacity(BtDevice* dev, int restore);
 static void bt_log_link_state(BtDevice *dev, const char *when);
 
 static void speaker_test_poll(uint64_t now_us);
+static void disconnect_test_poll(uint64_t now_us);
 
 // Speaker test (Issue #154) in progress: address of the controller, 0 = none
 static uint64_t s_spk_address = 0;
@@ -2114,6 +2115,7 @@ void bt_driver_poll_step(void) {
     ext_guard_poll(now_us);
     bt_check_timeouts();
     speaker_test_poll(now_us);
+    disconnect_test_poll(now_us);
     for (int i = 0; i < BT_MAX_DEVICES; ++i) bt_check_silence(&s_devices[i], now_us);
 
     // Feature Report 0x05 request for factory IMU calibration and 0x01 -> 0x31 extended mode switch
@@ -3008,6 +3010,71 @@ static void speaker_test_poll(uint64_t now_us) {
             speaker_begin_part(s_spk.part + 1, now_us + SPK_PAUSE_US);
         }
     }
+}
+
+// -------------------------------------------------------------
+// Disconnect test (Issues #120, #125)
+// -------------------------------------------------------------
+// Turning a silent controller off and on often makes it work, so OneFamily could drop such a connection by
+// itself. The kernel request found by @MaCHeaMaRoBi (Issue #154) sends a HIDP Virtual Cable Unplug, which may
+// also make the controller forget the console. It is therefore tried once, only when DISC_REQUEST_FILE exists
+// and on FW 9.00, where the request was analysed.
+#define DISC_REQUEST_FILE "/data/onefamily/disconnect.test"
+#define DISC_IOCTL        0x8008620BUL  // argument: 8-byte controller address
+#define DISC_WAIT_US      5000000ULL
+
+static uint64_t s_disc_address = 0, s_disc_start_us = 0;
+
+static void disconnect_test_poll(uint64_t now_us) {
+    static uint64_t s_next_check_us = 0;
+    if (s_disc_address) {
+        BtDevice *cur = bt_dev_find(s_disc_address);
+        bool gone = !cur || cur->last_ev_type == 0x19;
+        if (!gone && now_us < s_disc_start_us + DISC_WAIT_US) return;
+        daemon_log(LOG_LEVEL_INFO, "Disconnect test: %s after %llu ms", gone ? "controller disconnected" : "still connected",
+                   (unsigned long long)((now_us - s_disc_start_us) / 1000ULL));
+        daemon_notify(gone ? "OneFamily: disconnected, now press PS on the controller" : "OneFamily: the controller did not disconnect");
+        s_disc_address = 0;
+        return;
+    }
+    if (s_spk_address || now_us < s_next_check_us) return;
+    s_next_check_us = now_us + 2000000ULL;
+
+    // A silent controller first, otherwise any one that is still linked
+    BtDevice *dev = NULL;
+    for (int i = 0; i < BT_MAX_DEVICES; ++i) {
+        BtDevice *cur = &s_devices[i];
+        if (!cur->address || cur->last_ev_type == 0x19) continue;
+        if (!dev || (!dev->silent && cur->silent)) dev = cur;
+    }
+    if (!dev || !ext_marker_exists(DISC_REQUEST_FILE)) return;
+    // Removed before anything else, so a crash can never repeat the test at the next start
+    daemon_sys_unlink(DISC_REQUEST_FILE);
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
+    if (ext_marker_exists(DISC_REQUEST_FILE)) {
+        s_next_check_us = ~0ULL;
+        daemon_log(LOG_LEVEL_WARN, "Disconnect test: cannot delete %s, not started", DISC_REQUEST_FILE);
+        return;
+    }
+    if (s_current_fw_bcd != 0x0900) {
+        daemon_log(LOG_LEVEL_WARN, "Disconnect test not started: FW 0x%04X", s_current_fw_bcd);
+        daemon_notify("OneFamily: the disconnect test needs FW 9.00");
+        return;
+    }
+
+    bt_log_link_state(dev, "before the disconnect test");
+    daemon_log(LOG_LEVEL_INFO, "Disconnect test: asking 0x%llX to disconnect (reports=%u, silent=%d)",
+               (unsigned long long)dev->address, dev->reports_seen, dev->silent);
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
+    uint64_t address = dev->address;
+    long rc = daemon_syscall(SYS_IOCTL, (long)s_bt_fd, DISC_IOCTL, (long)&address);
+    daemon_log(LOG_LEVEL_INFO, "Disconnect test: request result 0x%08X", (uint32_t)rc);
+    if (rc != 0) {
+        daemon_notify("OneFamily: disconnect test failed (0x%08X)", (uint32_t)rc);
+        return;
+    }
+    s_disc_address = address;
+    s_disc_start_us = now_us;
 }
 
 void bt_driver_send_rumble_slot(int vpad_slot, uint8_t large, uint8_t small, const uint8_t color[3]) {

@@ -9,7 +9,10 @@
 DaemonConfig g_daemon_config;
 PluginConfig g_config;
 static uint64_t now = 1000000;
-static bool requested, undeletable, shrunk;
+static bool requested, undeletable, shrunk, disc_requested;
+static uint64_t disc_address;
+static int disc_calls;
+static long disc_rc;
 static uint32_t cap, error, max_cap, cap_error, restore_error;
 static uint64_t busy_us, busy_until;             // how long the link stays busy after a report
 static int snapshots, kexecs, sent[4], state, vibrating, last_seq;
@@ -19,10 +22,10 @@ void daemon_log(int l, const char *f, ...) { va_list a; va_start(a, f); vsnprint
 void daemon_notify(const char *f, ...) {}
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
-int daemon_sys_open(const char *p, int flags, int mode) { return strstr(p, "speaker.test") && requested ? 5 : -1; }
+int daemon_sys_open(const char *p, int flags, int mode) { return (strstr(p, "speaker.test") && requested) || (strstr(p, "disconnect.test") && disc_requested) ? 5 : -1; }
 int daemon_sys_close(int fd) { return 0; }
 int daemon_sys_write(int fd, const void *b, size_t n) { return (int)n; }
-int daemon_sys_unlink(const char *p) { if (strstr(p, "speaker.test") && !undeletable) requested = false; return 0; }
+int daemon_sys_unlink(const char *p) { if (strstr(p, "disconnect.test") && !undeletable) disc_requested = false; if (strstr(p, "speaker.test") && !undeletable) requested = false; return 0; }
 void usb_driver_load_remap_for_bt(void) {}
 int vpad_get_assigned_slot_num(int s) { return 1; }
 
@@ -59,6 +62,7 @@ long daemon_syscall(long n, ...) {
         kexecs++; cap = shrunk ? 78 : r->target; if (cap > max_cap) max_cap = cap;
         return 0;
     }
+    if (n == SYS_IOCTL && b == 0x8008620BL) { assert(!disc_requested && a == 3); disc_address = *(uint64_t *)c; disc_calls++; return disc_rc; }
     assert(n == SYS_IOCTL && b == 0x80206232L);
     struct { uint64_t address; uint8_t *d; uint64_t size, id; } *r = (void *)c;
     uint8_t *d = r->d;
@@ -145,6 +149,22 @@ int main(void) {
     bt_check_silence(dev, now + 3200000); assert(!all_log[0]);
     dev->last_input_time = now + 4000000; bt_check_silence(dev, now + 4000000);           // input again, then silent again
     bt_check_silence(dev, now + 7100000); assert(all_log[0] && dev->calibration_requested);
+
+    // Disconnect test (#120, #125): once per request, silent controller first, only on FW 9.00
+    reset(0x0900); BtDevice *other = &s_devices[1]; bt_device_init_entry(other); other->address = 0xABC; other->connected = other->silent = true;
+    disconnect_test_poll(now); assert(!disc_calls);
+    disc_requested = true; now += 3000000; disconnect_test_poll(now);
+    assert(disc_calls == 1 && disc_address == 0xABC && !disc_requested && strstr(last_log, "0x00000000"));
+    now += 200000; disconnect_test_poll(now); other->last_ev_type = 0x19; disconnect_test_poll(now);
+    assert(strstr(last_log, "controller disconnected after 200 ms"));
+    now += 9000000; disconnect_test_poll(now); assert(disc_calls == 1);
+    disc_requested = true; now += 3000000; disconnect_test_poll(now); assert(disc_calls == 2 && disc_address == dev->address);
+    now += 5000000; disconnect_test_poll(now); assert(strstr(last_log, "still connected after 5000 ms"));
+    disc_requested = true; disc_rc = 0x802F3701; now += 3000000; disconnect_test_poll(now); assert(disc_calls == 3 && !s_disc_address && strstr(last_log, "0x802F3701"));
+    dev->last_ev_type = 0x19; disc_requested = true; now += 3000000; disconnect_test_poll(now); assert(disc_calls == 3 && disc_requested); // nothing linked
+    dev->last_ev_type = 0; s_current_fw_bcd = 0x1402; now += 3000000; disconnect_test_poll(now); assert(disc_calls == 3 && !disc_requested);
+    s_current_fw_bcd = 0x0900; disc_requested = undeletable = true; now += 3000000; disconnect_test_poll(now); assert(disc_calls == 3);
+    disc_requested = undeletable = false; bt_device_init_entry(other);
 
     // Kernel memory is not read on firmwares without a verified offset
     s_current_fw_bcd = 0x1402; snapshots = 0; bt_log_link_state(dev, "x"); assert(!snapshots);
