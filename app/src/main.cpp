@@ -14,57 +14,10 @@
 #include "installer.h"
 #include "ui.h"
 #include "hid_profile.h"
+#include "controllers_page.h"
 #include "pkg_updater.h"
 #include "pad_input.h"
 #include "health.h"
-
-static void notify_daemon_reload() {
-    int rfd1 = sceKernelOpen("/data/onefamily/onefamily.reload", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (rfd1 >= 0) {
-        sceKernelWrite(rfd1, "1\n", 2);
-        sceKernelClose(rfd1);
-    }
-    int rfd2 = sceKernelOpen("/user/data/onefamily/onefamily.reload", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (rfd2 >= 0) {
-        sceKernelWrite(rfd2, "1\n", 2);
-        sceKernelClose(rfd2);
-    }
-}
-
-static void send_vibe_to_daemon(uint8_t lgMotor, uint8_t smMotor) {
-    static uint8_t s_last_sent_lg = 0;
-    static uint8_t s_last_sent_sm = 0;
-    static bool s_has_sent = false;
-
-    if (s_has_sent && lgMotor == s_last_sent_lg && smMotor == s_last_sent_sm) {
-        return; // State unchanged, avoid spamming filesystem I/O on 60fps render loop
-    }
-    s_last_sent_lg = lgMotor;
-    s_last_sent_sm = smMotor;
-    s_has_sent = true;
-
-    if (lgMotor == 0 && smMotor == 0) {
-        sceKernelUnlink("/data/onefamily/onefamily.vibe");
-        sceKernelUnlink("/user/data/onefamily/onefamily.vibe");
-        sceKernelUnlink("/data/GoldHEN/onefamily.vibe");
-        s_has_sent = false;
-    } else {
-        mkdir("/data", 0777);
-        mkdir("/data/onefamily", 0777);
-        mkdir("/user", 0777);
-        mkdir("/user/data", 0777);
-        mkdir("/user/data/onefamily", 0777);
-        int fd = sceKernelOpen("/data/onefamily/onefamily.vibe", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-        if (fd < 0) {
-            fd = sceKernelOpen("/user/data/onefamily/onefamily.vibe", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-        }
-        if (fd >= 0) {
-            uint8_t data[2] = { lgMotor, smMotor };
-            sceKernelWrite(fd, data, sizeof(data));
-            sceKernelClose(fd);
-        }
-    }
-}
 
 static void refresh_pad_handles(int padHandles[4], int initialUserId) {
     OrbisUserServiceLoginUserIdList userList;
@@ -252,7 +205,6 @@ int main() {
 
     int currentTabId = TAB_SETTINGS;
     int selectedCard = 0;
-    int dsSelectedCard = 0;
     int toastFrames = 0;
     std::string toastText = "Settings saved to /data/onefamily/onefamily.ini";
     int frameID = 0;
@@ -260,14 +212,7 @@ int main() {
     TesterState tester;
     int testSlotMissingFrames = 0;
 
-    HidStatus hidStatus;
-    HidProfile::read_status(hidStatus);
-    bool hidMissedOnce = false;
-    HidProfile hidProfile;
-    bool hidLoaded = false;
-    uint16_t hidLoadedVid = 0, hidLoadedPid = 0;
-    int remapSelectedRow = 0;
-    bool remapTestMode = false;
+    ControllersPage controllers;
 
     // Start background check for online PKG updates
     PkgUpdater& updater = PkgUpdater::instance();
@@ -286,7 +231,8 @@ int main() {
 
         PadSample pads[4];
         read_pads(padHandles, pads);
-        input.update(pads, !remapTestMode && !tester.testMode);
+        input.update(pads, !controllers.view.testMode && !tester.testMode);
+        controllers.filter(input);
         uint32_t justPressed = input.nav;
 
         // The Input Tester shows the controller that was used last. The D-pad can choose another one: it stays
@@ -303,56 +249,20 @@ int main() {
             show_slot(padHandles, tester, input.activeSlot);
         }
 
-        // Poll HID controller status every 20 frames (~3 Hz). One failed read (the daemon may be writing the
-        // file) must not close the page in use.
+        // Which controllers OneFamily uses, about 3 times per second
         if (frameID % 20 == 0) {
-            HidStatus fresh = hidStatus;
-            HidProfile::read_status(fresh);
-            hidMissedOnce = !fresh.connected && hidStatus.connected && !hidMissedOnce;
-            if (!hidMissedOnce) hidStatus = fresh;
+            int connected = 0;
+            for (int i = 0; i < 4; i++) connected += pads[i].connected ? 1 : 0;
+            controllers.poll(connected, health.state == HEALTH_RUNNING);
         }
-        bool isHidType = (hidStatus.type == "generic_hid" ||
-                          hidStatus.type == "Generic HID Gamepad" ||
-                          hidStatus.type.find("hid") != std::string::npos ||
-                          hidStatus.type.find("HID") != std::string::npos);
-        bool hasHid = (hidStatus.connected && isHidType);
-        bool hasDualSense = (hidStatus.connected && (hidStatus.type == "dualsense_bt" || hidStatus.type == "dualsense" || (hidStatus.vid == 0x054C && (hidStatus.pid == 0x0CE6 || hidStatus.pid == 0x0DF2))));
-
-        // Another HID controller may take the place of the first one: never edit or save the wrong profile
-        if (hasHid && (!hidLoaded || hidStatus.vid != hidLoadedVid || hidStatus.pid != hidLoadedPid)) {
-            hidLoadedVid = hidStatus.vid;
-            hidLoadedPid = hidStatus.pid;
-            hidProfile.load(hidStatus.vid, hidStatus.pid, hidStatus.nbuttons);
-            hidLoaded = true;
-        } else if (!hasHid) {
-            hidLoaded = false;
-        }
-
-        // Dynamically build active tab list
-        std::vector<int> activeTabs;
-        activeTabs.push_back(TAB_SETTINGS);
-        activeTabs.push_back(TAB_TESTER);
-        if (hasDualSense) {
-            activeTabs.push_back(TAB_DUALSENSE);
-        }
-        if (hasHid) {
-            activeTabs.push_back(TAB_REMAP_HID);
-        }
-        activeTabs.push_back(TAB_INFO);
-
-        // Stay on the same page when another one appears or goes away
-        int numTabs = (int)activeTabs.size(), activeTabIndex = numTabs - 1;
-        for (int i = 0; i < numTabs; i++) {
-            if (activeTabs[i] == currentTabId) activeTabIndex = i;
-        }
-        currentTabId = activeTabs[activeTabIndex];
 
         AppConfig& cfg = configMgr.getConfig();
 
         // In Test Mode no button controls the app, only R3 below
-        if (!remapTestMode && !tester.testMode) {
+        // The pages opened from Controllers have their own commands.
+        if (!tester.testMode && !(currentTabId == TAB_CONTROLLERS && controllers.is_open())) {
             // OPTIONS exits everywhere. CIRCLE too, except on the pages made for trying and mapping buttons.
-            bool buttonPage = currentTabId == TAB_TESTER || currentTabId == TAB_REMAP_HID;
+            bool buttonPage = currentTabId == TAB_TESTER || currentTabId == TAB_CONTROLLERS;
             if ((justPressed & ORBIS_PAD_BUTTON_OPTIONS) || ((justPressed & ORBIS_PAD_BUTTON_CIRCLE) && !buttonPage)) {
                 break;
             }
@@ -360,13 +270,13 @@ int main() {
             // Tab switching. Other buttons of the same frame were meant for the old page.
             int step = ((justPressed & ORBIS_PAD_BUTTON_R1) ? 1 : 0) - ((justPressed & ORBIS_PAD_BUTTON_L1) ? 1 : 0);
             if (step != 0) {
-                currentTabId = activeTabs[(activeTabIndex + step + numTabs) % numTabs];
+                currentTabId = (currentTabId + step + TAB_COUNT) % TAB_COUNT;
                 justPressed = 0;
             }
         }
 
-        if (currentTabId != TAB_REMAP_HID) {
-            remapTestMode = false;
+        if (currentTabId != TAB_CONTROLLERS) {
+            controllers.stop();
         }
         if (currentTabId != TAB_TESTER) {
             tester.testMode = false;
@@ -573,151 +483,11 @@ int main() {
                     tester.calib.suggestedIndex = bestIdx;
                 }
             }
-        } else if (currentTabId == TAB_DUALSENSE && hasDualSense) {
-            // --- DUALSENSE MANAGEMENT TAB ---
-            const int TOTAL_DS_CARDS = 9;
-            if (justPressed & ORBIS_PAD_BUTTON_UP) {
-                dsSelectedCard = (dsSelectedCard + TOTAL_DS_CARDS - 1) % TOTAL_DS_CARDS;
-            }
-            if (justPressed & ORBIS_PAD_BUTTON_DOWN) {
-                dsSelectedCard = (dsSelectedCard + 1) % TOTAL_DS_CARDS;
-            }
-
-            // Value changes (LEFT)
-            if (justPressed & ORBIS_PAD_BUTTON_LEFT) {
-                bool dsChanged = false;
-                if (dsSelectedCard == 0) {
-                    if (cfg.ds_lightbar_mode > 0) { cfg.ds_lightbar_mode--; dsChanged = true; }
-                } else if (dsSelectedCard == 1) {
-                    if (cfg.ds_lightbar_color > 0) { cfg.ds_lightbar_color--; dsChanged = true; }
-                } else if (dsSelectedCard == 2) {
-                    if (cfg.ds_brightness > 0) { cfg.ds_brightness--; dsChanged = true; }
-                } else if (dsSelectedCard == 3) {
-                    if (cfg.ds_trigger_mode > 0) { cfg.ds_trigger_mode--; dsChanged = true; }
-                } else if (dsSelectedCard == 4) {
-                    if (cfg.ds_trigger_target > 0) { cfg.ds_trigger_target--; dsChanged = true; }
-                } else if (dsSelectedCard == 5) {
-                    if (cfg.ds_player_leds > 0) { cfg.ds_player_leds--; dsChanged = true; }
-                } else if (dsSelectedCard == 6) {
-                    if (cfg.ds_speaker_volume >= 5) {
-                        cfg.ds_speaker_volume -= 5;
-                    } else {
-                        cfg.ds_speaker_volume = 0;
-                    }
-                    dsChanged = true;
-                } else if (dsSelectedCard == 7) {
-                    cfg.ds_mute_action ^= 1; dsChanged = true;
-                } else if (dsSelectedCard == 8) {
-                    if (cfg.ds_bt_mode > 0) { cfg.ds_bt_mode--; dsChanged = true; }
-                }
-                if (dsChanged) {
-                    configMgr.save();
-                    notify_daemon_reload();
-                }
-            }
-
-            // Value changes (RIGHT)
-            if (justPressed & ORBIS_PAD_BUTTON_RIGHT) {
-                bool dsChanged = false;
-                if (dsSelectedCard == 0) {
-                    if (cfg.ds_lightbar_mode < (int)ConfigManager::DS_LIGHTBAR_OPTIONS.size() - 1) {
-                        cfg.ds_lightbar_mode++; dsChanged = true;
-                    }
-                } else if (dsSelectedCard == 1) {
-                    if (cfg.ds_lightbar_color < (int)ConfigManager::DS_COLOR_OPTIONS.size() - 1) {
-                        cfg.ds_lightbar_color++; dsChanged = true;
-                    }
-                } else if (dsSelectedCard == 2) {
-                    if (cfg.ds_brightness < (int)ConfigManager::DS_BRIGHTNESS_OPTIONS.size() - 1) {
-                        cfg.ds_brightness++; dsChanged = true;
-                    }
-                } else if (dsSelectedCard == 3) {
-                    if (cfg.ds_trigger_mode < (int)ConfigManager::DS_TRIGGER_OPTIONS.size() - 1) {
-                        cfg.ds_trigger_mode++; dsChanged = true;
-                    }
-                } else if (dsSelectedCard == 4) {
-                    if (cfg.ds_trigger_target < (int)ConfigManager::DS_TRIGGER_TARGET_OPTIONS.size() - 1) {
-                        cfg.ds_trigger_target++; dsChanged = true;
-                    }
-                } else if (dsSelectedCard == 5) {
-                    if (cfg.ds_player_leds < (int)ConfigManager::DS_PLAYER_LEDS_OPTIONS.size() - 1) {
-                        cfg.ds_player_leds++; dsChanged = true;
-                    }
-                } else if (dsSelectedCard == 6) {
-                    if (cfg.ds_speaker_volume <= 95) {
-                        cfg.ds_speaker_volume += 5;
-                    } else {
-                        cfg.ds_speaker_volume = 100;
-                    }
-                    dsChanged = true;
-                } else if (dsSelectedCard == 7) {
-                    cfg.ds_mute_action ^= 1; dsChanged = true;
-                } else if (dsSelectedCard == 8) {
-                    if (cfg.ds_bt_mode < (int)ConfigManager::DS_BT_MODE_OPTIONS.size() - 1) {
-                        cfg.ds_bt_mode++; dsChanged = true;
-                    }
-                }
-                if (dsChanged) {
-                    configMgr.save();
-                    notify_daemon_reload();
-                }
-            }
-
-            // Toggle Mute on SQUARE when on Speaker Volume card
-            if ((justPressed & ORBIS_PAD_BUTTON_SQUARE) && dsSelectedCard == 6) {
-                if (cfg.ds_speaker_volume > 0) {
-                    cfg.ds_speaker_volume = 0;
-                } else {
-                    cfg.ds_speaker_volume = 80;
-                }
-                configMgr.save();
-                notify_daemon_reload();
-            }
-
-            // Save on CROSS (X)
-            if (justPressed & ORBIS_PAD_BUTTON_CROSS) {
-                if (configMgr.save()) {
-                    notify_daemon_reload();
-                    toastText = "DualSense settings saved & active!";
-                    toastFrames = 180;
-                }
-            }
-        } else if (currentTabId == TAB_REMAP_HID && hasHid) {
-            // --- REMAP HID TAB ---
-            // R3 enters Test Mode, a long press goes back to Edit Mode
-            if ((justPressed != 0 || remapTestMode) && update_test_mode(remapTestMode, tester.leaveFrames, input)) {
-                justPressed = 0;
-            }
-
-            if (!remapTestMode) {
-                if (justPressed & ORBIS_PAD_BUTTON_UP) {
-                    remapSelectedRow = (remapSelectedRow + ACT_COUNT - 1) % ACT_COUNT;
-                }
-                if (justPressed & ORBIS_PAD_BUTTON_DOWN) {
-                    remapSelectedRow = (remapSelectedRow + 1) % ACT_COUNT;
-                }
-                if (justPressed & ORBIS_PAD_BUTTON_LEFT) {
-                    hidProfile.cycle_button(remapSelectedRow, -1);
-                }
-                if (justPressed & ORBIS_PAD_BUTTON_RIGHT) {
-                    hidProfile.cycle_button(remapSelectedRow, 1);
-                }
-                if (justPressed & ORBIS_PAD_BUTTON_CROSS) {
-                    if (hidProfile.save(hidStatus.vid, hidStatus.pid, hidStatus.name)) {
-                        toastText = "Profile saved & active!";
-                        toastFrames = 180;
-                    }
-                }
-                if (justPressed & ORBIS_PAD_BUTTON_SQUARE) {
-                    hidProfile.reset_defaults(hidStatus.nbuttons);
-                    toastText = "Defaults restored (press X to save)";
-                    toastFrames = 180;
-                }
-                if (justPressed & ORBIS_PAD_BUTTON_TRIANGLE) {
-                    hidProfile.load(hidStatus.vid, hidStatus.pid, hidStatus.nbuttons);
-                    toastText = "Profile reloaded from disk";
-                    toastFrames = 180;
-                }
+        } else if (currentTabId == TAB_CONTROLLERS) {
+            std::string message = controllers.update(justPressed, input, tester.leaveFrames, configMgr);
+            if (!message.empty()) {
+                toastText = message;
+                toastFrames = 180;
             }
         } else {
             // In Info tab: TRIANGLE triggers PKG download if update is available
@@ -760,8 +530,7 @@ int main() {
 
         // Render UI
         ui->render(scene, cfg, currentTabId, selectedCard, toastFrames, pads[tester.selectedSlot].data, tester, toastText.c_str(),
-                   hasHid, &hidStatus, &hidProfile, remapSelectedRow, remapTestMode, &updater,
-                   hasDualSense, dsSelectedCard);
+                   controllers.view, &updater);
 
         // Flip & VSync
         scene->SubmitFlip(frameID);
@@ -777,6 +546,7 @@ int main() {
             scePadClose(padHandles[i]);
         }
     }
+    controllers.stop();
     send_vibe_to_daemon(0, 0);
 
     // Gracefully exit back to PS4 shell without CE-34878-0

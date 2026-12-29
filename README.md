@@ -55,10 +55,12 @@ It has two parts:
 | Setup | Settings |
 | :---: | :---: |
 | <img src="assets/screenshots/03_setup_guide.jpg" alt="Setup page"/> | <img src="assets/screenshots/04_settings_tab.jpg" alt="Settings page"/> |
-| **Input Tester** | **Remap HID** |
-| <img src="assets/screenshots/05_tester_calibration.jpg" alt="Input Tester with vibration test and stick drift check"/> | <img src="assets/screenshots/06_HID_configuration.jpg" alt="Button remapping of a generic controller"/> |
-| **DualSense** | **Info and updates** |
-| <img src="assets/screenshots/08_dualsense_tab.jpg" alt="DualSense page"/> | <img src="assets/screenshots/07_info_tab.jpg" alt="Info page"/> |
+| **Controllers** | **Buttons** |
+| <img src="assets/screenshots/10_controllers.jpg" alt="List of the connected controllers"/> | <img src="assets/screenshots/06_buttons.jpg" alt="Buttons of an Xbox controller"/> |
+| **DualSense** | **Input Tester** |
+| <img src="assets/screenshots/08_dualsense_tab.jpg" alt="DualSense page"/> | <img src="assets/screenshots/05_tester_calibration.jpg" alt="Input Tester with vibration test and stick drift check"/> |
+| **Info and updates** | |
+| <img src="assets/screenshots/07_info_tab.jpg" alt="Info page"/> | |
 
 ---
 
@@ -92,8 +94,8 @@ It has two parts:
 - **Running check:** when OneFamily is not running, the app tells what was checked and what to do.
 - **Settings:** stick deadzone (0 to 25%), trigger sensitivity, swapped bumpers and triggers, vibration, Switch button layout, notifications, Back / View button, shortcut button. Changes apply at once.
 - **Input Tester:** sticks, triggers and all buttons, vibration test, and a 3 second drift check that suggests the deadzone. Press R3 for Test Mode, where no button controls the app. Hold R3 for 1 second to leave.
-- **Remap HID:** appears with a generic USB controller. Choose which physical button does what, then press Cross to save.
-- **DualSense:** appears with a connected DualSense. The settings apply to every connected DualSense.
+- **Controllers:** all connected controllers with their player, connection and battery. Press Square to make one vibrate and find it. A DualSense also has its own settings here, which apply to every connected DualSense.
+- **Buttons:** open it from Controllers, for any controller that OneFamily uses. Select an action, press Cross, then press the button you want. The choice applies to every controller of the same model. After saving, confirm within 10 seconds, or the old buttons come back.
 - **Updates:** finds new stable versions and downloads the PKG to `/data/pkg/`. Install it from the GoldHEN Package Installer. Pre-releases are only on the [Releases](../../releases) page.
 
 ---
@@ -193,7 +195,7 @@ The app writes its settings to `/data/onefamily/onefamily.ini`. These are only i
 | `multi_usb` | `1` (default) for up to 4 USB controllers, `0` for one |
 | `disable_speaker` | `1` turns off the speaker of USB PS4 controllers. Default `0` |
 
-Every controller can also have its own file, `/data/onefamily/controllers/<VID>_<PID>.ini`. For controllers that are not generic, write one line per button, for example `l3 = touchpad` or `share = none`.
+Every controller can also have its own file, `/data/onefamily/controllers/<VID>_<PID>.ini`. The Buttons page of the app writes it. For controllers that are not generic it has one line per changed button, for example `l3 = touchpad` or `share = none`.
 
 ---
 
@@ -217,7 +219,7 @@ Hold **PS** for about 10 seconds until the lightbar turns off, then press **PS**
 
 Extended 78-byte Bluetooth mode (`0x31`, required for wireless rumble, lightbar control, adaptive triggers, gyro, and touchpad) requires a verified kernel `bthid` context offset for your exact PS4 firmware (`FW 9.00`, `12.50`, `13.02`, `13.04`, `13.50`, `13.52`). On other firmware versions (such as `9.60`, `10.01`, `11.00`, `11.02`, `12.00`, `12.52`, `14.00`, `14.02`), OneFamily automatically stays in **Safe Mode (`0x01`, 10-byte)** to prevent kernel panics and packet drops while keeping all buttons, sticks, D-Pad, triggers, and the PS button working reliably.
 
-On those firmwares you can opt in to **Companion App → DualSense → Bluetooth Mode → Extended (Experim.)** (`dualsense_bt_mode = 2`). OneFamily then uses the context address it reads from the kernel code of your console. This has not been verified on your firmware and **may crash the console**: save your game first. If the console crashes while the mode is being tried, OneFamily goes back to Safe Mode at the next start; to try again, select another mode and then Experimental. Please report the result with your `onefamily.log`, so the offset can be added to the verified list.
+On those firmwares you can opt in to **Companion App → Controllers → DualSense settings → Bluetooth Mode → Extended (Experim.)** (`dualsense_bt_mode = 2`). OneFamily then uses the context address it reads from the kernel code of your console. This has not been verified on your firmware and **may crash the console**: save your game first. If the console crashes while the mode is being tried, OneFamily goes back to Safe Mode at the next start; to try again, select another mode and then Experimental. Please report the result with your `onefamily.log`, so the offset can be added to the verified list.
 
 ### Several USB controllers at the same time
 

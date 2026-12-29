@@ -6,6 +6,7 @@
  */
 
 #include "vpad.h"
+#include "app_link.h"
 #include "bt_driver.h"
 #include "usb_driver.h"
 #include "config.h"
@@ -1032,6 +1033,10 @@ int vpad_get_assigned_slot_num(int slot) {
     return 1;
 }
 
+const char* vpad_get_slot_user(int slot) {
+    return vpad_slot_is_active(slot) ? g_slots[slot].assigned_username : "";
+}
+
 int vpad_init(void) {
     int slot = -1;
     return vpad_slot_open(VPAD_SOURCE_USB, &slot);
@@ -1059,6 +1064,17 @@ int vpad_send_data_slot(int slot, const OrbisPadData *data) {
 
     VPadSlotState *s = &g_slots[slot];
     uint64_t now = daemon_sys_time_us();
+
+    // The Companion App is waiting for a button of this controller: it must not do anything else
+    OrbisPadData muted;
+    if (app_link_is_muted(slot)) {
+        memset(&muted, 0, sizeof(muted));
+        muted.leftStick.x = muted.leftStick.y = muted.rightStick.x = muted.rightStick.y = 128;
+        muted.connected = data->connected;
+        muted.count = data->count;
+        muted.timestamp = data->timestamp;
+        data = &muted;
+    }
 
     // Check for active touch or motion inputs (angular velocity in ScePadData offset 0x2C / OpenOrbis 'acell')
     bool has_touch = (data->touch.fingers > 0) || ((data->buttons & DS4_BUTTON_TOUCHPAD) != 0);

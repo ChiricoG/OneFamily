@@ -11,6 +11,7 @@ static uint64_t now = 1000000;
 static const char *ini;       // controller profile, NULL = no file
 
 void daemon_log(int level, const char *fmt, ...) {}
+void app_link_input(int slot, uint32_t pressed) {}
 void daemon_notify(const char *fmt, ...) {}
 uint64_t daemon_sys_time_us(void) { return now; }
 uint64_t sceKernelGetProcessTime(void) { return now; }

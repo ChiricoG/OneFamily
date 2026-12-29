@@ -16,6 +16,7 @@ static int synced, capacity_calls, notified;
 static uint32_t last_ctx;
 
 void daemon_log(int l, const char *f, ...) { if (getenv("VERBOSE")) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); puts(""); } }
+void app_link_input(int slot, uint32_t pressed) {}
 void daemon_notify(const char *f, ...) { notified++; }
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }

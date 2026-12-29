@@ -412,19 +412,17 @@ static bool needs_restart(HealthState state) {
     return state == HEALTH_RESTART || state == HEALTH_OLD_RUNNING;
 }
 
-void UI::render_sidebar(Scene2D* scene, int currentTabId, bool dualsenseConnected, bool hidConnected, const PkgUpdater* updater) {
-    struct SidebarTab { int tabId; const char* label; IconId icon; bool shown; };
-    const SidebarTab tabs[] = {
-        { TAB_SETTINGS,  "Settings",     ICON_SETTINGS,  true },
-        { TAB_TESTER,    "Input Tester", ICON_TESTER,    true },
-        { TAB_DUALSENSE, "DualSense",    ICON_DUALSENSE, dualsenseConnected },
-        { TAB_REMAP_HID, "Remap HID",    ICON_REMAP,     hidConnected },
-        { TAB_INFO,      "Info",         ICON_INFO,      true }
+void UI::render_sidebar(Scene2D* scene, int currentTabId, const PkgUpdater* updater) {
+    struct SidebarTab { int tabId; const char* label; IconId icon; };
+    const SidebarTab tabs[TAB_COUNT] = {
+        { TAB_SETTINGS,    "Settings",     ICON_SETTINGS },
+        { TAB_TESTER,      "Input Tester", ICON_BUTTONS },
+        { TAB_CONTROLLERS, "Controllers",  ICON_TESTER },
+        { TAB_INFO,        "Info",         ICON_INFO }
     };
     bool update = updater && updater->get_state() == UPDATER_UPDATE_AVAILABLE;
     int y = CONTENT_Y, h = 64;
-    for (size_t i = 0; i < sizeof(tabs) / sizeof(tabs[0]); i++) {
-        if (!tabs[i].shown) continue;
+    for (int i = 0; i < TAB_COUNT; i++) {
         bool isCurrent = tabs[i].tabId == currentTabId;
         if (isCurrent) {
             draw_panel(scene, MARGIN_L, y, SIDEBAR_W, h, 14, COLOR_BLUE, COLOR_BLUE_BRIGHT, 1);
@@ -461,12 +459,7 @@ void UI::render_sidebar(Scene2D* scene, int currentTabId, bool dualsenseConnecte
 
 void UI::render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int selectedCard,
                 int toastFrames, const OrbisPadData& padData, const TesterState& tester,
-                const char* toastMsg,
-                bool hidConnected, const HidStatus* hidStatus,
-                const HidProfile* hidProfile, int remapSelectedRow,
-                bool remapTestMode,
-                const PkgUpdater* updater,
-                bool dualsenseConnected, int dsSelectedCard) {
+                const char* toastMsg, const ControllersView& controllers, const PkgUpdater* updater) {
     if (!scene) return;
 
     psBg.update(0.01666f);
@@ -474,16 +467,19 @@ void UI::render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int sele
 
     toast = toastFrames <= 0 ? NULL : (toastMsg && toastMsg[0]) ? toastMsg : "Settings saved";
     draw_brand(scene);
-    render_sidebar(scene, currentTabId, dualsenseConnected, hidConnected, updater);
+    render_sidebar(scene, currentTabId, updater);
 
     if (currentTabId == TAB_SETTINGS) {
         render_settings(scene, cfg, selectedCard);
     } else if (currentTabId == TAB_TESTER) {
         render_tester(scene, cfg, padData, tester);
-    } else if (currentTabId == TAB_DUALSENSE && dualsenseConnected && hidStatus) {
-        render_dualsense(scene, cfg, dsSelectedCard, *hidStatus);
-    } else if (currentTabId == TAB_REMAP_HID && hidConnected && hidStatus && hidProfile) {
-        render_remap(scene, *hidStatus, *hidProfile, remapSelectedRow, padData, remapTestMode, tester.leaveFrames);
+    } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::BUTTONS) {
+        render_buttons(scene, controllers, padData, tester.leaveFrames);
+        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers);
+    } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::DUALSENSE) {
+        render_dualsense(scene, cfg, controllers.dsCard, controllers.status);
+    } else if (currentTabId == TAB_CONTROLLERS) {
+        render_controllers(scene, controllers);
     } else {
         render_info(scene, updater);
     }
@@ -712,48 +708,200 @@ void UI::render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData&
 }
 
 // =============================================================================
-// HID button remapping
+// Controllers
 // =============================================================================
-void UI::render_remap(Scene2D* scene, const HidStatus& status, const HidProfile& profile,
-                      int selectedRow, const OrbisPadData& padData, bool testMode, int leaveFrames) {
-    draw_page_title(scene, "Remap HID", status.name, CONTENT_W - TEST_CARD_W - PAD);
+static Color battery_color(int percent) {
+    return percent <= 20 ? COLOR_RED : percent <= 50 ? COLOR_YELLOW : COLOR_GREEN;
+}
+
+static std::string battery_text(const PadStatus& pad) {
+    if (pad.battery < 0) return "Battery unknown";
+    return format("Battery %d%%", pad.battery) + (pad.charging ? ", charging" : "");
+}
+
+// The user chosen in the PS4 screen is not always known: the payload then says "User 2"
+static std::string player_name(const PadStatus& pad) {
+    if (pad.slot == 0) return "No player yet";
+    std::string player = format("Player %d", pad.player);
+    return pad.user.empty() || pad.user.compare(0, 5, "User ") == 0 || pad.user == player ? player : player + " (" + pad.user + ")";
+}
+
+static std::string changes_text(int changes) {
+    return changes == 0 ? std::string("Default") : changes == 1 ? std::string("1 changed") : format("%d changed", changes);
+}
+
+void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
+    draw_page_title(scene, "Controllers", "Choose a controller to change its buttons or settings.", CONTENT_W);
+
+    const int listW = 860, cardH = 174;
+    for (int i = 0; i < 4; i++) {
+        int x = CONTENT_X, y = CONTENT_Y + i * (cardH + GAP), tx = x + PAD + 92, right = x + listW - PAD;
+        bool used = i < (int)view.cards.size(), selected = used && i == view.selected;
+        draw_card(scene, x, y, listW, cardH, selected);
+        draw_circle(scene, x + PAD + 32, y + cardH / 2, 32, used ? COLOR_BLUE : COLOR_WELL);
+        if (!used) {
+            draw_icon(scene, ICON_TESTER, x + PAD + 32, y + cardH / 2, COLOR_OFF);
+            draw_text(scene, "Free", fontCardTitle, tx, y + cardH / 2 - 15, 400, COLOR_TEXT_DIM);
+            draw_text(scene, "Connect a controller by USB, or a DualSense by Bluetooth.", fontCardDesc, tx, y + cardH / 2 + 17, 700, COLOR_TEXT_DIM);
+            continue;
+        }
+        const PadCard& card = view.cards[i];
+        const PadStatus& pad = card.pad;
+        if (pad.slot > 0) draw_text_centered(scene, format("P%d", pad.player), fontCardTitle, x + PAD + 32, y + cardH / 2, 60, COLOR_WHITE);
+        else draw_icon(scene, ICON_TESTER, x + PAD + 32, y + cardH / 2, COLOR_WHITE);
+
+        draw_text(scene, card.native ? "DualShock 4" : pad.name, fontCardTitle, tx, y + 40, 460, COLOR_WHITE);
+        draw_text(scene, card.native ? std::string("PS4 controller") : player_name(pad), fontCardDesc, tx, y + 72, 460, selected ? COLOR_TEXT : COLOR_TEXT_DIM);
+        if (!card.native) {
+            const char* link = pad.bluetooth ? "Bluetooth" : "USB";
+            draw_text_right(scene, link, fontValue, right, y + 40, 200, COLOR_TEXT);
+            draw_icon(scene, pad.bluetooth ? ICON_BLUETOOTH : ICON_USB, right - scene->GetTextWidth(link, fontValue) - 28, y + 40, COLOR_BLUE_BRIGHT);
+        }
+
+        IconId icon = ICON_OK;
+        Color color = COLOR_GREEN;
+        const char* text = "Working";
+        if (card.native) { icon = ICON_INFO; color = COLOR_TEXT_DIM; text = "Used by the PS4 without OneFamily"; }
+        else if (pad.silent == 1) { icon = ICON_FAIL; color = COLOR_RED; text = "Connected, but it sends nothing"; }
+        else if (pad.wait_cross) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Hold Cross on a pad to start"; }
+        else if (pad.silent == 2) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Press a button to check it"; }
+        else if (pad.slot == 0) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Waiting for a free player"; }
+        else if (pad.is_dualsense() && !pad.extended) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Working in Safe mode"; }
+        draw_icon(scene, icon, tx + 12, y + 126, color);
+        draw_text(scene, text, fontValue, tx + 38, y + 126, 420, color);
+        if (pad.battery >= 0) {
+            draw_text_right(scene, battery_text(pad), fontCardDesc, right, y + 112, 260, COLOR_TEXT);
+            draw_bar(scene, right - 220, y + 134, 220, 10, pad.battery, battery_color(pad.battery));
+        } else if (card.changes > 0) {
+            draw_text_right(scene, card.changes == 1 ? std::string("1 button changed") : format("%d buttons changed", card.changes),
+                            fontCardDesc, right, y + 126, 260, COLOR_BLUE_BRIGHT);
+        }
+    }
+
+    int x = CONTENT_X + listW + GAP, w = CONTENT_X + CONTENT_W - x, y = CONTENT_Y;
+    const PadCard* current = view.current();
+    Hint hints[6] = { { BTN_L1, BTN_R1, "Tabs", false } };
+    int hintCount = 1;
+    if (view.cards.size() > 1) hints[hintCount++] = Hint{ BTN_ARROWS, BTN_NONE, "Choose", true };
+
+    if (!current) {
+        draw_card(scene, x, y, w, CONTENT_H);
+        draw_card_title(scene, ICON_INFO, "No controller", x, y, w);
+        draw_paragraph(scene, health.state == HEALTH_RUNNING ? "The controllers that OneFamily uses are shown here as soon as you connect them." :
+                       "OneFamily is not running, so it cannot use any controller. The Info page says what to do.",
+                       fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
+    } else if (current->native) {
+        draw_card(scene, x, y, w, CONTENT_H);
+        draw_card_title(scene, ICON_INFO, "DualShock 4", x, y, w);
+        draw_paragraph(scene, "The PS4 uses this controller directly. OneFamily does not touch it, so there is nothing to change here.",
+                       fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
+    } else {
+        const PadStatus& pad = current->pad;
+        bool settings = pad.is_dualsense() && pad.bluetooth;
+        if (pad.silent == 1) {
+            render_silent_help(scene, x, y, w);
+        } else {
+            struct { const char* label; std::string value; Color color; } details[] = {
+                { "Connection", pad.bluetooth ? "Bluetooth" : "USB", COLOR_WHITE },
+                { "Controller ID", format("%04X:%04X", pad.vid, pad.pid), COLOR_WHITE },
+                { "Vibration", pad.vibration ? (pad.is_generic() ? "If it has motors" : "Available") : "Not available", pad.vibration ? COLOR_GREEN : COLOR_TEXT_DIM },
+                { "Motion", pad.motion ? "Available" : "Not available", pad.motion ? COLOR_GREEN : COLOR_TEXT_DIM },
+                { "Buttons", changes_text(current->changes), current->changes ? COLOR_BLUE_BRIGHT : COLOR_WHITE },
+                { "Mode", pad.extended ? "Extended" : "Safe", pad.extended ? COLOR_GREEN : COLOR_YELLOW }
+            };
+            int count = settings ? 6 : 5, h = 104 + count * 52;
+            draw_card(scene, x, y, w, h);
+            draw_card_title(scene, ICON_INFO, pad.name, x, y, w);
+            for (int i = 0; i < count; i++) {
+                int lineY = y + 94 + i * 52;
+                draw_text(scene, details[i].label, fontCardDesc, x + PAD, lineY, 220, COLOR_TEXT_DIM);
+                draw_text_right(scene, details[i].value, fontValue, x + w - PAD, lineY, 260, details[i].color);
+                if (i < count - 1) scene->DrawRectangle(x + PAD, lineY + 26, w - 2 * PAD, 1, COLOR_CARD_BORDER);
+            }
+            y += h + GAP;
+            h = CONTENT_Y + CONTENT_H - y;
+            draw_card(scene, x, y, w, h);
+            draw_card_title(scene, ICON_REMAP, "What you can do", x, y, w);
+            struct { ButtonId button; const char* title; const char* desc; bool shown; } actions[] = {
+                { BTN_CROSS, "Change buttons", "Choose what every button does", true },
+                { BTN_SQUARE, "Find controller", "It vibrates for a moment", pad.vibration && pad.slot > 0 },
+                { BTN_TRIANGLE, "DualSense settings", "Lights, triggers, Bluetooth mode", settings }
+            };
+            int lineY = y + 98;
+            for (int i = 0; i < 3; i++) {
+                if (!actions[i].shown) continue;
+                draw_button(scene, actions[i].button, x + PAD + 16, lineY);
+                draw_text(scene, actions[i].title, fontValue, x + PAD + 52, lineY - 13, w - 2 * PAD - 52, COLOR_WHITE);
+                draw_text(scene, actions[i].desc, fontFooter, x + PAD + 52, lineY + 13, w - 2 * PAD - 52, COLOR_TEXT_DIM);
+                lineY += 72;
+            }
+        }
+        hints[hintCount++] = Hint{ BTN_CROSS, BTN_NONE, "Buttons", true };
+        if (pad.vibration && pad.slot > 0 && pad.silent != 1) hints[hintCount++] = Hint{ BTN_SQUARE, BTN_NONE, "Find", false };
+        if (settings) hints[hintCount++] = Hint{ BTN_TRIANGLE, BTN_NONE, "DualSense", true };
+    }
+    hints[hintCount++] = Hint{ BTN_OPTIONS, BTN_NONE, "Exit", false };
+
+    size_t count = view.cards.size();
+    draw_footer(scene, ICON_TESTER, count == 0 ? std::string("No controller connected") : count == 1 ? std::string("1 controller connected") :
+                format("%d controllers connected", (int)count), "Up to 4 at the same time", COLOR_TEXT_DIM, hints, hintCount);
+}
+
+// Issues #120, #125: the link is up, but the DualSense stops after two reports
+void UI::render_silent_help(Scene2D* scene, int x, int y, int w) {
+    draw_card(scene, x, y, w, CONTENT_H);
+    draw_card_title(scene, ICON_FAIL, "It sends nothing", x, y, w);
+    draw_paragraph(scene, "The PS4 and the DualSense are connected, but no buttons arrive.", fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
+    static const char* const steps[3] = {
+        "Hold PS on the DualSense for 10 seconds, until its light turns off.",
+        "Wait, then press PS once.",
+        "If it does not work, try again. It can take a few attempts."
+    };
+    for (int i = 0; i < 3; i++) {
+        int cy = y + 214 + i * 104;
+        draw_circle(scene, x + PAD + 20, cy, 20, COLOR_SELECTED);
+        draw_text_centered(scene, format("%d", i + 1), fontValue, x + PAD + 20, cy, 30, COLOR_WHITE);
+        draw_paragraph(scene, steps[i], fontCardDesc, x + PAD + 60, cy - 14, w - 2 * PAD - 60, 30, COLOR_TEXT);
+    }
+    draw_paragraph(scene, "Known problem, not solved yet. Your settings are not the cause.", fontFooter, x + PAD, y + CONTENT_H - 70,
+                   w - 2 * PAD, 28, COLOR_YELLOW);
+}
+
+void UI::render_buttons(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData, int leaveFrames) {
+    const ButtonProfile& profile = view.profile;
+    bool testMode = view.testMode;
+    draw_page_title(scene, "Buttons", "For every controller of this model.", CONTENT_W - TEST_CARD_W - PAD);
     draw_test_mode(scene, testMode, leaveFrames, "Press R3 to try the buttons");
 
-    // Device
-    int cy = CONTENT_Y + 26;
+    int cy = CONTENT_Y + 26, changes = profile.changes();
     draw_card(scene, CONTENT_X, CONTENT_Y, CONTENT_W, 52);
-    draw_icon(scene, ICON_USB, CONTENT_X + PAD + 16, cy, COLOR_BLUE_BRIGHT);
-    std::string player = format("Player %d", status.player_slot);
-    if (!status.user_name.empty() && status.user_name != player) player += " (" + status.user_name + ")";
-    if (status.player_slot <= 0) player = "No player yet";
-    draw_text(scene, player, fontValue, CONTENT_X + PAD + 48, cy, 520, COLOR_WHITE);
-    draw_text_right(scene, format("USB ID %04X:%04X   \xE2\x80\xA2   %d buttons   \xE2\x80\xA2   Profile %04X_%04X.ini",
-                                  status.vid, status.pid, status.nbuttons, status.vid, status.pid),
-                    fontCardDesc, CONTENT_X + CONTENT_W - PAD, cy, 760, COLOR_TEXT_DIM);
+    draw_icon(scene, view.pad.bluetooth ? ICON_BLUETOOTH : ICON_USB, CONTENT_X + PAD + 16, cy, COLOR_BLUE_BRIGHT);
+    draw_text(scene, view.pad.name + "   \xE2\x80\xA2   " + player_name(view.pad), fontValue, CONTENT_X + PAD + 48, cy, 900, COLOR_WHITE);
+    draw_text_right(scene, changes == 0 ? std::string("Default buttons") : changes == 1 ? std::string("1 button changed") : format("%d buttons changed", changes),
+                    fontCardDesc, CONTENT_X + CONTENT_W - PAD, cy, 360, changes ? COLOR_BLUE_BRIGHT : COLOR_TEXT_DIM);
 
     static const ButtonId rowButtons[ACT_COUNT] = {
         BTN_CROSS, BTN_CIRCLE, BTN_SQUARE, BTN_TRIANGLE, BTN_L1, BTN_R1, BTN_L2, BTN_R2, BTN_SHARE, BTN_OPTIONS,
         BTN_PS, BTN_TOUCHPAD, BTN_L3, BTN_R3
     };
-    const int rows = ACT_COUNT / 2, colW = (CONTENT_W - GAP) / 2, rowGap = 10;
+    const int rows = ACT_COUNT / 2, colW = (CONTENT_W - GAP) / 2, rowGap = 10, valueW = 260;
     const int gridY = CONTENT_Y + 52 + GAP;
     const int rowH = (CONTENT_Y + CONTENT_H - gridY - (rows - 1) * rowGap) / rows;
     for (int i = 0; i < ACT_COUNT; i++) {
         int x = CONTENT_X + (i / rows) * (colW + GAP), y = gridY + (i % rows) * (rowH + rowGap);
-        bool isSelected = !testMode && selectedRow == i;
-        bool isPressed = (padData.buttons & HidProfile::ACTIONS[i].ds4_bit) != 0;
-        int assigned = profile.get_assigned_button(i);
-
-        if (isPressed) {
+        bool selected = !testMode && view.row == i;
+        if (testMode && (padData.buttons & ButtonProfile::ACTIONS[i].ds4_bit)) {
             draw_panel(scene, x, y, colW, rowH, 14, COLOR_GREEN_CARD, COLOR_GREEN, 2);
         } else {
-            draw_card(scene, x, y, colW, rowH, isSelected);
+            draw_card(scene, x, y, colW, rowH, selected);
         }
         draw_button(scene, rowButtons[i], x + PAD + 41, y + rowH / 2);
-        draw_text(scene, HidProfile::ACTIONS[i].display_name, fontCardTitle, x + PAD + 104, y + rowH / 2, 280, COLOR_WHITE);
+        draw_text(scene, ButtonProfile::ACTIONS[i].display_name, fontCardTitle, x + PAD + 104, y + rowH / 2, 240, COLOR_WHITE);
 
-        SettingRow value = { ICON_REMAP, "", "", assigned == 0 ? std::string("None") : format("Button %d", assigned), true, true, NULL, -1 };
-        draw_stepper(scene, x + colW - PAD - 240, y + (rowH - 48) / 2, 240, 48, value, isSelected);
+        SettingRow value = { ICON_REMAP, "", "", profile.value(i), true, true, NULL, -1 };
+        int vx = x + colW - PAD - valueW, vy = y + (rowH - 48) / 2;
+        draw_stepper(scene, vx, vy, valueW, 48, value, selected);
+        if (profile.is_changed(i)) draw_circle(scene, vx - 20, vy + 24, 6, COLOR_BLUE_BRIGHT);
     }
 
     if (testMode) {
@@ -762,19 +910,45 @@ void UI::render_remap(Scene2D* scene, const HidStatus& status, const HidProfile&
         return;
     }
     const Hint hints[] = {
-        { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Change", true }, { BTN_CROSS, BTN_NONE, "Save", true },
-        { BTN_SQUARE, BTN_NONE, "Defaults", false }, { BTN_TRIANGLE, BTN_NONE, "Reload", false }, { BTN_OPTIONS, BTN_NONE, "Exit", false }
+        { BTN_CROSS, BTN_NONE, "Assign", true }, { BTN_ARROWS, BTN_NONE, "Change", false }, { BTN_SQUARE, BTN_NONE, "Defaults", false },
+        { BTN_TRIANGLE, BTN_NONE, "Undo", false }, { BTN_CIRCLE, BTN_NONE, profile.edited() ? "Save and go back" : "Back", true }
     };
-    draw_footer(scene, ICON_REMAP, "Press Cross to save", "Changes are not saved by themselves", COLOR_TEXT_DIM, hints, 6);
+    draw_footer(scene, ICON_REMAP, "Press Cross to assign", "Then press the button you want", COLOR_TEXT_DIM, hints, 5);
+}
+
+void UI::render_dialog(Scene2D* scene, const ControllersView& view) {
+    // Darken the page. Blending every pixel would be too slow for 60 frames per second
+    uint32_t* px = scene->GetActiveFrameBuffer();
+    if (px) for (int i = 0; i < 1920 * 1080; i++) px[i] = 0x80000000 | ((px[i] >> 2) & 0x003F3F3F);
+    int w = 820, h = 400, cx = 960, x = cx - w / 2, y = 540 - h / 2;
+    int percent = view.dialogFrames * 100 / view.dialogTotal, seconds = (view.dialogFrames + 59) / 60;
+    draw_panel(scene, x, y, w, h, 18, COLOR_CARD, COLOR_BLUE_BRIGHT, 2);
+    if (view.dialog == ControllersView::ASSIGN) {
+        draw_icon(scene, ICON_REMAP, cx, y + 66, COLOR_BLUE_BRIGHT);
+        draw_text_centered(scene, std::string("Press the button for ") + ButtonProfile::ACTIONS[view.row].display_name, fontTitle, cx, y + 128, w - 60, COLOR_WHITE);
+        draw_text_centered(scene, format("Use the controller of Player %d. Only this press is read, it does not control the app.", view.pad.player),
+                           fontCardDesc, cx, y + 186, w - 60, COLOR_TEXT);
+        draw_bar(scene, x + 120, y + 240, w - 240, 10, percent, COLOR_BLUE_BRIGHT);
+        draw_text_centered(scene, format(seconds == 1 ? "Closes in %d second, nothing changes" : "Closes in %d seconds, nothing changes", seconds),
+                           fontFooter, cx, y + 280, w - 80, COLOR_TEXT_DIM);
+        draw_text_centered(scene, "Now: " + view.profile.value(view.row), fontValue, cx, y + 338, w - 80, COLOR_TEXT);
+        return;
+    }
+    draw_icon(scene, ICON_REMAP, cx, y + 66, COLOR_BLUE_BRIGHT);
+    draw_text_centered(scene, "Keep the new buttons?", fontTitle, cx, y + 128, w - 80, COLOR_WHITE);
+    draw_text_centered(scene, "They are already active. Without an answer the old ones come back,", fontCardDesc, cx, y + 178, w - 60, COLOR_TEXT);
+    draw_text_centered(scene, "so a wrong choice cannot lock you out.", fontCardDesc, cx, y + 206, w - 60, COLOR_TEXT);
+    draw_bar(scene, x + 120, y + 246, w - 240, 10, percent, COLOR_BLUE_BRIGHT);
+    draw_text_centered(scene, format(seconds == 1 ? "Old buttons in %d second" : "Old buttons in %d seconds", seconds), fontFooter, cx, y + 284, w - 80, COLOR_TEXT_DIM);
+    draw_button(scene, BTN_CROSS, cx - 160, y + 344);
+    draw_text(scene, "Keep", fontValue, cx - 132, y + 344, 100, COLOR_WHITE);
+    draw_button(scene, BTN_CIRCLE, cx + 40, y + 344);
+    draw_text(scene, "Old buttons", fontValue, cx + 68, y + 344, 160, COLOR_WHITE);
 }
 
 // =============================================================================
-// DualSense
+// DualSense settings
 // =============================================================================
-static Color battery_color(int percent) {
-    return percent <= 20 ? COLOR_RED : percent <= 50 ? COLOR_YELLOW : COLOR_GREEN;
-}
-
 void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard, const HidStatus& status) {
     draw_page_title(scene, "DualSense", "Changes are saved and sent to the controller at once.", CONTENT_W);
 
@@ -802,47 +976,39 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
     draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), selectedCard, CONTENT_X, listW, 76, 316);
 
     // Connected controllers
-    std::vector<DualSenseDeviceInfo> devices = status.devices;
-    if (devices.empty()) {
-        DualSenseDeviceInfo dev;
-        dev.player_slot = status.player_slot;
-        dev.user_name = status.user_name;
-        dev.battery_pct = status.battery_pct;
-        dev.battery_charging = status.battery_charging;
-        dev.extended_mode = status.extended_mode;
-        devices.push_back(dev);
+    std::vector<PadStatus> devices;
+    for (size_t i = 0; i < status.pads.size(); i++) {
+        if (status.pads[i].is_dualsense() && status.pads[i].bluetooth) devices.push_back(status.pads[i]);
     }
     int x = CONTENT_X + listW + GAP, w = CONTENT_X + CONTENT_W - x, y = CONTENT_Y;
     const int devH = 174;
     for (size_t i = 0; i < devices.size() && i < 4; i++, y += devH + GAP) {
-        const DualSenseDeviceInfo& dev = devices[i];
+        const PadStatus& dev = devices[i];
         draw_card(scene, x, y, w, devH);
         draw_circle(scene, x + PAD + 22, y + 46, 22, COLOR_BLUE);
-        draw_text_centered(scene, format("P%d", dev.player_slot), fontValue, x + PAD + 22, y + 46, 40, COLOR_WHITE);
-        draw_text(scene, dev.user_name.empty() ? "No user yet" : dev.user_name, fontCardTitle, x + PAD + 60, y + 34, w - 2 * PAD - 60, COLOR_WHITE);
-        draw_text(scene, dev.extended_mode ? "Extended mode" : "Safe mode", fontCardDesc, x + PAD + 60, y + 62, w - 2 * PAD - 60,
-                  dev.extended_mode ? COLOR_GREEN : COLOR_YELLOW);
-        draw_bar(scene, x + PAD, y + 96, w - 2 * PAD, 14, dev.battery_pct, battery_color(dev.battery_pct));
-        draw_text(scene, format("Battery %d%%", dev.battery_pct), fontValue, x + PAD, y + 138, 220, COLOR_WHITE);
-        draw_text_right(scene, dev.battery_charging ? "Charging" : dev.mac, fontFooter, x + w - PAD, y + 138, w - 2 * PAD - 230,
-                        dev.battery_charging ? COLOR_GREEN : COLOR_TEXT_DIM);
+        draw_text_centered(scene, format("P%d", dev.player), fontValue, x + PAD + 22, y + 46, 40, COLOR_WHITE);
+        draw_text(scene, player_name(dev), fontCardTitle, x + PAD + 60, y + 34, w - 2 * PAD - 60, COLOR_WHITE);
+        draw_text(scene, dev.extended ? "Extended mode" : "Safe mode", fontCardDesc, x + PAD + 60, y + 62, w - 2 * PAD - 60,
+                  dev.extended ? COLOR_GREEN : COLOR_YELLOW);
+        draw_bar(scene, x + PAD, y + 96, w - 2 * PAD, 14, dev.battery < 0 ? 0 : dev.battery, battery_color(dev.battery));
+        draw_text(scene, battery_text(dev), fontValue, x + PAD, y + 138, w - 2 * PAD, dev.battery < 0 ? COLOR_TEXT_DIM : COLOR_WHITE);
     }
 
     // Details, useful in bug reports
     if (devices.size() == 1) {
-        bool ext = status.extended_mode;
+        bool ext = devices[0].extended;
         std::string firmware = status.fw_bcd ? format("%X.%02X", (status.fw_bcd >> 8) & 0xFF, status.fw_bcd & 0xFF) : std::string();
         const char* reason = ext ? "" :
             status.experimental_extended == 2 ? "Experimental mode was turned off after a crash." :
             status.experimental_extended == 1 ? "This firmware is not tested. You can try Extended (Experim.)." :
-            status.capacity_unsupported ? "This firmware is not supported by Extended mode yet." :
+            devices[0].capacity_unsupported ? "This firmware is not supported by Extended mode yet." :
             "Extended mode is off, or the controller is still connecting.";
         struct { const char* label; std::string value; Color color; } details[] = {
             { "Bluetooth reports", ext ? "0x31, 78 bytes" : "0x01, 10 bytes", COLOR_WHITE },
             { "Vibration", ext ? "Available" : "Not available", ext ? COLOR_GREEN : COLOR_YELLOW },
             { "Motion and touchpad", ext ? "Available" : "Not available", ext ? COLOR_GREEN : COLOR_YELLOW },
             { "Adaptive triggers", ext ? "Available" : "Not available", ext ? COLOR_GREEN : COLOR_YELLOW },
-            { "Controller ID", format("%04X:%04X", status.vid, status.pid), COLOR_WHITE },
+            { "Controller ID", format("%04X:%04X", devices[0].vid, devices[0].pid), COLOR_WHITE },
             { "PS4 firmware", firmware, COLOR_WHITE }
         };
         int h = CONTENT_Y + CONTENT_H - y;
@@ -858,10 +1024,10 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
         draw_paragraph(scene, reason, fontFooter, x + PAD, y + h - 92, w - 2 * PAD, 28, COLOR_YELLOW);
     }
 
-    Hint hints[5] = { { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Change", true }, { BTN_CROSS, BTN_NONE, "Save", true } };
-    int count = 3;
+    Hint hints[3] = { { BTN_ARROWS, BTN_NONE, "Change", true } };
+    int count = 1;
     if (selectedCard == 6) hints[count++] = Hint{ BTN_SQUARE, BTN_NONE, "Mute", true };
-    hints[count++] = Hint{ BTN_OPTIONS, BTN_NONE, "Exit", false };
+    hints[count++] = Hint{ BTN_CIRCLE, BTN_NONE, "Back", true };
     draw_footer(scene, ICON_DUALSENSE, devices.size() > 1 ? format("%d DualSense connected", (int)devices.size()) : std::string("DualSense connected"),
                 "The settings apply to every DualSense", COLOR_TEXT_DIM, hints, count);
 }

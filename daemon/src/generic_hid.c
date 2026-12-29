@@ -67,6 +67,8 @@ typedef struct {
     uint8_t role[ROLE_N];               /* AX_* per role */
     uint8_t invert[ROLE_N];
     uint32_t button_map[MAX_BUTTONS];
+    uint32_t button_defaults[MAX_BUTTONS]; /* before the profile file, for the Companion App */
+    bool builtin_map;
     uint32_t guide_buttons;             /* Bit n - 1: button n is the home button and follows guide_action */
 
     /* Auto-discovered HID Output Report metadata (Main Item tag == 9) */
@@ -111,11 +113,13 @@ static struct {
     GenericHidContext ctx;
     GenericPadState   state;
     int               configured;
+    uint32_t          pressed;      /* bit n - 1: button n is down, before the mapping */
 } s_instances[USB_MAX_CONTROLLERS], *s_inst = &s_instances[0];
 
 #define s_ctx        (s_inst->ctx)
 #define s_state      (s_inst->state)
 #define s_configured (s_inst->configured)
+#define s_pressed    (s_inst->pressed)
 
 void generic_hid_select(int device) {
     s_inst = &s_instances[(device >= 0 && device < USB_MAX_CONTROLLERS) ? device : 0];
@@ -698,6 +702,8 @@ static void load_mapping(uint16_t vid, uint16_t pid) {
     default_mapping(&s_ctx);
     int has_builtin = builtin_map(&s_ctx, vid, pid);
     uint32_t home = ps_buttons();
+    memcpy(s_ctx.button_defaults, s_ctx.button_map, sizeof(s_ctx.button_defaults));
+    s_ctx.builtin_map = has_builtin != 0;
     load_controller_ini(&s_ctx, vid, pid, has_builtin);
 
     // Which button is Home: the default one, or the only PS button of the profile.
@@ -818,6 +824,7 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
     memset(&s_ctx, 0, sizeof(s_ctx));
     memset(&s_state, 0, sizeof(s_state));
     s_state.lx = s_state.ly = s_state.rx = s_state.ry = 128;
+    s_pressed = 0;
     s_configured = 0;
     s_ctx.vid = vid;
     s_ctx.pid = pid;
@@ -910,6 +917,7 @@ void generic_hid_reset(void) {
     s_ctx.dual_rid[0] = s_ctx.dual_rid[1] = 0;
     memset(&s_state, 0, sizeof(s_state));
     s_state.lx = s_state.ly = s_state.rx = s_state.ry = 128;
+    s_pressed = 0;
 }
 
 bool generic_hid_is_twin(void) {
@@ -922,6 +930,31 @@ bool generic_hid_is_dual(void) {
 
 int generic_hid_get_nbuttons(void) {
     return s_ctx.nbuttons > 0 ? s_ctx.nbuttons : 16;
+}
+
+uint32_t generic_hid_pressed(void) {
+    return s_pressed;
+}
+
+const char *generic_hid_button_name(uint32_t bit) {
+    for (size_t i = 0; i < sizeof k_buttons / sizeof k_buttons[0]; i++) {
+        if (k_buttons[i].bit == bit) return k_buttons[i].name;
+    }
+    return "none";
+}
+
+static bool trigger_is_axis(int role) {
+    return s_configured && s_ctx.role[role] != AX_NONE && s_ctx.axis[s_ctx.role[role]].present;
+}
+
+void generic_hid_describe(AppLinkPad *pad) {
+    // The controllers with a fixed layout send 12 buttons and do not describe themselves
+    pad->nbuttons = s_configured && s_ctx.nbuttons > 0 ? s_ctx.nbuttons : 12;
+    pad->button_defaults = s_ctx.button_defaults;
+    pad->builtin_map = s_ctx.builtin_map;
+    pad->axis_l2 = trigger_is_axis(ROLE_L2);
+    pad->axis_r2 = trigger_is_axis(ROLE_R2);
+    pad->vibration = s_ctx.custom_rumble_len != 0xFF;
 }
 
 void generic_hid_reload(uint16_t vid, uint16_t pid) {
@@ -1007,6 +1040,7 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
                 b |= s_ctx.button_map[4 + i];
             }
         }
+        s_pressed = (uint32_t)(rx[4] >> 4) | ((uint32_t)rx[5] << 4);
 
         s_state.buttons = b;
         s_state.l2 = (b & DS4_BUTTON_L2) ? 255 : 0;
@@ -1046,6 +1080,8 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
                 }
             }
         }
+
+        s_pressed = (uint32_t)(rx[off + 4] >> 4) | (len >= off + 6 ? (uint32_t)rx[off + 5] << 4 : 0);
 
         // Mode / Home button (bit 0 of byte 6)
         s_state.guide = len >= off + 7 && (rx[off + 6] & 0x01);
@@ -1105,13 +1141,16 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
         const hid_field *f = &s_ctx.button[i];
         if (!f->present || f->rid != rid) continue;
         used = 1;
+        bool down = get_bits(d, len, f) != 0;
+        if (down) s_pressed |= 1u << i;
+        else s_pressed &= ~(1u << i);
         if (s_ctx.guide_buttons & (1u << i)) {
             has_guide = true;
-            if (get_bits(d, len, f)) guide = true;
+            if (down) guide = true;
             continue;
         }
         mask |= s_ctx.button_map[i];
-        if (get_bits(d, len, f)) b |= s_ctx.button_map[i];
+        if (down) b |= s_ctx.button_map[i];
     }
 
     // Update HAT D-Pad
@@ -1156,6 +1195,7 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
                 btns = ((uint16_t)btns << 4) | nibble_btns;
             }
             int max_fallback_btns = (s_ctx.nbuttons > 0 && s_ctx.nbuttons <= 14) ? s_ctx.nbuttons : 12;
+            s_pressed = btns & ((1u << max_fallback_btns) - 1);
             for (int i = 0; i < max_fallback_btns; i++) {
                 // In unconfigured raw fallback, ignore phantom PS / Touchpad bindings from telemetry bits
                 if (!s_configured && (s_ctx.button_map[i] & (DS4_BUTTON_PS | DS4_BUTTON_TOUCHPAD))) {

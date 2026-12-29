@@ -9,6 +9,7 @@
 #undef private
 #define main app_main
 #include "../app/src/main.cpp"
+#include "../app/src/file_util.h"
 #undef main
 
 std::string g_root;
@@ -54,7 +55,7 @@ bool HealthCheck::step() { report.state = s_health; return ++frame > 5; }
 // The app runs as a coroutine: one step for each frame
 static ucontext_t s_test, s_app;
 static bool s_exited;
-static struct { int tab, card, row; bool remapTest; TesterState tester; AppConfig cfg; OrbisPadData pad; } ui;
+static struct { int tab, card; std::string toast; ControllersView view; TesterState tester; AppConfig cfg; OrbisPadData pad; } ui;
 void Scene2D::FrameBufferSwap() { swapcontext(&s_app, &s_test); }
 int sceSystemServiceLoadExec(const char*, const char* const*) { s_exited = true; for (;;) swapcontext(&s_app, &s_test); }
 PSBackground::PSBackground() {}
@@ -65,9 +66,9 @@ void UI::render_wizard(Scene2D*, const InstallResult&, int) {}
 enum { PAGE_CHECKING = -2, PAGE_HEALTH = -1 };
 void UI::render_checking(Scene2D*, int) { ui.tab = PAGE_CHECKING; }
 void UI::render_health(Scene2D*, const HealthReport& r) { assert(r.state != HEALTH_RUNNING); ui.tab = PAGE_HEALTH; }
-void UI::render(Scene2D*, const AppConfig& cfg, int tab, int card, int, const OrbisPadData& pad, const TesterState& tester, const char*,
-                bool, const HidStatus*, const HidProfile*, int row, bool remapTest, const PkgUpdater*, bool, int) {
-    ui.tab = tab; ui.card = card; ui.row = row; ui.remapTest = remapTest; ui.tester = tester; ui.cfg = cfg; ui.pad = pad;
+void UI::render(Scene2D*, const AppConfig& cfg, int tab, int card, int toastFrames, const OrbisPadData& pad, const TesterState& tester,
+                const char* toast, const ControllersView& view, const PkgUpdater*) {
+    ui.tab = tab; ui.card = card; ui.toast = toastFrames > 0 ? toast : ""; ui.view = view; ui.tester = tester; ui.cfg = cfg; ui.pad = pad;
 }
 static void frames(int n) { while (n-- > 0 && !s_exited) swapcontext(&s_test, &s_app); }
 static void app_entry() { app_main(); }
@@ -87,9 +88,26 @@ static void rest(int i) {
     s_pad[i].leftStick.x = s_pad[i].leftStick.y = s_pad[i].rightStick.x = s_pad[i].rightStick.y = 128;
 }
 static void tap(uint32_t b, int i = 0, int n = 3) { s_pad[i].buttons |= b; frames(n); s_pad[i].buttons &= ~b; frames(3); }
-static void status(const char* text) {
-    int fd = sceKernelOpen("/data/onefamily/onefamily.status", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    assert(fd >= 0 && sceKernelWrite(fd, text, strlen(text)) == (ssize_t)strlen(text)); sceKernelClose(fd);
+static void put(const char* path, const std::string& text) { assert(write_all(path, text.data(), text.size(), 0666)); }
+static std::string get(const char* path) {
+    char buf[4096]; int fd = sceKernelOpen(path, O_RDONLY, 0);
+    if (fd < 0) return "<none>";
+    ssize_t n = sceKernelRead(fd, buf, sizeof buf); sceKernelClose(fd);
+    return std::string(buf, n > 0 ? n : 0);
+}
+
+// What the payload writes
+static void status(const std::string& pads) { put("/data/onefamily/onefamily.status", "format = 2\nswitch_positional = 1\nguide_action = 2\n" + pads + "end = 1\n"); }
+static std::string xbox(int slot) {
+    return "[pad]\nslot = " + std::to_string(slot) + "\nplayer = " + std::to_string(slot) + "\nuser = User 1\ntype = xboxone\nname = Xbox\nvid = 0x045E\npid = 0x0B12\nbattery = -1\nvibration = 1\n";
+}
+static const char SENSE[] = "[pad]\nslot = 2\nplayer = 2\ntype = dualsense\nname = DualSense\nvid = 0x054C\npid = 0x0CE6\nbluetooth = 1\nbattery = 50\nextended = 1\n";
+static const char XBOX_INI[] = "/data/onefamily/controllers/045E_0B12.ini", LEARN[] = "/data/onefamily/onefamily.learn", VIBE[] = "/data/onefamily/onefamily.vibe";
+static void press_for_app(int button) {    // the payload answers the request that is open
+    int id = 0, slot = 0;
+    assert(sscanf(get(LEARN).c_str(), "%d %d", &id, &slot) == 2 && slot == 1);
+    sceKernelUnlink(LEARN);
+    put("/data/onefamily/onefamily.learned", std::to_string(id) + " " + std::to_string(button) + "\n");
 }
 
 enum { UP = ORBIS_PAD_BUTTON_UP, DOWN = ORBIS_PAD_BUTTON_DOWN, LEFT = ORBIS_PAD_BUTTON_LEFT, RIGHT = ORBIS_PAD_BUTTON_RIGHT,
@@ -98,13 +116,12 @@ enum { UP = ORBIS_PAD_BUTTON_UP, DOWN = ORBIS_PAD_BUTTON_DOWN, LEFT = ORBIS_PAD_
        R3 = ORBIS_PAD_BUTTON_R3, OPTIONS = ORBIS_PAD_BUTTON_OPTIONS };
 static const uint32_t EVERY_BUTTON[] = { UP, DOWN, LEFT, RIGHT, CROSS, CIRCLE, SQUARE, TRIANGLE, L1, R1, L3, R3, OPTIONS, 1, 0x100, 0x200,
                                          0x100000, 0x10000, L1 | R1, UP | LEFT, 1 | OPTIONS };
-static const char HID[] = "connected=1\ntype=generic_hid\nvid=0810\npid=0001\nname=Pad\nnbuttons=16\nplayer_slot=1\n";
 
 int main() {
     char dir[] = "/tmp/onefamily-input-XXXXXX";
     assert(mkdtemp(dir)); g_root = dir;
     mkdir("/data", 0777); mkdir("/data/onefamily", 0777);
-    status("connected=0\n");
+    status("");
     rest(0);
 
     // OneFamily does not run: the page stays until the user decides, and the app can be used anyway
@@ -183,18 +200,73 @@ int main() {
     s_pad[0].buttons = PAD_INTERCEPTED | CIRCLE; frames(5); s_pad[0].buttons = CIRCLE; frames(5); s_pad[0].buttons = 0; frames(3);
     assert(!s_exited);
 
-    // Remap: same rules, and a page that appears does not move the current one
-    tap(L1); assert(ui.tab == TAB_INFO);
-    status(HID); frames(45); assert(ui.tab == TAB_INFO);
-    tap(L1); assert(ui.tab == TAB_REMAP_HID);
-    tap(CIRCLE); assert(!s_exited);
-    tap(R3); assert(ui.remapTest);
-    int row = ui.row;
+    // Controllers: the tab is always there. The PS4's own controllers have nothing to change
+    tap(L1); assert(ui.tab == TAB_INFO); tap(L1); frames(100); assert(ui.tab == TAB_CONTROLLERS);
+    assert(ui.view.cards.size() == 1 && ui.view.cards[0].native && ui.view.page == ControllersView::LIST);
+    tap(CROSS); assert(ui.view.page == ControllersView::LIST && !ui.toast.empty());
+    tap(CIRCLE); assert(!s_exited && ui.tab == TAB_CONTROLLERS);
+    rest(1); status(xbox(1) + SENSE); frames(120);
+    assert(ui.view.cards.size() == 2 && !ui.view.cards[0].native && !ui.view.cards[1].native);
+    put("/data/onefamily/onefamily.status", ""); frames(25); status(xbox(1) + SENSE); frames(25);   // read while written
+    assert(ui.view.cards.size() == 2);
+
+    // Find: only this controller, and it stops by itself or with the page
+    tap(DOWN); assert(ui.view.selected == 1); tap(SQUARE); assert(!ui.toast.empty()); tap(UP); assert(ui.view.selected == 0);
+    tap(SQUARE); assert(get(VIBE) == std::string("\xFF\xFF\x01", 3)); frames(60); assert(get(VIBE) == "<none>");
+    tap(SQUARE); tap(R1); assert(get(VIBE) == "<none>"); tap(L1);
+
+    // DualSense settings: only for a DualSense, only CIRCLE leaves the page
+    tap(TRIANGLE); assert(ui.view.page == ControllersView::LIST);
+    tap(DOWN); tap(TRIANGLE); assert(ui.view.page == ControllersView::DUALSENSE); frames(40);
+    int volume = ui.cfg.ds_speaker_volume;
+    tap(L1); tap(R1); tap(OPTIONS); assert(!s_exited && ui.tab == TAB_CONTROLLERS && ui.view.page == ControllersView::DUALSENSE);
+    for (int i = 0; i < 6; i++) tap(DOWN);
+    tap(LEFT); assert(ui.view.dsCard == 6 && ui.cfg.ds_speaker_volume == (volume >= 5 ? volume - 5 : 0));
+    tap(SQUARE); assert(ui.cfg.ds_speaker_volume == (volume > 5 ? 0 : 80));
+    tap(CIRCLE); frames(40); assert(!s_exited && ui.view.page == ControllersView::LIST);
+    tap(TRIANGLE); assert(ui.view.page == ControllersView::DUALSENSE);
+    s_pad[1].connected = 0; status(xbox(1)); frames(80); assert(ui.view.page == ControllersView::LIST && !ui.toast.empty()); frames(40);
+
+    // Buttons: test mode like in the Input Tester
+    assert(ui.view.cards.size() == 1); tap(CROSS); assert(ui.view.page == ControllersView::BUTTONS);
+    tap(R3); assert(ui.view.testMode);
     for (uint32_t b : EVERY_BUTTON) tap(b, 0, 20);
-    assert(!s_exited && ui.tab == TAB_REMAP_HID && ui.remapTest && ui.row == row);
-    status(""); frames(20); status(HID); frames(45); assert(ui.tab == TAB_REMAP_HID && ui.remapTest); // file read while written
-    tap(R3, 0, 80); assert(!ui.remapTest && s_reinstalls == 0);
-    status("connected=0\n"); frames(45); assert(ui.tab == TAB_INFO);
+    assert(!s_exited && ui.view.page == ControllersView::BUTTONS && ui.view.testMode && ui.view.row == 0 && !ui.view.profile.edited());
+    tap(R3, 0, 80); assert(!ui.view.testMode);
+    tap(L1); tap(R1); tap(OPTIONS); assert(!s_exited && ui.view.page == ControllersView::BUTTONS);
+
+    // Assign: every button can be chosen, also the ones that are commands. No answer = nothing changes
+    for (int i = 0; i < ACT_TOUCHPAD; i++) tap(DOWN);
+    assert(ui.view.row == ACT_TOUCHPAD); tap(CROSS);
+    assert(ui.view.dialog == ControllersView::ASSIGN);
+    s_pad[0].buttons = CIRCLE; frames(20); press_for_app(14); frames(10);           // CIRCLE of the DualShock 4
+    assert(ui.view.dialog == ControllersView::NO_DIALOG && ui.view.profile.value(ACT_TOUCHPAD) == "B");
+    frames(60); s_pad[0].buttons = 0; frames(5); assert(ui.view.page == ControllersView::BUTTONS);     // held longer: still no command
+    tap(R3); assert(!ui.view.testMode && !ui.toast.empty());                        // not saved yet
+    tap(TRIANGLE); assert(!ui.view.profile.edited());
+    tap(CROSS); for (uint32_t b : EVERY_BUTTON) { s_pad[0].buttons = b; frames(8); s_pad[0].buttons = 0; frames(2); }
+    assert(ui.view.dialog == ControllersView::ASSIGN); frames(150);
+    assert(ui.view.dialog == ControllersView::NO_DIALOG && !ui.view.profile.edited() && get(LEARN).find(" 0\n") != std::string::npos);
+    frames(30); tap(CIRCLE); frames(40); assert(ui.view.page == ControllersView::LIST && get(XBOX_INI) == "<none>");   // nothing to save
+
+    // Save: the button that was pressed may be another one now. Holding it answers nothing
+    #define CHANGE_AND_SAVE() do { \
+        tap(CROSS); tap(DOWN); tap(RIGHT); assert(ui.view.profile.edited()); \
+        s_pad[0].buttons = CIRCLE; frames(5); assert(ui.view.dialog == ControllersView::KEEP && get(XBOX_INI) != "<none>"); \
+        s_pad[0].buttons = CROSS; frames(80); assert(ui.view.dialog == ControllersView::KEEP); s_pad[0].buttons = 0; frames(5); } while (0)
+    CHANGE_AND_SAVE(); frames(600);                                                 // no answer
+    assert(ui.view.page == ControllersView::LIST && get(XBOX_INI) == "<none>" && ui.view.cards[0].changes == 0);
+    CHANGE_AND_SAVE(); tap(CIRCLE); frames(80); assert(ui.view.page == ControllersView::LIST && get(XBOX_INI) == "<none>" && !s_exited);
+    CHANGE_AND_SAVE(); s_pad[0].connected = 0; status(""); frames(100); rest(0);    // it went away: old buttons
+    assert(get(XBOX_INI) == "<none>" && ui.view.page == ControllersView::LIST); status(xbox(1)); frames(100);
+    CHANGE_AND_SAVE(); std::string saved = get(XBOX_INI); tap(CROSS); frames(60);
+    assert(ui.view.page == ControllersView::LIST && get(XBOX_INI) == saved && ui.view.cards[0].changes > 0);
+
+    // The payload stops while the app is open: no list from an old file
+    tap(L1); tap(L1); assert(ui.tab == TAB_SETTINGS);
+    s_health = HEALTH_STOPPED; start(); tap(CROSS); tap(R1); tap(R1); frames(100); assert(ui.tab == TAB_CONTROLLERS);
+    assert(ui.view.cards.size() == 1 && ui.view.cards[0].native); s_health = HEALTH_RUNNING;
+    tap(OPTIONS); assert(s_exited); start();
 
     tap(CIRCLE); assert(s_exited);
     start(); tap(OPTIONS); assert(s_exited);

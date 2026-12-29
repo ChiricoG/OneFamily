@@ -6,6 +6,7 @@
  * touchpad coordinate remapping (1920x1080 -> 1920x942), and Bluetooth force feedback.
  */
 
+#include "app_link.h"
 #include "bt_driver.h"
 #include "usb_driver.h"
 #include "translator.h"
@@ -98,7 +99,6 @@ typedef struct {
     bool     output_unsupported;
     int      last_logged_battery_pct;
     uint8_t  last_logged_battery_status;
-    uint64_t last_status_write_us;
     uint8_t  last_ev_type;
     long     last_ioctl_rc;
     // Output and silence diagnostics (Issues #120, #125, #154), per connection
@@ -1432,66 +1432,31 @@ static inline float root_positive(float value) {
     return result;
 }
 
-static void bt_write_status_file(void) {
-    daemon_sys_mkdir("/data", 0777);
-    daemon_sys_mkdir("/data/onefamily", 0777);
-    int fd = daemon_sys_open("/data/onefamily/onefamily.status", 0x0001 | 0x0200 | 0x0400, 0666);
-    if (fd >= 0) {
-        char buf[1536];
-        int count = bt_driver_connected_count();
-        BtDevice *first_dev = NULL;
-        for (int i = 0; i < BT_MAX_DEVICES; ++i) {
-            if (s_devices[i].connected) {
-                first_dev = &s_devices[i];
-                break;
-            }
-        }
-        int first_slot = first_dev ? vpad_get_assigned_slot_num(first_dev->vpad_slot) : 1;
-        int first_batt = first_dev ? first_dev->battery_pct : 100;
-        int first_chg  = (first_dev && first_dev->battery_status == 1) ? 1 : 0;
-        int first_ext  = (first_dev && (first_dev->extended_mode || first_dev->capacity_patched)) ? 1 : 0;
-        int first_cap_unsup = (first_dev && first_dev->capacity_unsupported) ? 1 : 0;
-
-        int offset = snprintf(buf, sizeof(buf),
-            "connected = %d\n"
-            "type = dualsense_bt\n"
-            "vid = 0x054C\n"
-            "pid = 0x0CE6\n"
-            "name = DualSense Wireless\n"
-            "nbuttons = 16\n"
-            "player_slot = %d\n"
-            "battery_pct = %d\n"
-            "battery_charging = %d\n"
-            "extended_mode = %d\n"
-            "capacity_unsupported = %d\n"
-            "experimental_extended = %d\n"
-            "fw_bcd = 0x%04X\n"
-            "count = %d\n",
-            count > 0 ? 1 : 0,
-            first_slot, first_batt, first_chg, first_ext, first_cap_unsup,
-            s_ext_blocked ? 2 : (s_derived_ctx_off != 0 && !verified_ctx_off(s_current_fw_bcd)) ? 1 : 0,
-            s_current_fw_bcd, count);
-
-        for (int i = 0; i < BT_MAX_DEVICES && offset < (int)sizeof(buf) - 140; ++i) {
-            if (s_devices[i].connected) {
-                int slot = vpad_get_assigned_slot_num(s_devices[i].vpad_slot);
-                int ext = (s_devices[i].extended_mode || s_devices[i].capacity_patched) ? 1 : 0;
-                offset += snprintf(buf + offset, sizeof(buf) - offset,
-                    "dev_%d_slot = %d\n"
-                    "dev_%d_mac = %llX\n"
-                    "dev_%d_battery = %d\n"
-                    "dev_%d_charging = %d\n"
-                    "dev_%d_extended = %d\n",
-                    i, slot,
-                    i, (unsigned long long)s_devices[i].address,
-                    i, s_devices[i].battery_pct,
-                    i, s_devices[i].battery_status == 1 ? 1 : 0,
-                    i, ext);
-            }
-        }
-        daemon_sys_write(fd, buf, offset);
-        daemon_sys_close(fd);
+int bt_driver_app_pads(AppLinkPad *pads, int count, int max) {
+    uint64_t now = daemon_sys_time_us();
+    for (int i = 0; i < BT_MAX_DEVICES && count < max; ++i) {
+        const BtDevice *dev = &s_devices[i];
+        if (!dev->address) continue;
+        bool ext = dev->extended_mode || dev->capacity_patched;
+        // Two reports and then nothing (Issues #120, #125). In Extended mode a working controller never stops
+        // sending. In Safe mode it may just wait for a button. After 30 s the driver marks it as away, but the
+        // link is still there: keep showing the problem until the kernel reports the disconnection.
+        bool nothing = dev->reports_seen < 10 && now >= dev->last_input_time + 3000000ULL;
+        if (!dev->connected && !(ext && nothing && dev->away_since != 0 && dev->last_ev_type != 0x19)) continue;
+        pads[count++] = (AppLinkPad){
+            .slot = dev->vpad_slot, .type = "dualsense", .name = "DualSense", .vid = 0x054C, .pid = 0x0CE6, .bluetooth = true,
+            .battery = dev->last_logged_battery_pct, .charging = dev->battery_status == 1, .extended = ext,
+            .capacity_unsupported = dev->capacity_unsupported, .silent = !nothing ? 0 : ext ? 1 : 2,
+            .motion = ext, .vibration = ext && !dev->output_unsupported,
+        };
     }
+    return count;
+}
+
+void bt_driver_get_firmware(uint32_t *bcd, int *experimental) {
+    *bcd = s_current_fw_bcd;
+    // 1 = Extended (Experimental) can be tried on this firmware, 2 = turned off after a crash
+    *experimental = s_ext_blocked ? 2 : (s_derived_ctx_off != 0 && !verified_ctx_off(s_current_fw_bcd)) ? 1 : 0;
 }
 
 static void extended_sample(BtDevice* dev, OrbisPadData* ds4, const uint8_t* report, float dt) {
@@ -1653,9 +1618,6 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
         data = report + 2; // Data payload begins at offset 2
         if (!dev->extended_mode) {
             dev->extended_mode = true;
-            if (dev->connected) {
-                bt_write_status_file();
-            }
         }
     } else {
         if (dev->decode_drops < 5 || (dev->decode_drops % 250 == 0)) {
@@ -1737,7 +1699,6 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
             }
         }
         usb_driver_load_remap_for_bt();
-        bt_write_status_file();
     }
 
     uint64_t now_cap = daemon_sys_time_us();
@@ -1749,7 +1710,6 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
         if (cap_rc == 0) {
             daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): kernel link capacity re-patched to 78 bytes (orig=%u)",
                        (unsigned long long)dev->address, dev->original_capacity);
-            bt_write_status_file();
         } else if (cap_rc == -1) {
             dev->capacity_unsupported = true;
         }
@@ -1823,6 +1783,8 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
     if (g_daemon_config.dualsense_mute_action == 1 && (data[9] & 0x04)) {
         ds4.buttons |= DS4_BUTTON_TOUCHPAD;
     }
+
+    app_link_input(dev->vpad_slot, ds4.buttons & ~DS4_DPAD_MASK);
 
     // Apply per-controller custom button remap rules (054C_0CE6.ini / 054C_0DF2.ini)
     usb_driver_apply_bt_remap(&ds4);
@@ -1999,16 +1961,10 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
         if (batt_changed) {
             dev->last_logged_battery_pct = (int)battery_pct;
             dev->last_logged_battery_status = battery_status;
-            dev->last_status_write_us = dev->last_input_time;
-            bt_write_status_file();
             daemon_log(LOG_LEVEL_INFO, "DualSense BT 0x%llX Battery: %d%% (status=%s)",
                        (unsigned long long)dev->address,
                        battery_pct,
                        battery_status == 1 ? "Charging" : (battery_status == 2 ? "Full" : "Discharging"));
-        } else if (dev->last_status_write_us == 0 ||
-                   (dev->last_input_time - dev->last_status_write_us) >= 30000000ULL) {
-            dev->last_status_write_us = dev->last_input_time;
-            bt_write_status_file();
         }
 
         float dt = 0.0f;
@@ -2054,7 +2010,6 @@ static void bt_check_timeouts(void) {
                        (unsigned long long)dev->address, dev->vpad_slot, player);
             bt_dev_release(dev);
             daemon_notify("OneFamily: DualSense (Player %d) Disconnected", player);
-            bt_write_status_file();
             continue;
         }
 
@@ -2075,7 +2030,6 @@ static void bt_check_timeouts(void) {
                    (unsigned long long)((now - dev->last_input_time) / 1000ULL),
                    dev->vpad_slot, player, dev->last_ev_type, dev->last_ioctl_rc, dev->extended_mode ? 1 : 0);
         bt_dev_mark_away(dev, now);
-        bt_write_status_file();
     }
 }
 
@@ -2257,7 +2211,6 @@ void bt_driver_poll_step(void) {
                         if (ev_type == 0x18) bt_link_diag_reset(existing);
                         if (ev_type == 0x19 && existing->connected) {
                             bt_dev_mark_away(existing, now_us);
-                            bt_write_status_file();
                         }
                     }
                     if (ev_type == 0x19) {
@@ -2588,7 +2541,6 @@ void bt_driver_shutdown(void) {
         }
     }
     bt_devices_reset();
-    bt_write_status_file();
 }
 
 bool bt_driver_is_supported(void) {

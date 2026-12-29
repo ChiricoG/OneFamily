@@ -35,7 +35,7 @@ struct TesterState {
     int selectedSlot;       // 0..3 (Player 1..4)
     bool slotConnected[4];  // whether each slot is currently active/connected
     bool testMode;          // true when inputs are isolated for testing
-    int leaveFrames;        // how long R3 has been held to leave a test mode (also of the Remap page)
+    int leaveFrames;        // how long R3 has been held to leave a test mode (also of the Buttons page)
     CalibrationState calib;
 
     TesterState() : rumbleFrames(0), rumblePhase(0), selectedSlot(0), testMode(false), leaveFrames(0) {
@@ -46,9 +46,41 @@ struct TesterState {
 enum AppTabId {
     TAB_SETTINGS = 0,
     TAB_TESTER = 1,
-    TAB_DUALSENSE = 2,
-    TAB_REMAP_HID = 3,
-    TAB_INFO = 4
+    TAB_CONTROLLERS = 2,
+    TAB_INFO = 3
+};
+const int TAB_COUNT = 4;
+
+// One line of the Controllers page
+struct PadCard {
+    PadStatus pad;
+    bool native;        // a controller of the PS4, without OneFamily: nothing to configure
+    int changes;        // buttons that are not the default ones
+
+    PadCard() : native(false), changes(0) {}
+};
+
+// The Controllers page and the pages it opens
+struct ControllersView {
+    enum Page { LIST, BUTTONS, DUALSENSE };
+    enum Dialog { NO_DIALOG, ASSIGN, KEEP };
+
+    HidStatus status;
+    std::vector<PadCard> cards;
+    int selected;
+    Page page;
+    // Buttons
+    PadStatus pad;              // the controller whose buttons are shown
+    ButtonProfile profile;
+    int row;
+    bool testMode;
+    Dialog dialog;
+    int dialogFrames, dialogTotal;  // countdown
+    // DualSense settings
+    int dsCard;
+
+    ControllersView() : selected(0), page(LIST), row(0), testMode(false), dialog(NO_DIALOG), dialogFrames(0), dialogTotal(1), dsCard(0) {}
+    const PadCard* current() const { return selected >= 0 && selected < (int)cards.size() ? &cards[selected] : NULL; }
 };
 
 class UI {
@@ -59,12 +91,7 @@ public:
     bool init(Scene2D* scene);
     void render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int selectedCard,
                 int toastFrames, const OrbisPadData& padData, const TesterState& tester,
-                const char* toastMsg = NULL,
-                bool hidConnected = false, const HidStatus* hidStatus = NULL,
-                const HidProfile* hidProfile = NULL, int remapSelectedRow = 0,
-                bool remapTestMode = false,
-                const PkgUpdater* updater = NULL,
-                bool dualsenseConnected = false, int dsSelectedCard = 0);
+                const char* toastMsg, const ControllersView& controllers, const PkgUpdater* updater);
     void render_health(Scene2D* scene, const HealthReport& report);
     void render_checking(Scene2D* scene, int frame);
     void set_health(const HealthReport& report) { health = report; }
@@ -146,13 +173,15 @@ private:
     void draw_footer(Scene2D* scene, IconId icon, const std::string& title, const std::string& desc, Color descColor,
                      const Hint* hints, int hintCount);
 
-    void render_sidebar(Scene2D* scene, int currentTabId, bool dualsenseConnected, bool hidConnected, const PkgUpdater* updater);
+    void render_sidebar(Scene2D* scene, int currentTabId, const PkgUpdater* updater);
     void render_settings(Scene2D* scene, const AppConfig& cfg, int selectedCard);
     void render_stick(Scene2D* scene, int x, int y, int w, int h, const char* title, const char* click, int rawX, int rawY,
                       bool pressed, int deadzone);
     void render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData& padData, const TesterState& tester);
+    void render_controllers(Scene2D* scene, const ControllersView& view);
+    void render_silent_help(Scene2D* scene, int x, int y, int w);
+    void render_buttons(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData, int leaveFrames);
+    void render_dialog(Scene2D* scene, const ControllersView& view);
     void render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard, const HidStatus& status);
-    void render_remap(Scene2D* scene, const HidStatus& status, const HidProfile& profile,
-                      int selectedRow, const OrbisPadData& padData, bool testMode, int leaveFrames);
     void render_info(Scene2D* scene, const PkgUpdater* updater);
 };

@@ -19,6 +19,7 @@ static int snapshots, kexecs, sent[4], state, vibrating, last_seq;
 static char last_log[512], all_log[65536];
 
 void daemon_log(int l, const char *f, ...) { va_list a; va_start(a, f); vsnprintf(last_log, sizeof last_log, f, a); va_end(a); if (strlen(all_log) + strlen(last_log) + 2 < sizeof all_log) { strcat(all_log, last_log); strcat(all_log, "\n"); } if (getenv("VERBOSE")) puts(last_log); }
+void app_link_input(int slot, uint32_t pressed) {}
 void daemon_notify(const char *f, ...) {}
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
@@ -149,6 +150,17 @@ int main(void) {
     bt_check_silence(dev, now + 3200000); assert(!all_log[0]);
     dev->last_input_time = now + 4000000; bt_check_silence(dev, now + 4000000);           // input again, then silent again
     bt_check_silence(dev, now + 7100000); assert(all_log[0] && dev->calibration_requested);
+
+    // What the Companion App shows: silent in Extended mode, also after the driver gave up, not after a disconnection
+    AppLinkPad pads[APP_LINK_MAX_PADS]; uint64_t before = now;
+    reset(0x0900); dev->last_input_time = now; dev->reports_seen = 2;
+    assert(bt_driver_app_pads(pads, 1, APP_LINK_MAX_PADS) == 2 && pads[1].bluetooth && pads[1].extended && !pads[1].silent);
+    now += 3000000; assert(bt_driver_app_pads(pads, 0, APP_LINK_MAX_PADS) == 1 && pads[0].silent == 1);
+    dev->connected = false; dev->away_since = now; assert(bt_driver_app_pads(pads, 0, APP_LINK_MAX_PADS) == 1 && pads[0].silent == 1);
+    dev->last_ev_type = 0x19; assert(bt_driver_app_pads(pads, 0, APP_LINK_MAX_PADS) == 0);
+    dev->connected = true; dev->reports_seen = 500; assert(bt_driver_app_pads(pads, 0, APP_LINK_MAX_PADS) == 1 && !pads[0].silent);
+    dev->capacity_patched = false; dev->reports_seen = 0; assert(bt_driver_app_pads(pads, 0, APP_LINK_MAX_PADS) == 1 && pads[0].silent == 2 && !pads[0].vibration);
+    now = before;
 
     // Disconnect test (#120, #125): once per request, silent controller first, only on FW 9.00
     reset(0x0900); BtDevice *other = &s_devices[1]; bt_device_init_entry(other); other->address = 0xABC; other->connected = other->silent = true;

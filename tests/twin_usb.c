@@ -30,6 +30,7 @@ static const char *profile =
     "lx=x\nly=y\nrx=rz\nry=z\nrumble=01 00 00 l r\n";
 static uint8_t packet[5];
 
+void app_link_input(int slot, uint32_t pressed) {}
 void daemon_notify(const char *fmt, ...) {}
 void daemon_log(int level, const char *fmt, ...) {}
 uint64_t daemon_sys_time_us(void) { return now; }

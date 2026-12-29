@@ -51,7 +51,13 @@ void daemon_notify(const char*, ...) {}
 int bt_driver_init() { return 0; } int bt_driver_poll_step() { return 0; } void bt_driver_refresh_settings() {} void bt_driver_shutdown() {}
 int usb_driver_init() { return 0; } int usb_driver_poll_step() { return 0; } void usb_driver_shutdown() {}
 bool usb_driver_has_high_polling() { return false; } bool usb_driver_reload_hid_profiles() { return false; }
-void usb_driver_reload_remap() {} void usb_driver_send_rumble(uint8_t, uint8_t) {}
+void usb_driver_reload_remap() {}
+static char s_vibes[256]; // what the motors get: "pad:large,small "
+static void vibe(int pad, int large, int small) { sprintf(s_vibes + strlen(s_vibes), "%d:%d,%d ", pad, large, small); }
+void usb_driver_send_rumble(uint8_t l, uint8_t s) { vibe(0, l, s); }
+void usb_driver_send_rumble_slot(int slot, uint8_t l, uint8_t s) { vibe(slot + 1, l, s); }
+void bt_driver_send_rumble_slot(int slot, uint8_t l, uint8_t s, const uint8_t*) { vibe(slot + 11, l, s); }
+void app_link_poll_learn(uint64_t) {} void app_link_write_status() {}
 void vpad_check_user_rebind(int) {} void vpad_poll_rumble() {} void vpad_shutdown() {}
 }
 static void daemon_entry() { daemon_main(0, NULL); }
@@ -110,6 +116,12 @@ int main() {
     int reloads = s_reloads;
     r = check(); assert(r.state == HEALTH_RUNNING && s_frames < 30 && s_reloads == reloads);
     for (int i = 0; i < 20; i++) { pass(1); assert(check().state == HEALTH_RUNNING); }
+    // Vibration asked by the app: the first USB controller, or only the one of a virtual pad. Without the file it stops
+    const char* VIBE = "/data/onefamily/onefamily.vibe";
+    auto ticks = [] { for (int i = 0; i < 20; i++) { s_uptime += 16667; swapcontext(&s_test, &s_daemon); } };
+    s_vibes[0] = 0; put(VIBE, "\x02"); ticks(); assert(!s_vibes[0]);
+    put(VIBE, "\x02\x01"); ticks(); put(VIBE, "\x05\x05\x03"); ticks(); sceKernelUnlink(VIBE); ticks();
+    assert(!strcmp(s_vibes, "0:2,1 0:0,0 3:5,5 13:5,5 3:0,0 13:0,0 0:0,0 "));
     // It stops
     s_running = false; pass(3600);
     r = check(); assert(r.state == HEALTH_STOPPED);

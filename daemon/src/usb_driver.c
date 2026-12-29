@@ -14,6 +14,7 @@
 #include "ps_controllers.h"
 #include "controller_detect.h"
 #include "translator.h"
+#include "app_link.h"
 #include "generic_hid.h"
 #include "bt_driver.h"
 #include <stdio.h>
@@ -245,34 +246,6 @@ static int usb_active_count(void) {
 // Virtual pad device_key: controller index and port (1 or 2). The first controller keeps keys 0 and 1.
 static uint64_t usb_pad_key(int port) {
     return (uint64_t)usb_selected() * 2 + (port == 2 ? 1 : 0);
-}
-
-static void write_status_file(bool connected, ControllerType type, uint16_t vid, uint16_t pid, const char* name, int nbuttons) {
-    daemon_sys_mkdir("/data", 0777);
-    daemon_sys_mkdir("/data/onefamily", 0777);
-    int fd = daemon_sys_open("/data/onefamily/onefamily.status", 0x0001 | 0x0200 | 0x0400, 0666);
-    if (fd >= 0) {
-        char buf[256];
-        int len = snprintf(buf, sizeof(buf),
-            "connected = %d\n"
-            "type = %s\n"
-            "vid = 0x%04X\n"
-            "pid = 0x%04X\n"
-            "name = %s\n"
-            "nbuttons = %d\n"
-            "player_slot = %d\n"
-            "user_name = %s\n",
-            connected ? 1 : 0,
-            controller_type_to_id(type),
-            vid, pid,
-            name ? name : "Unknown",
-            nbuttons,
-            (connected && s_primary.slot >= 0) ? vpad_get_assigned_slot_num(s_primary.slot) : 1,
-            connected ? vpad_get_assigned_user() : "None"
-        );
-        daemon_sys_write(fd, buf, len);
-        daemon_sys_close(fd);
-    }
 }
 
 static void close_controller(void);
@@ -527,14 +500,6 @@ static void close_usb_pads(void) {
     s_secondary = (UsbPad){ .slot = -1 };
 }
 
-static const char* controller_friendly_name(ControllerType type, uint16_t vid, uint16_t pid);
-
-static void write_connected_status(void) {
-    write_status_file(true, g_usb_state.type, g_usb_state.vid, g_usb_state.pid,
-                      controller_friendly_name(g_usb_state.type, g_usb_state.vid, g_usb_state.pid),
-                      (g_usb_state.type == CONTROLLER_GENERIC_HID) ? generic_hid_get_nbuttons() : 16);
-}
-
 static void close_controller(void) {
     bool had_vpad = vpad_slot_is_active(s_primary.slot) || vpad_slot_is_active(s_secondary.slot);
     uint16_t closing_vid = g_usb_state.vid;
@@ -552,7 +517,6 @@ static void close_controller(void) {
 
     close_usb_pads();
     generic_hid_reset();
-    write_status_file(false, CONTROLLER_NONE, 0, 0, "None", 0);
     if (g_dev_handle) {
         if (s_claimed_kbd_interface >= 0 && p_sceUsbdReleaseInterface) {
             p_sceUsbdReleaseInterface(g_dev_handle, s_claimed_kbd_interface);
@@ -613,16 +577,6 @@ static void close_controller(void) {
             daemon_notify("OneFamily: Controller Disconnected");
         }
     }
-
-    // Keep the Companion App status on a controller that is still connected
-    int closed = usb_selected();
-    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
-        if (!s_devices[i].usb.connected || !s_devices[i].handle) continue;
-        usb_select(i);
-        write_connected_status();
-        break;
-    }
-    usb_select(closed);
 }
 
 // Gives the interfaces back when a controller cannot be used after all
@@ -1762,8 +1716,6 @@ static int scan_and_open(void) {
                         vpad_send_data_slot(s_primary.slot, &s_primary.last);
                     }
 
-                    write_connected_status();
-
                     int slot = (s_primary.slot >= 0) ? vpad_get_assigned_slot_num(s_primary.slot) : 1;
                     if (is_twin_usb()) {
                         daemon_log(LOG_LEVEL_INFO, "Twin PS2 adapter ready, no virtual pads requested");
@@ -2037,6 +1989,45 @@ void usb_driver_send_rumble(uint8_t large_motor, uint8_t small_motor) {
     usb_select(previous);
 }
 
+void usb_driver_send_rumble_slot(int slot, uint8_t large_motor, uint8_t small_motor) {
+    if (slot < 0) return;
+    int previous = usb_selected();
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        usb_select(i);
+        if (s_primary.slot == slot) send_device_rumble(1, large_motor, small_motor);
+        else if (s_secondary.slot == slot) send_device_rumble(2, large_motor, small_motor);
+    }
+    usb_select(previous);
+}
+
+int usb_driver_app_pads(AppLinkPad *pads, int count, int max) {
+    int previous = usb_selected();
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        usb_select(i);
+        // A clone that is only changing personality is gone in a moment
+        if (!g_usb_state.connected || !g_dev_handle || (s_usb_is_reenum_ds4 && !s_logged_first_report)) continue;
+        ControllerType type = g_usb_state.type;
+        AppLinkPad pad = {
+            .slot = s_primary.slot, .type = controller_type_to_id(type),
+            .name = controller_friendly_name(type, g_usb_state.vid, g_usb_state.pid),
+            .vid = g_usb_state.vid, .pid = g_usb_state.pid, .battery = -1, .extended = true,
+            // A wireless receiver answers without its controller too
+            .silent = !s_logged_first_report || (g_usb_state.is_wireless && s_x360_wireless_present == 0) ? 2 : 0,
+            .motion = type == CONTROLLER_DUALSENSE || type == CONTROLLER_DS4 || type == CONTROLLER_SWITCH_PRO,
+            .vibration = type != CONTROLLER_SWITCH && (type != CONTROLLER_XBOXONE || g_daemon_config.enable_rumble),
+        };
+        if (type == CONTROLLER_GENERIC_HID) generic_hid_describe(&pad);
+        pad.wait_cross = is_twin_usb() && s_primary.slot < 0 && s_secondary.slot < 0;
+        if (count < max && (s_primary.slot >= 0 || s_secondary.slot < 0)) pads[count++] = pad;
+        if (count < max && s_secondary.slot >= 0) {
+            pad.slot = s_secondary.slot;
+            pads[count++] = pad;
+        }
+    }
+    usb_select(previous);
+    return count;
+}
+
 static inline uint32_t get_guide_button_mask(void) {
     if (g_daemon_config.guide_action == CONFIG_GUIDE_TOUCHPAD) {
         return DS4_BUTTON_TOUCHPAD;
@@ -2273,6 +2264,7 @@ static void update_deferred_share_keepalive(UsbPad *pad, uint64_t now_us) {
 
 static void send_pad_input(UsbPad *pad, const OrbisPadData* ds4) {
     OrbisPadData out_ds4 = *ds4;
+    app_link_input(pad->slot, g_usb_state.type == CONTROLLER_GENERIC_HID ? generic_hid_pressed() : (ds4->buttons & ~DS4_DPAD_MASK));
     apply_remap_rules(s_remap_rules, s_remap_rule_count, &out_ds4);
     apply_universal_shortcuts(pad, &out_ds4);
 
@@ -2500,7 +2492,6 @@ static void check_ds4_format(const uint8_t *rx, int len) {
     daemon_log(LOG_LEVEL_INFO, "Controller 0x%04X:0x%04X does not send PS4 reports (rx[0]=0x%02X, %d bytes): using it as Generic HID",
                g_usb_state.vid, g_usb_state.pid, rx[0], len);
     g_usb_state.type = CONTROLLER_GENERIC_HID;
-    write_connected_status();
 }
 
 static void poll_controller(int active);
@@ -2542,7 +2533,6 @@ static void poll_controller(int active) {
         if (open_ret == 0 && s_primary.slot >= 0) {
             s_primary.retry_us = 0;
             vpad_send_data_slot(s_primary.slot, &s_primary.last);
-            write_connected_status();
         } else if (open_ret != -16) {
             s_primary.retry_us = now_us + 2500000ULL; // e.g. all virtual pads are taken
         }

@@ -4,7 +4,9 @@
 #include <string.h>
 #include "../app/src/config_manager.cpp"
 #define trim trim_hid
+#define private public
 #include "../app/src/hid_profile.cpp"
+#undef private
 
 std::string g_root;
 bool g_fail_write = false;
@@ -39,19 +41,106 @@ int main() {
     ini = get(INI_FILE_PATH); g_fail_write = true; assert(!m.save()); g_fail_write = false;
     assert(get(INI_FILE_PATH) == ini);
 
-    // Profile: remapping a button keeps axes, inversion and gain
+    // The list of controllers that the payload writes. A half-written file, or the one of an old payload, changes nothing
     mkdir("/data/onefamily/controllers", 0777); mkdir("/user/data/onefamily/controllers", 0777);
-    put("/data/onefamily/controllers/1234_5678.ini", "[Info]\nname = Pad\nvendor_id = 0x1234\n[Buttons]\nbutton1 = circle\nbutton11 = none\n[Axes]\nlx = z\nl2 = none\n"
-        "[Invert]\ninvert_ly = 1\ninvert rx\n[Rumble]\nrumble = logitech\nrumble_gain = 150\n");
-    HidProfile p; assert(p.load(0x1234, 0x5678, 16)); p.cycle_button(ACT_L3, 1);
-    for (int i = 0; i < 2; i++) assert(p.save(0x1234, 0x5678, "Pad") && p.load(0x1234, 0x5678, 16));
-    std::string h = get("/data/onefamily/controllers/1234_5678.ini");
-    assert(has(h, "\nlx = z\n") && has(h, "\nl2 = none\n") && has(h, "\ninvert_ly = 1\n") && has(h, "\ninvert rx\n"));
-    assert(has(h, "\nrumble_gain = 150\n") && has(h, "\nrumble = logitech\n") && has(h, "button1 = circle\n") && !has(h, "l2 = rx"));
-    assert(has(h, "\nbutton11 = none\n"));    // a disabled button does not return to its default
-    assert(h.find("name = ") == h.rfind("name = "));
-    HidProfile q; q.load(0x1111, 0x2222, 16); assert(q.save(0x1111, 0x2222, "New"));   // no profile: default axes
-    assert(has(get("/data/onefamily/controllers/1111_2222.ini"), "\nl2 = rx\n"));
+    const char* STATUS = "/data/onefamily/onefamily.status";
+    std::string list = "format = 2\nfw_bcd = 0x0900\nexperimental_extended = 1\nguide_action = 2\nback_action = 0\nswap_triggers = 0\nswitch_positional = 1\n"
+        "[pad]\nslot = 2\nplayer = 3\nuser = Anna = B\ntype = generic_hid\nname = Pad\nvid = 0x1234\npid = 0xABCD\nbluetooth = 0\nbattery = -1\nsilent = 0\n"
+        "vibration = 1\nnbuttons = 12\nbuiltin = 0\naxis_l2 = 1\naxis_r2 = 0\ndefaults = square,cross,circle,triangle,l1,r1,none,r2,create,options,l3,r3\n"
+        "[pad]\nslot = 0\nplayer = 0\nuser = \ntype = dualsense\nname = DualSense\nvid = 0x054C\npid = 0x0CE6\nbluetooth = 1\nbattery = 70\ncharging = 1\nextended = 1\nsilent = 1\n";
+    HidStatus st;
+    put(STATUS, list.c_str()); assert(!HidStatus::read(st) && st.pads.empty());
+    put(STATUS, "connected=1\ntype=generic_hid\nvid=0810\nend = 1\n"); assert(!HidStatus::read(st));
+    put(STATUS, (list + "end = 1\n").c_str()); assert(HidStatus::read(st) && st.pads.size() == 2 && st.fw_bcd == 0x900);
+    PadStatus pad = st.pads[0];
+    assert(pad.slot == 2 && pad.player == 3 && pad.user == "Anna = B" && pad.vid == 0x1234 && pad.pid == 0xABCD && pad.battery == -1 && pad.nbuttons == 12);
+    assert(st.pads[1].silent == 1 && st.pads[1].battery == 70 && st.pads[1].charging && st.first_dualsense() == &st.pads[1]);
+
+    // Generic controller: a new profile, then one with axes, inversion and gain that must stay
+    const char* INI = "/data/onefamily/controllers/1234_ABCD.ini";
+    ButtonProfile p; p.load(pad, st);
+    assert(p.value(ACT_CROSS) == "Button 2" && p.value(ACT_L2) == "Trigger" && p.value(ACT_PS) == "None" && !p.edited());
+    p.assign(ACT_CROSS, 1);                                         // swap: the old button goes to Square
+    assert(p.value(ACT_CROSS) == "Button 1" && p.value(ACT_SQUARE) == "Button 2" && p.edited());
+    assert(p.save() && !p.edited() && get("/data/onefamily/onefamily.reload") != "<none>");
+    std::string h = get(INI);
+    assert(has(h, "vendor_id = 0x1234\nproduct_id = 0xABCD\n") && has(h, "\nbutton1 = cross\nbutton2 = square\n") && !has(h, "l2 = "));
+    assert(h == get("/user/data/onefamily/controllers/1234_ABCD.ini"));
+    p.restore(); assert(get(INI) == "<none>" && get("/user/data/onefamily/controllers/1234_ABCD.ini") == "<none>");
+
+    const char* MINE = "[Info]\nname = Pad\nvendor_id = 0x1234\n[Buttons]\nbutton1 = circle # mine\nbutton11 = none\nbutton20 = ps\nbutton5 = up\n[Axes]\nlx = z\nl2 = none\n"
+        "[Invert]\ninvert_ly = 1\ninvert rx\n[Rumble]\nrumble = logitech\nrumble_gain = 150\n";
+    put(INI, MINE); p.load(pad, st);
+    assert(p.value(ACT_CIRCLE) == "Button 1, 3" && p.value(ACT_L3) == "None" && p.value(ACT_L1) == "None");
+    p.assign(ACT_L3, 11);
+    for (int i = 0; i < 2; i++) { assert(p.save()); p.load(pad, st); }
+    h = get(INI);
+    assert(has(h, "\nlx = z\n") && has(h, "\nl2 = none\n") && has(h, "\ninvert_ly = 1\n") && has(h, "\ninvert rx\n") && has(h, "\nbutton20 = ps\n"));
+    assert(has(h, "\nrumble_gain = 150\n") && has(h, "\nrumble = logitech\n") && has(h, "\nbutton1 = circle\n") && has(h, "\nbutton5 = up\n"));
+    assert(has(h, "\nbutton11 = l3\n") && h.find("button11") == h.rfind("button11") && h.find("name = ") == h.rfind("name = "));
+
+    // Trying buttons with the arrows: only the final choice counts
+    p.load(pad, st); uint32_t before[ButtonProfile::MAX_SOURCES]; memcpy(before, p.target, sizeof before);
+    for (int i = 0; i < 5; i++) p.cycle(ACT_R1, 1);
+    for (int i = 0; i < 5; i++) p.cycle(ACT_R1, -1);
+    assert(!p.edited() && !memcmp(before, p.target, sizeof before));
+    p.cycle(ACT_TOUCHPAD, -1); assert(p.value(ACT_TOUCHPAD) == "Button 12" && p.value(ACT_R3) == "None");
+    p.cycle(ACT_TOUCHPAD, -1); assert(p.value(ACT_TOUCHPAD) == "Button 11" && p.value(ACT_R3) == "Button 12");
+    p.undo(); assert(!p.edited()); p.assign(ACT_CROSS, 0); assert(p.value(ACT_CROSS) == "None" && p.is_changed(ACT_CROSS));
+    p.assign(ACT_CROSS, 13); assert(p.value(ACT_CROSS) == "None");  // the controller has 12 buttons
+
+    // Bumpers and triggers swapped in the settings: shown as they act, saved as the payload wants them
+    HidStatus swapped = st; swapped.swap_triggers = true;
+    put(INI, "button5 = l1\n"); p.load(pad, swapped);
+    assert(p.value(ACT_L2) == "Button 5" && p.value(ACT_L1) == "Trigger" && p.value(ACT_R1) == "Button 8");
+    p.assign(ACT_R3, 7); assert(p.save() && has(get(INI), "button5 = l1\n") && has(get(INI), "\nbutton8 = r2\n"));
+
+    // default.ini is a template: its name and IDs must not go into the new file
+    sceKernelUnlink(INI); sceKernelUnlink("/user/data/onefamily/controllers/1234_ABCD.ini");
+    put("/data/onefamily/controllers/default.ini", "# Default\n[Info]\nname = Default\n[Buttons]\nbutton1 = ps\n[Axes]\nl2 = rx\n");
+    p.load(pad, st); assert(p.value(ACT_PS) == "Button 1");
+    p.assign(ACT_L3, 11); assert(p.save()); h = get(INI);
+    assert(has(h, "name = Pad\n") && !has(h, "name = Default") && has(h, "button1 = ps\n") && has(h, "l2 = rx\n"));
+    pad.builtin = true; sceKernelUnlink(INI); sceKernelUnlink("/user/data/onefamily/controllers/1234_ABCD.ini");
+    p.load(pad, st); assert(p.value(ACT_PS) == "None");             // the payload does not use default.ini either
+
+    // The others: only the differences, first in the file, D-pad rules and comments stay
+    PadStatus xbox; xbox.slot = 1; xbox.type = "xboxone"; xbox.name = "Xbox"; xbox.vid = 0x045E; xbox.pid = 0x0B12;
+    const char* XINI = "/data/onefamily/controllers/045E_0B12.ini";
+    p.load(xbox, st);
+    assert(p.value(ACT_CROSS) == "A" && p.value(ACT_SHARE) == "View" && p.value(ACT_TOUCHPAD) == "None" && p.changes() == 0);
+    p.assign(ACT_TOUCHPAD, bit_source(ORBIS_PAD_BUTTON_L3));
+    assert(p.value(ACT_TOUCHPAD) == "LS" && p.value(ACT_L3) == "None" && p.changes() == 2 && p.save());
+    assert(has(get(XINI), "\nl3 = touchpad\n") && !has(get(XINI), "cross"));
+    p.load(xbox, st); assert(p.value(ACT_TOUCHPAD) == "LS" && p.changes() == 2);
+    p.reset_defaults(); assert(p.save() && get(XINI) == "<none>"); p.restore(); assert(has(get(XINI), "l3 = touchpad"));
+    put(XINI, "# mine\nremap_ls = dpad_up\nup = l1\nA = b\na = x\nview = none\n"); p.load(xbox, st);
+    assert(p.value(ACT_CROSS) == "None" && p.value(ACT_CIRCLE) == "B, A" && p.value(ACT_SQUARE) == "A, X" && p.value(ACT_SHARE) == "None" && p.value(ACT_L3) == "None");
+    p.assign(ACT_SHARE, bit_source(ORBIS_PAD_BUTTON_R3)); assert(p.save()); h = get(XINI);
+    assert(has(h, "\n# mine\n") && has(h, "\nup = l1\n") && has(h, "\nl3 = up\n") && has(h, "\ncross = circle\n") && has(h, "\ncross = square\n") && has(h, "\nr3 = create\n") && has(h, "\ncreate = none\n"));
+    assert(h.find("r3 = create") < h.find("# mine") && !has(h, "remap_ls"));
+    for (int i = 0; i < 2; i++) { p.load(xbox, st); assert(p.save()); } assert(get(XINI) == h);
+
+    // Names follow the settings
+    HidStatus other = st; other.guide_action = 1; other.back_touchpad = other.swap_triggers = true; other.switch_positional = false;
+    PadStatus sw = xbox; sw.type = "switch_pro"; sw.pid = 1; p.load(sw, other);
+    assert(p.value(ACT_CROSS) == "A" && p.value(ACT_SQUARE) == "X" && p.value(ACT_L1) == "ZL" && p.value(ACT_TOUCHPAD) == "Minus" && p.value(ACT_SHARE) == "Home" && p.value(ACT_PS) == "None");
+
+    // Over Bluetooth the payload uses the file of the DualSense Edge when the first one has no rules
+    put("/data/onefamily/controllers/054C_0DF2.ini", "mute = x\nl3 = ps\n");
+    p.load(st.pads[1], st); assert(p.value(ACT_PS) == "L3, PS");
+    p.assign(ACT_R3, 0); assert(p.save() && has(get("/data/onefamily/controllers/054C_0DF2.ini"), "r3 = none\n") && get("/data/onefamily/controllers/054C_0CE6.ini") == "<none>");
+
+    // Disk full: the old file stays, and the app is told
+    h = get(XINI); p.load(xbox, st); p.assign(ACT_PS, 0); g_fail_write = true; assert(!p.save()); g_fail_write = false; assert(get(XINI) == h && p.edited());
+
+    // Press the button you want
+    int source = 0;
+    put("/data/onefamily/onefamily.learned", "7 3\n"); ask_for_button(8, 2);
+    assert(get("/data/onefamily/onefamily.learn") == "8 2\n" && !get_asked_button(8, source));
+    put("/data/onefamily/onefamily.learned", "7 3\n"); assert(!get_asked_button(8, source));
+    put("/data/onefamily/onefamily.learned", "8 1"); assert(!get_asked_button(8, source));
+    put("/data/onefamily/onefamily.learned", "8 12\n"); assert(get_asked_button(8, source) && source == 12);
     puts("app_config: OK");
     return system(("rm -r " + g_root).c_str());
 }

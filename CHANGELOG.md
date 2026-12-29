@@ -4,9 +4,13 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
-> New look for the Companion App, which now also tells why OneFamily is not running, and fixes for generic, Switch and PS4-brand controllers. Checked on Linux with images of every screen and simulated controllers and consoles, not on a console.
+> New look for the Companion App, with a page for all controllers and button remapping for every type. It now also tells why OneFamily is not running, and fixes for generic, Switch and PS4-brand controllers. Checked on Linux with images of every screen and simulated controllers and consoles, not on a console.
 
 ### Added
+- **Controllers Page**: Lists every connected controller, USB and Bluetooth together, with player, connection, battery and state. Square makes the selected controller vibrate, to find out which one it is. A DualSense that is connected but sends nothing ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)) is shown as such, with the steps to try. The DualSense settings open from here.
+- **Buttons for All Controllers**: The remap page also works for Xbox, Switch, DualShock 3, Stadia, third-party PS4 and DualSense controllers, not only for generic ones, and shows the names printed on the controller. Changed buttons have a blue dot.
+- **Press the Button You Want**: Select an action, press Cross and then the button on the controller. The press is not sent to the PS4. An action that loses its button gets the old one of the other action.
+- **Keep the New Buttons?**: After saving, the old buttons come back in 10 seconds without a confirmation, so a wrong choice cannot leave you without Cross or Circle.
 - **Is OneFamily Running?**: When it opens, the Companion App asks the payload for an answer. If none comes, a page shows what was checked and what to do: restart the PS4, update GoldHEN to 2.4b18.10 or newer and turn on AutoRun, or report a crash with the log. The app can be used anyway, and the message stays in the sidebar and in Info. GoldHEN has no call that tells its version, so the app cannot tell an old GoldHEN from AutoRun switched off.
 - **Setup Page**: Names the oldest GoldHEN version that can start payloads by itself, before the first restart.
 - **Bug Report Form**: Asks for the PS4 firmware and the GoldHEN version.
@@ -17,7 +21,7 @@ All notable changes to the OneFamily project are documented in this file.
 - **Clearer Texts**: Shorter descriptions, one icon style ([Lucide](https://lucide.dev)), semibold titles (Montserrat) and a darker wallpaper.
 - **Faster Drawing**: One full-screen copy less per frame.
 - **Test Mode**: R3 still enters it, but now only a 1 second press of R3 leaves it, so R3 can be tested too. The Input Tester lights up the buttons only in Test Mode, because outside of it some of them control the app.
-- **Circle**: No longer closes the app in the Input Tester and Remap pages. Options does.
+- **Circle**: No longer closes the app in the Input Tester and Controllers pages. Options does.
 
 ### Controllers
 - **Known Generic Controllers (8BitDo, GameSir, Xiaomi, iPega, Razer and others)**: About 30 models in the built-in list could send wrong sticks and buttons since v1.2.2, because their layout was guessed instead of read from the controller. It is read again. ShanWan, Betop and Logitech keep their fixed layout.
@@ -33,6 +37,8 @@ All notable changes to the OneFamily project are documented in this file.
 - **README**: New app screenshots and shorter texts, checked against the code. Wrong statements corrected: Back + Start clicks the touchpad, a DualSense connected by USB only charges, Extended mode depends on the firmware. Added what is not supported, how to update and the settings that are only in the file.
 
 ### Fixed
+- With a USB controller and a Bluetooth DualSense together, the app only knew the one that had written its state last.
+- Saving the buttons of a generic controller added default axes to a profile that had none. Comments and the order of the file are kept too.
 - The update badge was hidden behind the Test Mode card.
 - The download progress bar was longer than its card.
 - Confirmation messages covered the drift result and the vibration test. They are now in the footer.

@@ -1,0 +1,46 @@
+#ifndef APP_LINK_H
+#define APP_LINK_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+// Everything the Companion App needs to know about the controllers, and the button it asks for.
+// The files are in /data/onefamily (or /user/data/onefamily), read and written by app/src/hid_profile.cpp:
+//   onefamily.status   written when something changes: all controllers, USB and Bluetooth
+//   onefamily.learn    request of the app: "<number> <slot>", slot 0 cancels
+//   onefamily.learned  answer: "<number> <value>", the next button pressed on that controller
+
+#define APP_LINK_MAX_PADS 8
+
+typedef struct {
+    int slot;                   // virtual pad, -1 = not used yet
+    const char *type, *name;
+    uint16_t vid, pid;
+    bool bluetooth;
+    int battery;                // -1 = unknown
+    bool charging, extended, capacity_unsupported;
+    int silent;                 // 1 = nothing arrives, 2 = nothing arrived yet, maybe nobody pressed a button
+    bool wait_cross;            // PS2 adapter: a pad joins when Cross is held
+    bool motion, vibration;
+    // Generic HID only
+    int nbuttons;
+    const uint32_t *button_defaults; // mapping before the profile file; NULL = not a generic controller
+    bool builtin_map, axis_l2, axis_r2;
+} AppLinkPad;
+
+// Implemented by the drivers: add the connected controllers, return the new count
+int usb_driver_app_pads(AppLinkPad *pads, int count, int max);
+int bt_driver_app_pads(AppLinkPad *pads, int count, int max);
+
+// Main loop: about every 50 ms and every 250 ms
+void app_link_poll_learn(uint64_t now_us);
+void app_link_write_status(void);
+
+// Called for every input report, before any remapping: the buttons that are down. Bit n - 1 is button n of a
+// generic controller, or the DualShock 4 button bits of the others.
+void app_link_input(int slot, uint32_t pressed);
+
+// While the app waits for a button, that controller must not control the console
+bool app_link_is_muted(int slot);
+
+#endif // APP_LINK_H

@@ -4,40 +4,43 @@
 #include <string>
 #include <vector>
 
-struct DualSenseDeviceInfo {
-    int slot;
-    int player_slot;
-    std::string user_name;
-    std::string mac;
-    int battery_pct;
-    bool battery_charging;
-    bool extended_mode;
+// One controller, as the payload describes it in onefamily.status (daemon/src/app_link.c)
+struct PadStatus {
+    int slot;                 // virtual pad 1..4, 0 = not used yet
+    int player;
+    std::string user, type, name;
+    uint16_t vid, pid;
+    bool bluetooth;
+    int battery;              // -1 = unknown
+    bool charging, extended, capacity_unsupported;
+    int silent;               // 1 = nothing arrives, 2 = nothing arrived yet, maybe nobody pressed a button
+    bool wait_cross;          // PS2 adapter: a pad joins when Cross is held
+    bool motion, vibration;
+    int nbuttons;             // generic controllers only, like the following ones
+    bool builtin, axis_l2, axis_r2;
+    std::string defaults;     // mapping before the profile file: "cross,circle,none,..."
 
-    DualSenseDeviceInfo() : slot(1), player_slot(1), user_name("Player 1"), mac(""), battery_pct(100), battery_charging(false), extended_mode(true) {}
+    PadStatus() : slot(0), player(0), vid(0), pid(0), bluetooth(false), battery(-1), charging(false), extended(false),
+                  capacity_unsupported(false), silent(0), wait_cross(false), motion(false), vibration(false), nbuttons(0),
+                  builtin(false), axis_l2(false), axis_r2(false) {}
+    bool is_generic() const { return type == "generic_hid"; }
+    bool is_dualsense() const { return type == "dualsense"; }
+    bool same_as(const PadStatus& o) const { return slot == o.slot && vid == o.vid && pid == o.pid && type == o.type && bluetooth == o.bluetooth; }
 };
 
 struct HidStatus {
-    bool connected;
-    std::string type;
-    uint16_t vid;
-    uint16_t pid;
-    std::string name;
-    int nbuttons;
-    int player_slot;
-    std::string user_name;
-    int battery_pct;
-    bool battery_charging;
-    bool extended_mode;
-    bool capacity_unsupported;
-    int experimental_extended;   // 0 = not available, 1 = available, 2 = disabled after a crash
+    std::vector<PadStatus> pads;
     uint32_t fw_bcd;
-    int device_count;
-    std::vector<DualSenseDeviceInfo> devices;
+    int experimental_extended;   // 0 = not available, 1 = available, 2 = disabled after a crash
+    // Settings that change what a button of the controller becomes
+    int guide_action;            // 0 = touchpad, 1 = share, others = PS button
+    bool back_touchpad, swap_triggers, switch_positional;
 
-    HidStatus() : connected(false), type("none"), vid(0), pid(0), name("Unknown"),
-                  nbuttons(16), player_slot(1), user_name("Player 1"), battery_pct(100),
-                  battery_charging(false), extended_mode(true), capacity_unsupported(false), experimental_extended(0),
-                  fw_bcd(0), device_count(0) {}
+    HidStatus() : fw_bcd(0), experimental_extended(0), guide_action(2), back_touchpad(false), swap_triggers(false), switch_positional(true) {}
+
+    // False when the file is missing, of an older payload or still being written: "out" does not change
+    static bool read(HidStatus& out);
+    const PadStatus* first_dualsense() const;
 };
 
 enum Ds4ActionId {
@@ -61,35 +64,66 @@ enum Ds4ActionId {
 struct Ds4ActionMeta {
     Ds4ActionId id;
     const char* key_name;      // "cross", "circle", etc.
-    const char* display_name;  // "Cross (X)", "Circle (O)", etc.
+    const char* display_name;
     uint32_t ds4_bit;
-    const char* icon_path;
 };
 
-class HidProfile {
+// What every button of a controller model does: /data/onefamily/controllers/VVVV_PPPP.ini
+//
+// The buttons of the controller are numbered from 1. Generic controllers: "button5 = l1". The others already have
+// a DualShock 4 button each, and the file only has the differences: "l3 = touchpad". Their number is the position
+// of the DualShock 4 bit plus 1. These are also the numbers the payload answers when the app asks for a button.
+class ButtonProfile {
 public:
     static const Ds4ActionMeta ACTIONS[ACT_COUNT];
+    static const int MAX_SOURCES = 32;
 
-    HidProfile();
+    ButtonProfile();
+    void load(const PadStatus& pad, const HidStatus& settings);
 
-    static bool read_status(HidStatus& out);
-    bool load(uint16_t vid, uint16_t pid, int nbuttons);
-    bool save(uint16_t vid, uint16_t pid, const std::string& name);
-    void reset_defaults(int nbuttons);
+    // Writes the file and tells the payload. The old file can be brought back with restore().
+    bool save();
+    void restore();
 
-    int get_assigned_button(int action_idx) const; // 0 = None, 1..32 = button1..button32
-    void set_assigned_button(int action_idx, int btn);
-    void cycle_button(int action_idx, int dir); // dir: +1 or -1
+    std::string value(int action) const;            // name of the button, "None", "Trigger"
+    bool is_changed(int action) const;              // not the default one
+    int  changes() const;
+    bool edited() const;                            // not saved yet
 
-    int get_max_buttons() const { return max_buttons; }
-    const std::string& get_current_path() const { return current_path; }
+    bool has_source(int source) const { return source >= 1 && source <= MAX_SOURCES && !names[source - 1].empty(); }
+    void assign(int action, int source);            // source 0 = None. The action that loses the button gets the old one
+    void cycle(int action, int dir);
+    void reset_defaults();
+    void undo();
 
 private:
-    int assignments[ACT_COUNT]; // Stores button number (0 = none, 1 = button1, etc.)
-    int max_buttons;
-    std::string current_path;
-    std::string custom_rumble;
-    std::string extra_lines;    // axes, inversion and other settings of the file, kept when saving
+    bool generic, swapped;
+    int analog_left, analog_right;                  // actions of the analog triggers, -1 = no such axis
+    uint16_t file_vid, file_pid;
+    std::string pad_name, text;                     // content of the file, empty when there is none
+    bool from_template;                             // the text is the one of default.ini
+    std::string names[MAX_SOURCES];                 // empty = the controller does not have it
+    uint32_t target[MAX_SOURCES], defaults[MAX_SOURCES], loaded[MAX_SOURCES];
+    uint32_t cycle_start[MAX_SOURCES];
+    int cycle_action;
+    std::string backup[2];
+    bool backup_exists[2];
 
-    static bool file_exists(const char* path);
+    void copy(uint32_t* to, const uint32_t* from);
+    uint32_t swap(uint32_t bits) const;
+    int  first_source(int action) const;
+    void set_names(const PadStatus& pad, const HidStatus& settings);
+    bool parse_button_line(const std::string& line, int& button, uint32_t& bit) const;
+    bool parse_rule_line(const std::string& line, int& source, uint32_t& bit) const;
+    void apply_buttons(const std::string& content, uint32_t* map) const;
+    bool apply_rules(const std::string& content, uint32_t* map) const;
+    std::string make_button_file() const;
+    std::string make_rule_file() const;
 };
+
+// Asks the payload to read settings and profiles again
+void notify_daemon_reload();
+
+// "Press the button you want": the payload answers with the number of the button. Slot 0 cancels the request.
+void ask_for_button(int id, int slot);
+bool get_asked_button(int id, int& source);

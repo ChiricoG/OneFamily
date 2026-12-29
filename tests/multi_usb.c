@@ -1,5 +1,5 @@
 // Linux host regression test for several USB controllers at once (Issues #137, #144).
-// Simulates the USB bus and the virtual pads; runs the real driver, detection and HID parser.
+// Simulates the USB bus and the virtual pads; runs the real driver, detection, HID parser and link with the app.
 #include <assert.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -36,17 +36,25 @@ void daemon_notify(const char *fmt, ...) {}
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_usleep(uint32_t us) { now += us; return 0; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
-static char status[256];
-int daemon_sys_open(const char *path, int flags, int mode) { return strstr(path, "status") ? 7 : -1; }
+// Files shared with the Companion App, only in /data
+static char status[4096], learn[32], learned[32];
+static int status_writes;
+static char *file(int fd) { return fd == 7 ? status : fd == 8 ? learned : learn; }
+int daemon_sys_open(const char *path, int flags, int mode) {
+    if (strncmp(path, "/data/", 6)) return -1;
+    return strstr(path, ".status") ? 7 : strstr(path, ".learned") ? 8 : strstr(path, ".learn") && learn[0] ? 9 : -1;
+}
 int daemon_sys_close(int fd) { return 0; }
-int daemon_sys_read(int fd, void *b, size_t n) { return 0; }
-int daemon_sys_write(int fd, const void *b, size_t n) { memcpy(status, b, n); status[n] = 0; return (int)n; }
+int daemon_sys_read(int fd, void *b, size_t n) { size_t l = strlen(file(fd)); assert(l < n); memcpy(b, file(fd), l); return (int)l; }
+int daemon_sys_write(int fd, const void *b, size_t n) { memcpy(file(fd), b, n); file(fd)[n] = 0; status_writes += fd == 7; return (int)n; }
+int daemon_sys_unlink(const char *path) { if (strstr(path, ".learn")) learn[0] = 0; return 0; }
 int daemon_sys_load_prx(const char *n, int *h) { return -1; }
 int daemon_sys_dlsym(int h, const char *s, void **o) { return -1; }
 uint64_t sceKernelGetProcessTime(void) { return now; }
 
 void vpad_set_rumble_callback(vpad_rumble_cb_t cb) { rumble = cb; }
 int vpad_get_assigned_slot_num(int slot) { return slot + 1; }
+const char *vpad_get_slot_user(int slot) { return "User"; }
 const char *vpad_get_assigned_user(void) { return "User"; }
 bool vpad_slot_is_active(int slot) { return slot >= 0 && pads[slot].active; }
 int vpad_slot_open_dev(VPadSource source, uint64_t key, int *slot) {
@@ -109,6 +117,9 @@ static int32_t claim(libusb_device_handle *h, int32_t i) {
 }
 static int32_t release(libusb_device_handle *h, int32_t i) { release_calls++; return 0; }
 static bool bt_connected;
+static AppLinkPad bt_pad;
+int bt_driver_app_pads(AppLinkPad *p, int count, int max) { if (bt_pad.name) p[count++] = bt_pad; return count; }
+void bt_driver_get_firmware(uint32_t *bcd, int *experimental) { *bcd = 0x0900; *experimental = 1; }
 bool bt_driver_is_connected(void) { return bt_connected; }
 static int32_t connected(libusb_device_handle *h) { return ((Fake *)h)->plugged ? 0 : 1; }
 static int32_t control(libusb_device_handle *h, uint8_t t, uint8_t r, uint16_t v, uint16_t i, unsigned char *d, uint16_t n, uint32_t to) {
@@ -147,6 +158,10 @@ static void queue(int i, const uint8_t *d, int n) {
     if (!bus[i].len) { memset(bus[i].report, 0, 32); memcpy(bus[i].report, d, n); bus[i].len = n; return; }
     memset(bus[i].next[bus[i].queued].d, 0, 32); memcpy(bus[i].next[bus[i].queued].d, d, n); bus[i].next[bus[i].queued++].n = n;
 }
+// What main.c does
+static const char *get_status(void) { app_link_write_status(); assert(strstr(status, "\nend = 1\n")); return status; }
+static int listed_pads(void) { int n = 0; for (const char *p = get_status(); (p = strstr(p, "[pad]")); p++) n++; return n; }
+static void ask(const char *request) { strcpy(learn, request); learned[0] = 0; app_link_poll_learn(now); assert(!learn[0]); }
 static int pad_count(void) { int n = 0; for (int i = 0; i < VPAD_MAX_SLOTS; i++) n += pads[i].active; return n; }
 
 int main(void) {
@@ -185,10 +200,36 @@ int main(void) {
     assert(bus[0].writes == w0 + 1 && bus[1].writes == w1 + 1);
     rumble(99, 1, 1);
 
+    // Find controller: only the one of that virtual pad
+    w0 = bus[0].writes; w1 = bus[1].writes;
+    usb_driver_send_rumble_slot(1, 255, 255); assert(bus[0].writes == w0 && bus[1].writes == w1 + 1);
+    usb_driver_send_rumble_slot(3, 255, 255); usb_driver_send_rumble_slot(-1, 255, 255); assert(bus[0].writes == w0 && bus[1].writes == w1 + 1);
+
+    // The list for the Companion App has every controller, in the order of the virtual pads. Unchanged = not written again
+    assert(listed_pads() == 2 && strstr(status, "fw_bcd = 0x0900\nexperimental_extended = 1\n"));
+    bt_pad = (AppLinkPad){ .slot = 0, .type = "dualsense", .name = "DualSense", .bluetooth = true, .battery = 40 };
+    assert(listed_pads() == 3); bt_pad.slot = -1; assert(listed_pads() == 3);
+    assert(strstr(strstr(status, "type = xbox360"), "slot = 0\nplayer = 0\nuser = \ntype = dualsense"));   // not used yet: last
+    int writes = status_writes; get_status(); assert(status_writes == writes); bt_pad.battery = 39; get_status(); assert(status_writes == writes + 1);
+    bt_pad = (AppLinkPad){0};
+
+    // Press the button you want: only on the chosen controller, not the button that was already down
+    press_x360(1, 0x10); run(20000); press_x360(0, 0); run(20000);
+    ask("5 2\n"); assert(app_link_is_muted(1) && !app_link_is_muted(0));
+    press_x360(0, 0x20); run(20000); press_x360(1, 0x10); run(20000); assert(!learned[0]);
+    press_x360(1, 0x30); run(20000); assert(!strcmp(learned, "5 14\n") && app_link_is_muted(1));                  // B = Circle = bit 13
+    press_x360(1, 0x20); run(20000); app_link_poll_learn(now); assert(app_link_is_muted(1));                      // until it is released
+    press_x360(1, 0); run(20000); assert(!app_link_is_muted(1));
+    ask("6 2\n"); now += 6100000; app_link_poll_learn(now); assert(!app_link_is_muted(1) && !learned[0]);          // no answer
+    ask("7 2\n"); assert(app_link_is_muted(1)); ask("7 0\n"); assert(!app_link_is_muted(1));                       // cancelled
+    ask("8 4\n"); assert(!app_link_is_muted(3)); ask("nonsense\n"); ask("9 99\n");                               // nobody there
+    ask("10 2\n"); press_x360(1, 0x40); run(20000); now += 3100000; app_link_poll_learn(now); assert(!app_link_is_muted(1)); // stuck button
+    press_x360(0, 0); press_x360(1, 0); run(20000);
+
     // Unplugging one leaves the other working and still reported as connected
     bus[0].plugged = false; run(200000);
     assert(!pads[0].active && pads[1].active && usb_active_count() == 1 && !bus[0].open);
-    assert(strstr(status, "connected = 1") && strstr(status, "player_slot = 2"));
+    assert(listed_pads() == 1 && strstr(status, "slot = 2\nplayer = 2\n"));
     press_x360(1, 0x40); run(20000);
     assert(pads[1].data.buttons == DS4_BUTTON_SQUARE);
     plug(0, XINPUT, 9, 0x3537, 0x1098); run(9000000);
@@ -215,12 +256,16 @@ int main(void) {
     assert(p2 != 0 && pads[2].data.buttons == 0 && pads[2].data.leftStick.x == 255 && pads[3].data.leftStick.x == 128);
     arcade_report(3, 2, 2, 0); run(30000);           // player 2 left: hardware sends -2, not -1
     assert(pads[3].data.leftStick.x == 0 && pads[2].data.leftStick.x == 255 && pads[3].data.buttons == 0);
+    assert(listed_pads() == 4 && strstr(status, "type = generic_hid") && strstr(status, "nbuttons = 12\nbuiltin = "));
+    ask("11 4\n"); arcade_report(3, 1, 0, 0x20); run(30000); assert(!learned[0]);   // player 1 of the same encoder
+    arcade_report(3, 2, 0, 0x10); run(30000); assert(!strcmp(learned, "11 5\n"));   // button 5, whatever it is mapped to
+    arcade_report(3, 2, 0, 0); run(30000); assert(!app_link_is_muted(3));
     bus[3].plugged = false; run(300000);
     assert(pad_count() == 2);
 
     // Limited to one controller by multi_usb = 0
     bus[0].plugged = bus[1].plugged = false; run(300000);
-    assert(usb_active_count() == 0 && pad_count() == 0 && strstr(status, "connected = 0"));
+    assert(usb_active_count() == 0 && pad_count() == 0 && listed_pads() == 0);
     g_daemon_config.multi_usb = 0;
     plug(0, XINPUT, 11, 0x3537, 0x1098); plug(1, XINPUT, 12, 0x3537, 0x1098); run(20000000);
     assert(usb_active_count() == 1 && pad_count() == 1);
@@ -277,7 +322,7 @@ int main(void) {
     // A controller that disappears during start, or cannot be claimed, leaves nothing behind
     release_calls = 0; drop_after_claim = true; plug(0, XINPUT, 17, 0x3537, 0x1098); run(6000000); drop_after_claim = false;
     assert(release_calls == 1 && !bus[0].open && usb_active_count() == 0 && s_devices[0].claimed_interface == -1);
-    assert(strstr(status, "connected = 0"));
+    assert(listed_pads() == 0);
     refuse_claim = true; plug(0, XINPUT, 18, 0x3537, 0x1098); run(6000000);
     assert(!bus[0].open && usb_active_count() == 0); refuse_claim = false;
     bus[0].plugged = false; run(100000);

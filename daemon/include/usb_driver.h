@@ -28,6 +28,8 @@ bool usb_driver_has_high_polling(void);
 bool usb_driver_reload_hid_profiles(void);
 void usb_driver_poll_step(void);
 void usb_driver_send_rumble(uint8_t large_motor, uint8_t small_motor);
+// Only the controller behind this virtual pad
+void usb_driver_send_rumble_slot(int slot, uint8_t large_motor, uint8_t small_motor);
 void usb_driver_reload_remap(void);
 void usb_driver_load_remap_for_bt(void);
 void usb_driver_apply_bt_remap(OrbisPadData* ds4);

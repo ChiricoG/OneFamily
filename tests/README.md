@@ -33,10 +33,12 @@ The shortcut tests cover both PS release orders and independent direction input.
 gcc -std=gnu11 -O1 -g -w -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -no-pie -fsanitize=address,undefined -Idaemon/include -Iinclude \
     -idirafter "$OO_PS4_TOOLCHAIN/include" -idirafter "$OO_PS4_TOOLCHAIN/include/orbis/_types" \
-    tests/multi_usb.c daemon/src/generic_hid.c daemon/src/translator.c \
+    tests/multi_usb.c daemon/src/app_link.c daemon/src/generic_hid.c daemon/src/translator.c \
     daemon/src/controller_detect.c -o /tmp/onefamily-multi
 /tmp/onefamily-multi
 ```
+
+It also runs the real link with the Companion App (`daemon/src/app_link.c`): the list of controllers, USB and Bluetooth together, "press the button you want" and the vibration of a single controller.
 
 It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder and the `multi_usb = 0` setting. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.
 
@@ -64,7 +66,7 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 `config_test.c` checks the INI parser of the daemon (an empty file while the app is writing, limits, comments) and the stick deadzone for every setting. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`.
 
-`app_config.cpp` checks the settings and HID profiles written by the Companion App. It needs no SDK: `tests/host` replaces the console functions.
+`app_config.cpp` checks the settings and controller profiles written by the Companion App: swapped buttons, defaults, names of the buttons for every type of controller, lines that must stay in the file and the way back to the old buttons. It needs no SDK: `tests/host` replaces the console functions.
 
 ```sh
 g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src tests/app_config.cpp -o /tmp/onefamily-app
@@ -73,11 +75,14 @@ g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src tests/a
 
 ## Companion App buttons
 
-`app_input.cpp` runs the real main loop of the app with simulated controllers. It checks that no button controls the app in Test Mode, that tests do not disturb each other and that pages do not change by themselves.
+`app_input.cpp` runs the real main loop of the app with simulated controllers. It checks that no button controls the app in Test Mode, that tests do not disturb each other and that pages do not change by themselves. It also goes through the Controllers and Buttons pages, with a controller that disappears, a held button and no answer in every dialog.
+
+On a console, check that Square makes the right controller vibrate with two controllers connected, that "press the button you want" does not open a PS4 menu with the PS button, and that the old buttons come back without an answer.
 
 ```sh
 g++ -std=c++14 -g -w -fsanitize=address,undefined -DGRAPHICS_USES_FONT -Itests/host -Iapp/src -Iapp/src/common -Iinclude \
-    $(pkg-config --cflags freetype2) tests/app_input.cpp app/src/config_manager.cpp app/src/hid_profile.cpp -o /tmp/onefamily-input
+    $(pkg-config --cflags freetype2) tests/app_input.cpp app/src/config_manager.cpp app/src/hid_profile.cpp \
+    app/src/controllers_page.cpp -o /tmp/onefamily-input
 ASAN_OPTIONS=detect_leaks=0 /tmp/onefamily-input
 ```
 

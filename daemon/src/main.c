@@ -3,6 +3,7 @@
  * Entry Point and Service Manager
  */
 
+#include "app_link.h"
 #include "vpad.h"
 #include "usb_driver.h"
 #include "bt_driver.h"
@@ -12,14 +13,22 @@
 #include "onefamily_version.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <stdbool.h>
 
 static volatile bool g_running = true;
 
+static void send_vibe(uint8_t large, uint8_t small, uint8_t pad) {
+    if (pad == 0) {
+        usb_driver_send_rumble(large, small);
+    } else {
+        usb_driver_send_rumble_slot(pad - 1, large, small);
+        bt_driver_send_rumble_slot(pad - 1, large, small, NULL);
+    }
+}
+
 static void check_vibe_file(void) {
-    static uint8_t s_last_lg = 0;
-    static uint8_t s_last_sm = 0;
-    static int s_had_file = 0;
+    static uint8_t s_last[3];
 
     int fd = daemon_sys_open("/data/onefamily/onefamily.vibe", 0 /* O_RDONLY */, 0);
     if (fd < 0) {
@@ -31,26 +40,17 @@ static void check_vibe_file(void) {
     if (fd < 0) {
         fd = daemon_sys_open("/user/data/GoldHEN/onefamily.vibe", 0 /* O_RDONLY */, 0);
     }
+    // Large motor, small motor and, to vibrate only one controller, its virtual pad (1..4)
+    uint8_t vibe[3] = { 0, 0, 0 };
     if (fd >= 0) {
-        uint8_t vibe[2] = {0, 0};
         int n = daemon_sys_read(fd, vibe, sizeof(vibe));
         daemon_sys_close(fd);
-        if (n >= 2) {
-            s_had_file = 1;
-            if (vibe[0] != s_last_lg || vibe[1] != s_last_sm) {
-                s_last_lg = vibe[0];
-                s_last_sm = vibe[1];
-                usb_driver_send_rumble(s_last_lg, s_last_sm);
-            }
-        }
-    } else {
-        if (s_had_file) {
-            s_had_file = 0;
-            s_last_lg = 0;
-            s_last_sm = 0;
-            usb_driver_send_rumble(0, 0);
-        }
+        if (n < 2) return; // still being written
     }
+    if (memcmp(vibe, s_last, sizeof(vibe)) == 0) return;
+    if (s_last[2] != vibe[2]) send_vibe(0, 0, s_last[2]); // stop the previous one
+    send_vibe(vibe[0], vibe[1], vibe[2]);
+    memcpy(s_last, vibe, sizeof(vibe));
 }
 
 // Files for the Companion App, which tells the user when OneFamily is not running (app/src/health.h)
@@ -151,12 +151,14 @@ int main(int argc, char *argv[]) {
         if ((now_us - last_vibe_check_us) >= 50000ULL) {
             last_vibe_check_us = now_us;
             check_vibe_file();
+            app_link_poll_learn(now_us);
         }
 
         // Check if mapping reload was requested by Companion App (every 250 ms)
         if ((now_us - last_reload_check_us) >= 250000ULL) {
             last_reload_check_us = now_us;
             answer_ping();
+            app_link_write_status();
             int reload_fd = daemon_sys_open("/data/onefamily/onefamily.reload", 0 /* O_RDONLY */, 0);
             if (reload_fd < 0) {
                 reload_fd = daemon_sys_open("/user/data/onefamily/onefamily.reload", 0 /* O_RDONLY */, 0);

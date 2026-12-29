@@ -61,6 +61,7 @@ $srcFiles = @(
     "$APP_DIR/src/config_manager.cpp",
     "$APP_DIR/src/installer.cpp",
     "$APP_DIR/src/hid_profile.cpp",
+    "$APP_DIR/src/controllers_page.cpp",
     "$APP_DIR/src/pkg_updater.cpp",
     "$APP_DIR/src/ps_background.cpp",
     "$APP_DIR/src/ui.cpp",

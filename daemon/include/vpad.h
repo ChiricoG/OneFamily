@@ -40,6 +40,7 @@ int  vpad_send_data_slot(int slot, const OrbisPadData *data);
 void vpad_pulse_ps_button_slot(int slot);
 void vpad_reactivate_slot(int slot);
 int  vpad_get_assigned_slot_num(int slot);
+const char* vpad_get_slot_user(int slot);
 
 // Subsystem Lifecycle (initializes / unloads PRXs)
 int  vpad_init(void);

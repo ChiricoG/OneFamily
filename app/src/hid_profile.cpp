@@ -1,5 +1,6 @@
 #include "hid_profile.h"
 #include "file_util.h"
+#include "factory_profiles.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,34 +10,68 @@
 #include <orbis/libkernel.h>
 #include <orbis/Pad.h>
 
-const Ds4ActionMeta HidProfile::ACTIONS[ACT_COUNT] = {
-    { ACT_CROSS,    "cross",    "Cross",          ORBIS_PAD_BUTTON_CROSS,    "/app0/assets/icons/btn_cross_blue.png" },
-    { ACT_CIRCLE,   "circle",   "Circle",         ORBIS_PAD_BUTTON_CIRCLE,   "/app0/assets/icons/btn_circle.png" },
-    { ACT_SQUARE,   "square",   "Square",         ORBIS_PAD_BUTTON_SQUARE,   "/app0/assets/icons/btn_square.png" },
-    { ACT_TRIANGLE, "triangle", "Triangle",       ORBIS_PAD_BUTTON_TRIANGLE, "/app0/assets/icons/btn_triangle.png" },
-    { ACT_L1,       "l1",       "L1 Bumper",      ORBIS_PAD_BUTTON_L1,       "/app0/assets/icons/btn_l1.png" },
-    { ACT_R1,       "r1",       "R1 Bumper",      ORBIS_PAD_BUTTON_R1,       "/app0/assets/icons/btn_r1.png" },
-    { ACT_L2,       "l2",       "L2 Trigger",     ORBIS_PAD_BUTTON_L2,       "/app0/assets/icons/btn_l2.png" },
-    { ACT_R2,       "r2",       "R2 Trigger",     ORBIS_PAD_BUTTON_R2,       "/app0/assets/icons/btn_r2.png" },
-    { ACT_SHARE,    "create",   "Share / Create", 0x00000001,                "/app0/assets/icons/btn_share.png" },
-    { ACT_OPTIONS,  "options",  "Options",        ORBIS_PAD_BUTTON_OPTIONS,  "/app0/assets/icons/btn_options.png" },
-    { ACT_PS,       "ps",       "PS Button",      0x00010000,                "/app0/assets/icons/btn_ps.png" },
-    { ACT_TOUCHPAD, "touchpad", "Touchpad Click", ORBIS_PAD_BUTTON_TOUCH_PAD,"/app0/assets/icons/btn_touchpad.png" },
-    { ACT_L3,       "l3",       "L3 Click",       ORBIS_PAD_BUTTON_L3,       "/app0/assets/icons/btn_l3.png" },
-    { ACT_R3,       "r3",       "R3 Click",       ORBIS_PAD_BUTTON_R3,       "/app0/assets/icons/btn_r3.png" }
+static const char* const DATA_DIRS[2] = { "/data/onefamily/", "/user/data/onefamily/" };
+
+static const uint32_t DS4_SHARE = 0x00000001, DS4_PS = 0x00010000;
+
+const Ds4ActionMeta ButtonProfile::ACTIONS[ACT_COUNT] = {
+    { ACT_CROSS,    "cross",    "Cross",          ORBIS_PAD_BUTTON_CROSS },
+    { ACT_CIRCLE,   "circle",   "Circle",         ORBIS_PAD_BUTTON_CIRCLE },
+    { ACT_SQUARE,   "square",   "Square",         ORBIS_PAD_BUTTON_SQUARE },
+    { ACT_TRIANGLE, "triangle", "Triangle",       ORBIS_PAD_BUTTON_TRIANGLE },
+    { ACT_L1,       "l1",       "L1 Bumper",      ORBIS_PAD_BUTTON_L1 },
+    { ACT_R1,       "r1",       "R1 Bumper",      ORBIS_PAD_BUTTON_R1 },
+    { ACT_L2,       "l2",       "L2 Trigger",     ORBIS_PAD_BUTTON_L2 },
+    { ACT_R2,       "r2",       "R2 Trigger",     ORBIS_PAD_BUTTON_R2 },
+    { ACT_SHARE,    "create",   "Share / Create", DS4_SHARE },
+    { ACT_OPTIONS,  "options",  "Options",        ORBIS_PAD_BUTTON_OPTIONS },
+    { ACT_PS,       "ps",       "PS Button",      DS4_PS },
+    { ACT_TOUCHPAD, "touchpad", "Touchpad Click", ORBIS_PAD_BUTTON_TOUCH_PAD },
+    { ACT_L3,       "l3",       "L3 Click",       ORBIS_PAD_BUTTON_L3 },
+    { ACT_R3,       "r3",       "R3 Click",       ORBIS_PAD_BUTTON_R3 }
 };
 
-HidProfile::HidProfile() : max_buttons(16) {
-    reset_defaults(16);
-}
+// All names accepted by the payload. "aliases" are only valid in the rules (parse_remap_btn_name in usb_driver.c).
+static const struct { const char* name; uint32_t bit; bool alias; } BUTTON_NAMES[] = {
+    { "cross", ORBIS_PAD_BUTTON_CROSS, false }, { "circle", ORBIS_PAD_BUTTON_CIRCLE, false },
+    { "square", ORBIS_PAD_BUTTON_SQUARE, false }, { "triangle", ORBIS_PAD_BUTTON_TRIANGLE, false },
+    { "l1", ORBIS_PAD_BUTTON_L1, false }, { "r1", ORBIS_PAD_BUTTON_R1, false },
+    { "l2", ORBIS_PAD_BUTTON_L2, false }, { "r2", ORBIS_PAD_BUTTON_R2, false },
+    { "l3", ORBIS_PAD_BUTTON_L3, false }, { "r3", ORBIS_PAD_BUTTON_R3, false },
+    { "create", DS4_SHARE, false }, { "share", DS4_SHARE, false }, { "options", ORBIS_PAD_BUTTON_OPTIONS, false },
+    { "ps", DS4_PS, false }, { "touchpad", ORBIS_PAD_BUTTON_TOUCH_PAD, false },
+    { "up", ORBIS_PAD_BUTTON_UP, false }, { "down", ORBIS_PAD_BUTTON_DOWN, false },
+    { "left", ORBIS_PAD_BUTTON_LEFT, false }, { "right", ORBIS_PAD_BUTTON_RIGHT, false }, { "none", 0, false },
+    { "disabled", 0, true }, { "dpad_up", ORBIS_PAD_BUTTON_UP, true }, { "dpad_down", ORBIS_PAD_BUTTON_DOWN, true },
+    { "dpad_left", ORBIS_PAD_BUTTON_LEFT, true }, { "dpad_right", ORBIS_PAD_BUTTON_RIGHT, true },
+    { "a", ORBIS_PAD_BUTTON_CROSS, true }, { "b", ORBIS_PAD_BUTTON_CIRCLE, true },
+    { "x", ORBIS_PAD_BUTTON_SQUARE, true }, { "y", ORBIS_PAD_BUTTON_TRIANGLE, true },
+    { "lb", ORBIS_PAD_BUTTON_L1, true }, { "l", ORBIS_PAD_BUTTON_L1, true },
+    { "rb", ORBIS_PAD_BUTTON_R1, true }, { "r", ORBIS_PAD_BUTTON_R1, true },
+    { "lt", ORBIS_PAD_BUTTON_L2, true }, { "zl", ORBIS_PAD_BUTTON_L2, true },
+    { "rt", ORBIS_PAD_BUTTON_R2, true }, { "zr", ORBIS_PAD_BUTTON_R2, true },
+    { "ls", ORBIS_PAD_BUTTON_L3, true }, { "rs", ORBIS_PAD_BUTTON_R3, true },
+    { "view", DS4_SHARE, true }, { "back", DS4_SHARE, true }, { "select", DS4_SHARE, true }, { "minus", DS4_SHARE, true },
+    { "menu", ORBIS_PAD_BUTTON_OPTIONS, true }, { "start", ORBIS_PAD_BUTTON_OPTIONS, true }, { "plus", ORBIS_PAD_BUTTON_OPTIONS, true },
+    { "home", DS4_PS, true }, { "guide", DS4_PS, true }
+};
 
-bool HidProfile::file_exists(const char* path) {
-    int fd = sceKernelOpen(path, O_RDONLY, 0);
-    if (fd >= 0) {
-        sceKernelClose(fd);
-        return true;
+static bool find_button(const std::string& name, bool aliases, uint32_t& bit) {
+    for (size_t i = 0; i < sizeof(BUTTON_NAMES) / sizeof(BUTTON_NAMES[0]); i++) {
+        if (BUTTON_NAMES[i].alias && !aliases) continue;
+        if (strcasecmp(name.c_str(), BUTTON_NAMES[i].name) == 0) {
+            bit = BUTTON_NAMES[i].bit;
+            return true;
+        }
     }
     return false;
+}
+
+static const char* button_key(uint32_t bit) {
+    for (size_t i = 0; i < sizeof(BUTTON_NAMES) / sizeof(BUTTON_NAMES[0]); i++) {
+        if (BUTTON_NAMES[i].bit == bit) return BUTTON_NAMES[i].name;
+    }
+    return "none";
 }
 
 static std::string trim(const std::string& str) {
@@ -46,323 +81,470 @@ static std::string trim(const std::string& str) {
     return str.substr(first, (last - first + 1));
 }
 
-bool HidProfile::read_status(HidStatus& out) {
-    out.connected = false;
-    out.type = "none";
-    out.extended_mode = true;
-    out.capacity_unsupported = false;
-    out.experimental_extended = 0;
-    out.fw_bcd = 0;
-    out.devices.clear();
+static std::vector<std::string> split(const std::string& text, char separator) {
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find(separator, start);
+        if (end == std::string::npos) end = text.size();
+        parts.push_back(text.substr(start, end - start));
+        start = end + 1;
+    }
+    return parts;
+}
 
-    int fd = sceKernelOpen("/data/onefamily/onefamily.status", O_RDONLY, 0);
+static bool read_file(const std::string& path, std::string& out) {
+    out.clear();
+    int fd = sceKernelOpen(path.c_str(), O_RDONLY, 0);
     if (fd < 0) return false;
-
     char buf[1024];
-    memset(buf, 0, sizeof(buf));
-    ssize_t bytes_read = sceKernelRead(fd, buf, sizeof(buf) - 1);
+    ssize_t n;
+    while (out.size() < 16384 && (n = sceKernelRead(fd, buf, sizeof(buf))) > 0) out.append(buf, (size_t)n);
     sceKernelClose(fd);
-
-    if (bytes_read <= 0) return false;
-    buf[bytes_read] = '\0';
-
-    char* line = strtok(buf, "\r\n");
-    while (line != NULL) {
-        std::string s = trim(line);
-        if (!s.empty() && s[0] != '#') {
-            size_t eq = s.find('=');
-            if (eq != std::string::npos) {
-                std::string k = trim(s.substr(0, eq));
-                std::string v = trim(s.substr(eq + 1));
-                if (k == "connected") {
-                    out.connected = (atoi(v.c_str()) != 0);
-                } else if (k == "type") {
-                    out.type = v;
-                } else if (k == "vid") {
-                    out.vid = (uint16_t)strtoul(v.c_str(), NULL, 16);
-                } else if (k == "pid") {
-                    out.pid = (uint16_t)strtoul(v.c_str(), NULL, 16);
-                } else if (k == "name") {
-                    out.name = v;
-                } else if (k == "nbuttons") {
-                    out.nbuttons = atoi(v.c_str());
-                    if (out.nbuttons <= 0) out.nbuttons = 16;
-                } else if (k == "player_slot") {
-                    out.player_slot = atoi(v.c_str());
-                    if (out.player_slot <= 0) out.player_slot = 1;
-                } else if (k == "user_name") {
-                    out.user_name = v;
-                } else if (k == "battery_pct") {
-                    out.battery_pct = atoi(v.c_str());
-                    if (out.battery_pct < 0) out.battery_pct = 0;
-                    if (out.battery_pct > 100) out.battery_pct = 100;
-                } else if (k == "battery_charging") {
-                    out.battery_charging = (atoi(v.c_str()) != 0);
-                } else if (k == "extended_mode") {
-                    out.extended_mode = (atoi(v.c_str()) != 0);
-                } else if (k == "capacity_unsupported") {
-                    out.capacity_unsupported = (atoi(v.c_str()) != 0);
-                } else if (k == "experimental_extended") {
-                    out.experimental_extended = atoi(v.c_str());
-                } else if (k == "fw_bcd") {
-                    out.fw_bcd = (uint32_t)strtoul(v.c_str(), NULL, 16);
-                } else if (k == "count") {
-                    out.device_count = atoi(v.c_str());
-                } else if (k.rfind("dev_", 0) == 0) {
-                    int devIdx = 0;
-                    char field[32] = {0};
-                    if (sscanf(k.c_str(), "dev_%d_%31s", &devIdx, field) == 2) {
-                        if (devIdx >= 0 && devIdx < 4) {
-                            if ((size_t)devIdx >= out.devices.size()) {
-                                out.devices.resize(devIdx + 1);
-                            }
-                            if (strcmp(field, "slot") == 0) {
-                                out.devices[devIdx].slot = atoi(v.c_str());
-                                out.devices[devIdx].player_slot = out.devices[devIdx].slot;
-                            } else if (strcmp(field, "player_slot") == 0) {
-                                out.devices[devIdx].player_slot = atoi(v.c_str());
-                                out.devices[devIdx].slot = out.devices[devIdx].player_slot;
-                            } else if (strcmp(field, "user") == 0 || strcmp(field, "user_name") == 0) {
-                                out.devices[devIdx].user_name = v;
-                            } else if (strcmp(field, "mac") == 0) {
-                                out.devices[devIdx].mac = v;
-                            } else if (strcmp(field, "battery") == 0) {
-                                out.devices[devIdx].battery_pct = atoi(v.c_str());
-                            } else if (strcmp(field, "charging") == 0) {
-                                out.devices[devIdx].battery_charging = (atoi(v.c_str()) != 0);
-                            } else if (strcmp(field, "extended") == 0) {
-                                out.devices[devIdx].extended_mode = (atoi(v.c_str()) != 0);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        line = strtok(NULL, "\r\n");
-    }
-
-    return out.connected;
+    return true;
 }
 
-void HidProfile::reset_defaults(int nbuttons) {
-    max_buttons = (nbuttons >= 14 && nbuttons <= 32) ? nbuttons : 16;
-    custom_rumble = "auto";
-    extra_lines.clear();
+static void write_app_file(const char* name, const std::string& text) {
+    for (int i = 0; i < 2; i++) write_all((std::string(DATA_DIRS[i]) + name).c_str(), text.data(), text.size(), 0666);
+}
+
+void notify_daemon_reload() {
+    write_app_file("onefamily.reload", "1\n");
+}
+
+void ask_for_button(int id, int slot) {
+    char text[32];
+    snprintf(text, sizeof(text), "%d %d\n", id, slot);
+    for (int i = 0; i < 2; i++) sceKernelUnlink((std::string(DATA_DIRS[i]) + "onefamily.learned").c_str());
+    write_app_file("onefamily.learn", text);
+}
+
+bool get_asked_button(int id, int& source) {
+    std::string text;
+    for (int i = 0; i < 2; i++) {
+        int answerId = 0, value = 0;
+        if (read_file(std::string(DATA_DIRS[i]) + "onefamily.learned", text) && !text.empty() && text[text.size() - 1] == '\n' &&
+            sscanf(text.c_str(), "%d %d", &answerId, &value) == 2 && answerId == id) {
+            source = value;
+            return true;
+        }
+    }
+    return false;
+}
+
+// =============================================================================
+// Status
+// =============================================================================
+bool HidStatus::read(HidStatus& out) {
+    for (int i = 0; i < 2; i++) {
+        std::string text;
+        if (!read_file(std::string(DATA_DIRS[i]) + "onefamily.status", text)) continue;
+
+        HidStatus st;
+        PadStatus* pad = NULL;
+        int format = 0;
+        bool complete = false;
+        std::vector<std::string> lines = split(text, '\n');
+        for (size_t l = 0; l < lines.size(); l++) {
+            if (lines[l] == "[pad]") {
+                st.pads.push_back(PadStatus());
+                pad = &st.pads.back();
+                continue;
+            }
+            size_t eq = lines[l].find('=');
+            if (eq == std::string::npos) continue;
+            std::string k = trim(lines[l].substr(0, eq)), v = trim(lines[l].substr(eq + 1));
+            int n = (int)strtol(v.c_str(), NULL, 0);
+            if (k == "end") complete = true;
+            else if (!pad) {
+                if (k == "format") format = n;
+                else if (k == "fw_bcd") st.fw_bcd = (uint32_t)n;
+                else if (k == "experimental_extended") st.experimental_extended = n;
+                else if (k == "guide_action") st.guide_action = n;
+                else if (k == "back_action") st.back_touchpad = n == 1;
+                else if (k == "swap_triggers") st.swap_triggers = n != 0;
+                else if (k == "switch_positional") st.switch_positional = n != 0;
+            }
+            else if (k == "slot") pad->slot = n;
+            else if (k == "player") pad->player = n;
+            else if (k == "user") pad->user = v;
+            else if (k == "type") pad->type = v;
+            else if (k == "name") pad->name = v;
+            else if (k == "vid") pad->vid = (uint16_t)n;
+            else if (k == "pid") pad->pid = (uint16_t)n;
+            else if (k == "bluetooth") pad->bluetooth = n != 0;
+            else if (k == "battery") pad->battery = n < 0 ? -1 : n > 100 ? 100 : n;
+            else if (k == "charging") pad->charging = n != 0;
+            else if (k == "extended") pad->extended = n != 0;
+            else if (k == "capacity_unsupported") pad->capacity_unsupported = n != 0;
+            else if (k == "silent") pad->silent = n;
+            else if (k == "wait_cross") pad->wait_cross = n != 0;
+            else if (k == "motion") pad->motion = n != 0;
+            else if (k == "vibration") pad->vibration = n != 0;
+            else if (k == "nbuttons") pad->nbuttons = n < 0 ? 0 : n > ButtonProfile::MAX_SOURCES ? ButtonProfile::MAX_SOURCES : n;
+            else if (k == "builtin") pad->builtin = n != 0;
+            else if (k == "axis_l2") pad->axis_l2 = n != 0;
+            else if (k == "axis_r2") pad->axis_r2 = n != 0;
+            else if (k == "defaults") pad->defaults = v;
+        }
+        if (!complete || format != 2) return false;
+        out = st;
+        return true;
+    }
+    return false;
+}
+
+const PadStatus* HidStatus::first_dualsense() const {
+    for (size_t i = 0; i < pads.size(); i++) {
+        if (pads[i].is_dualsense() && pads[i].bluetooth) return &pads[i];
+    }
+    return NULL;
+}
+
+// =============================================================================
+// Buttons
+// =============================================================================
+ButtonProfile::ButtonProfile() : generic(false), swapped(false), analog_left(-1), analog_right(-1), file_vid(0), file_pid(0),
+                                 from_template(false), cycle_action(-1) {
+    for (int i = 0; i < MAX_SOURCES; i++) target[i] = defaults[i] = loaded[i] = cycle_start[i] = 0;
+    backup_exists[0] = backup_exists[1] = false;
+}
+
+void ButtonProfile::copy(uint32_t* to, const uint32_t* from) {
+    memcpy(to, from, sizeof(uint32_t) * MAX_SOURCES);
+}
+
+// "Swap triggers and bumpers" acts after the mapping of a generic controller: show and assign what really happens
+uint32_t ButtonProfile::swap(uint32_t bits) const {
+    if (!generic || !swapped) return bits;
+    uint32_t out = bits & ~(ORBIS_PAD_BUTTON_L1 | ORBIS_PAD_BUTTON_R1 | ORBIS_PAD_BUTTON_L2 | ORBIS_PAD_BUTTON_R2);
+    if (bits & ORBIS_PAD_BUTTON_L1) out |= ORBIS_PAD_BUTTON_L2;
+    if (bits & ORBIS_PAD_BUTTON_R1) out |= ORBIS_PAD_BUTTON_R2;
+    if (bits & ORBIS_PAD_BUTTON_L2) out |= ORBIS_PAD_BUTTON_L1;
+    if (bits & ORBIS_PAD_BUTTON_R2) out |= ORBIS_PAD_BUTTON_R1;
+    return out;
+}
+
+static int bit_source(uint32_t bit) {
+    int source = 1;
+    while (bit > 1) { bit >>= 1; source++; }
+    return source;
+}
+
+// The words printed on the controller, for the DualShock 4 button each one becomes with the current settings
+void ButtonProfile::set_names(const PadStatus& pad, const HidStatus& settings) {
+    for (int i = 0; i < MAX_SOURCES; i++) names[i].clear();
+    if (generic) {
+        for (int i = 0; i < pad.nbuttons; i++) {
+            char name[24];
+            snprintf(name, sizeof(name), "Button %d", i + 1);
+            names[i] = name;
+        }
+        return;
+    }
+
+    static const struct { const char* type; const char* labels[ACT_COUNT]; } MODELS[] = {
+        { "xbox360",    { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "Guide", "", "LS", "RS" } },
+        { "xboxone",    { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Menu", "Guide", "", "LS", "RS" } },
+        { "switch",     { "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "Minus", "Plus", "Home", "", "Left stick", "Right stick" } },
+        { "switch_pro", { "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "Minus", "Plus", "Home", "", "Left stick", "Right stick" } },
+        { "ds3",        { "Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "Select", "Start", "PS", "", "L3", "R3" } },
+        { "stadia",     { "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "Options", "Menu", "Stadia", "", "L3", "R3" } },
+        { "dualsense",  { "Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "Create", "Options", "PS", "Touchpad", "L3", "R3" } },
+        { "ds4",        { "Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "Share", "Options", "PS", "Touchpad", "L3", "R3" } }
+    };
+    size_t model = 0, last = sizeof(MODELS) / sizeof(MODELS[0]) - 1;
+    while (model < last && pad.type != MODELS[model].type) model++;
+    bool isSwitch = pad.type == "switch" || pad.type == "switch_pro";
+    bool isXbox = pad.type == "xbox360" || pad.type == "xboxone";
+
     for (int i = 0; i < ACT_COUNT; i++) {
-        assignments[i] = 0;
+        if (!MODELS[model].labels[i][0]) continue;
+        int becomes = i;
+        if (isSwitch && !settings.switch_positional && i <= ACT_TRIANGLE) becomes = i ^ 1; // A is Cross, X is Square
+        if (settings.swap_triggers && i >= ACT_L1 && i <= ACT_R2) becomes = i < ACT_L2 ? i + 2 : i - 2;
+        if (settings.back_touchpad && (isSwitch || isXbox) && i == ACT_SHARE) becomes = ACT_TOUCHPAD;
+        if (i == ACT_PS) becomes = settings.guide_action == 0 ? ACT_TOUCHPAD : settings.guide_action == 1 ? ACT_SHARE : ACT_PS;
+        std::string& name = names[bit_source(ACTIONS[becomes].ds4_bit) - 1];
+        name += (name.empty() ? "" : " / ") + std::string(MODELS[model].labels[i]);
     }
+}
 
-    // Default template mapping
-    if (max_buttons >= 15) {
-        assignments[ACT_CROSS]    = 1;
-        assignments[ACT_CIRCLE]   = 2;
-        assignments[ACT_SQUARE]   = 4;
-        assignments[ACT_TRIANGLE] = 5;
-        assignments[ACT_L1]       = 7;
-        assignments[ACT_R1]       = 8;
-        assignments[ACT_L2]       = 9;
-        assignments[ACT_R2]       = 10;
-        assignments[ACT_SHARE]    = 11;
-        assignments[ACT_OPTIONS]  = 12;
-        assignments[ACT_PS]       = 13;
-        assignments[ACT_TOUCHPAD] = 0;
-        assignments[ACT_L3]       = 14;
-        assignments[ACT_R3]       = 15;
+// "button5 = l1 # comment"
+bool ButtonProfile::parse_button_line(const std::string& line, int& button, uint32_t& bit) const {
+    std::string s = trim(line);
+    size_t eq = s.find('=');
+    if (s.empty() || s[0] == '#' || s[0] == ';' || s[0] == '[' || eq == std::string::npos) return false;
+    std::string value = s.substr(eq + 1);
+    unsigned n = 0;
+    if (sscanf(trim(s.substr(0, eq)).c_str(), "button%u", &n) != 1 || n < 1 || n > MAX_SOURCES) return false;
+    if (!find_button(trim(value.substr(0, value.find_first_of("#;"))), false, bit)) return false;
+    button = (int)n;
+    return true;
+}
+
+// "l3 = touchpad", also written as "remap_l3 = touchpad"
+bool ButtonProfile::parse_rule_line(const std::string& line, int& source, uint32_t& bit) const {
+    std::string s = trim(line);
+    size_t eq = s.find('=');
+    if (s.empty() || s[0] == '#' || s[0] == ';' || s[0] == '[' || eq == std::string::npos) return false;
+    std::string key = trim(s.substr(0, eq));
+    if (key.compare(0, 6, "remap_") == 0 || key.compare(0, 6, "REMAP_") == 0) key = key.substr(6);
+    uint32_t from = 0;
+    if (!find_button(key, true, from) || from == 0 || !find_button(trim(s.substr(eq + 1)), true, bit)) return false;
+    source = bit_source(from);
+    return has_source(source); // rules for the D-pad, or for a button this controller does not have, stay as they are
+}
+
+void ButtonProfile::apply_buttons(const std::string& content, uint32_t* map) const {
+    std::vector<std::string> lines = split(content, '\n');
+    for (size_t i = 0; i < lines.size(); i++) {
+        int button;
+        uint32_t bit;
+        if (parse_button_line(lines[i], button, bit)) map[button - 1] = swap(bit);
+    }
+}
+
+bool ButtonProfile::apply_rules(const std::string& content, uint32_t* map) const {
+    uint32_t seen = 0;
+    std::vector<std::string> lines = split(content, '\n');
+    for (size_t i = 0; i < lines.size(); i++) {
+        int source;
+        uint32_t bit;
+        if (!parse_rule_line(lines[i], source, bit)) continue;
+        if (!(seen & (1u << (source - 1)))) map[source - 1] = 0;
+        seen |= 1u << (source - 1);
+        map[source - 1] |= bit;
+    }
+    return seen != 0;
+}
+
+static std::string profile_name(uint16_t vid, uint16_t pid, bool lower = false) {
+    char name[32];
+    snprintf(name, sizeof(name), lower ? "controllers/%04x_%04x.ini" : "controllers/%04X_%04X.ini", vid, pid);
+    return name;
+}
+
+static bool read_profile(const std::string& name, std::string& out) {
+    return read_file(DATA_DIRS[0] + name, out) || read_file(DATA_DIRS[1] + name, out);
+}
+
+static const char* factory_profile(const std::string& filename) {
+    for (size_t i = 0; i < sizeof(k_factory_profiles) / sizeof(k_factory_profiles[0]); i++) {
+        if (strcasecmp(filename.c_str(), k_factory_profiles[i].filename) == 0) return k_factory_profiles[i].content;
+    }
+    return NULL;
+}
+
+void ButtonProfile::load(const PadStatus& pad, const HidStatus& settings) {
+    generic = pad.is_generic();
+    swapped = settings.swap_triggers;
+    // Triggers that are an axis work without a button. They are swapped too.
+    analog_left = !pad.axis_l2 ? -1 : swapped ? ACT_L1 : ACT_L2;
+    analog_right = !pad.axis_r2 ? -1 : swapped ? ACT_R1 : ACT_R2;
+    file_vid = pad.vid;
+    file_pid = pad.pid;
+    pad_name = pad.name;
+    from_template = false;
+    text.clear();
+    set_names(pad, settings);
+
+    for (int i = 0; i < MAX_SOURCES; i++) defaults[i] = generic ? 0 : has_source(i + 1) ? 1u << i : 0;
+    if (generic) {
+        std::vector<std::string> given = split(pad.defaults, ',');
+        for (size_t i = 0; i < given.size() && i < (size_t)MAX_SOURCES; i++) {
+            uint32_t bit = 0;
+            if (find_button(given[i], false, bit)) defaults[i] = swap(bit);
+        }
+        copy(target, defaults);
+        const char* factory = factory_profile(profile_name(pad.vid, pad.pid).substr(strlen("controllers/")));
+        if (!factory && !pad.builtin) factory = factory_profile("default.ini");
+        if (factory) apply_buttons(factory, defaults);
+
+        // The same files as the payload, in the same order
+        if (!read_profile(profile_name(pad.vid, pad.pid), text) && !read_profile(profile_name(pad.vid, pad.pid, true), text) && !pad.builtin) {
+            from_template = read_profile("controllers/default.ini", text);
+        }
+        apply_buttons(text, target);
     } else {
-        assignments[ACT_SQUARE]   = 1;
-        assignments[ACT_CROSS]    = 2;
-        assignments[ACT_CIRCLE]   = 3;
-        assignments[ACT_TRIANGLE] = 4;
-        assignments[ACT_L1]       = 5;
-        assignments[ACT_R1]       = 6;
-        assignments[ACT_L2]       = 7;
-        assignments[ACT_R2]       = 8;
-        assignments[ACT_SHARE]    = 9;
-        assignments[ACT_OPTIONS]  = 10;
-        assignments[ACT_L3]       = 11;
-        assignments[ACT_R3]       = 12;
-        assignments[ACT_PS]       = 13;
-        assignments[ACT_TOUCHPAD] = 14;
+        copy(target, defaults);
+        read_profile(profile_name(file_vid, file_pid), text);
+        if (!apply_rules(text, target) && pad.is_dualsense() && pad.bluetooth) {
+            // Over Bluetooth both DualSense models use one file, the one of the Edge when the first has no rules
+            std::string edge;
+            if (read_profile(profile_name(0x054C, 0x0DF2), edge) && apply_rules(edge, target)) {
+                file_pid = 0x0DF2;
+                text = edge;
+            }
+        }
+    }
+    copy(loaded, target);
+    cycle_action = -1;
+}
+
+int ButtonProfile::first_source(int action) const {
+    for (int i = 0; i < MAX_SOURCES; i++) {
+        if (has_source(i + 1) && (target[i] & ACTIONS[action].ds4_bit)) return i + 1;
+    }
+    return 0;
+}
+
+std::string ButtonProfile::value(int action) const {
+    std::string text;
+    int count = 0;
+    for (int i = 0; i < MAX_SOURCES; i++) {
+        if (!has_source(i + 1) || !(target[i] & ACTIONS[action].ds4_bit)) continue;
+        if (++count == 1) text = names[i];
+        else if (count == 2) text += (generic ? ", " + names[i].substr(strlen("Button ")) : ", " + names[i]);
+    }
+    if (count > 2) text += " +";
+    if (count == 0) text = action == analog_left || action == analog_right ? "Trigger" : "None";
+    return text;
+}
+
+bool ButtonProfile::is_changed(int action) const {
+    for (int i = 0; i < MAX_SOURCES; i++) {
+        if (has_source(i + 1) && ((target[i] ^ defaults[i]) & ACTIONS[action].ds4_bit)) return true;
+    }
+    return false;
+}
+
+int ButtonProfile::changes() const {
+    int count = 0;
+    for (int a = 0; a < ACT_COUNT; a++) count += is_changed(a) ? 1 : 0;
+    return count;
+}
+
+bool ButtonProfile::edited() const {
+    return memcmp(target, loaded, sizeof(target)) != 0;
+}
+
+void ButtonProfile::assign(int action, int source) {
+    uint32_t bit = ACTIONS[action].ds4_bit, taken = 0;
+    cycle_action = -1;
+    if (source != 0) {
+        if (!has_source(source)) return;
+        taken = target[source - 1] & ~bit;
+        target[source - 1] = bit;
+    }
+    for (int i = 0; i < MAX_SOURCES; i++) {
+        if (i == source - 1 || !(target[i] & bit)) continue;
+        target[i] = (target[i] & ~bit) | taken;
+        taken = 0;
     }
 }
 
-bool HidProfile::load(uint16_t vid, uint16_t pid, int nbuttons) {
-    reset_defaults(nbuttons);
+// Trying one button after another must not disturb the actions on the way: every step starts from the same mapping
+void ButtonProfile::cycle(int action, int dir) {
+    if (cycle_action != action) copy(cycle_start, target);
+    int source = first_source(action);
+    do {
+        source = (source + dir + MAX_SOURCES + 1) % (MAX_SOURCES + 1);
+    } while (source != 0 && !has_source(source));
+    copy(target, cycle_start);
+    if (source != first_source(action)) assign(action, source);
+    cycle_action = action;
+}
 
-    char path[128];
-    snprintf(path, sizeof(path), "/data/onefamily/controllers/%04X_%04X.ini", vid, pid);
-    if (!file_exists(path)) {
-        snprintf(path, sizeof(path), "/user/data/onefamily/controllers/%04X_%04X.ini", vid, pid);
-    }
-    if (!file_exists(path)) {
-        snprintf(path, sizeof(path), "/data/onefamily/controllers/%04x_%04x.ini", vid, pid);
-    }
-    if (!file_exists(path)) {
-        snprintf(path, sizeof(path), "/user/data/onefamily/controllers/%04x_%04x.ini", vid, pid);
-    }
-    if (!file_exists(path)) {
-        snprintf(path, sizeof(path), "/data/onefamily/controllers/default.ini");
-    }
-    if (!file_exists(path)) {
-        snprintf(path, sizeof(path), "/user/data/onefamily/controllers/default.ini");
-    }
+void ButtonProfile::reset_defaults() {
+    copy(target, defaults);
+    cycle_action = -1;
+}
 
-    current_path = path;
-    int fd = sceKernelOpen(path, O_RDONLY, 0);
-    if (fd < 0) {
-        return false;
+void ButtonProfile::undo() {
+    copy(target, loaded);
+    cycle_action = -1;
+}
+
+// Everything else in the file stays: axes, inversion, vibration, comments
+std::string ButtonProfile::make_button_file() const {
+    std::string out;
+    uint32_t written = 0;
+    if (text.empty() || from_template) {
+        char ids[64];
+        snprintf(ids, sizeof(ids), "vendor_id = 0x%04X\nproduct_id = 0x%04X\n", file_vid, file_pid);
+        out = "# OneFamily Generic Controller Profile\n[Info]\nname = " + pad_name + "\n" + ids;
     }
-
-    char buf[4096];
-    memset(buf, 0, sizeof(buf));
-    ssize_t bytes_read = sceKernelRead(fd, buf, sizeof(buf) - 1);
-    sceKernelClose(fd);
-
-    if (bytes_read <= 0) return false;
-    buf[bytes_read] = '\0';
-
-    bool from_file[ACT_COUNT] = { false };
-    char* line = strtok(buf, "\r\n");
-    while (line != NULL) {
-        std::string s = trim(line);
-        if (!s.empty() && s[0] != '#' && s[0] != ';' && s[0] != '[') {
-            size_t eq = s.find('=');
-            if (eq != std::string::npos) {
-                std::string k = trim(s.substr(0, eq));
-                std::string v = trim(s.substr(eq + 1));
-                size_t cpos = v.find('#');
-                if (cpos == std::string::npos) cpos = v.find(';');
-                if (cpos != std::string::npos) v = trim(v.substr(0, cpos));
-
-                unsigned btn = 0;
-                if (sscanf(k.c_str(), "button%u", &btn) == 1 && btn >= 1 && btn <= 32) {
-                    // The file decides what this button does: a default for the same button no longer applies,
-                    // otherwise "none" would come back as the default action
-                    for (int a = 0; a < ACT_COUNT; a++) {
-                        if (assignments[a] == (int)btn && !from_file[a]) assignments[a] = 0;
-                    }
-                    for (int a = 0; a < ACT_COUNT; a++) {
-                        if (strcasecmp(v.c_str(), ACTIONS[a].key_name) == 0 ||
-                            (a == ACT_SHARE && strcasecmp(v.c_str(), "share") == 0)) {
-                            assignments[a] = (int)btn;
-                            from_file[a] = true;
-                        }
-                    }
-                } else if (strcasecmp(k.c_str(), "rumble") == 0 ||
-                           strcasecmp(k.c_str(), "rumble_report") == 0) {
-                    custom_rumble = v;
-                } else if (strncasecmp(k.c_str(), "button", 6) != 0 && strcasecmp(k.c_str(), "name") != 0 &&
-                           strcasecmp(k.c_str(), "vendor_id") != 0 && strcasecmp(k.c_str(), "product_id") != 0 &&
-                           extra_lines.size() + s.size() < 1024) {
-                    extra_lines += s + "\n";
-                }
-            } else if (strncmp(s.c_str(), "invert ", 7) == 0 && extra_lines.size() + s.size() < 1024) {
-                extra_lines += s + "\n"; // old syntax, still read by the daemon
-            }
+    std::vector<std::string> lines = split(text, '\n');
+    for (size_t i = 0; i < lines.size(); i++) {
+        int button;
+        uint32_t bit;
+        std::string s = trim(lines[i]);
+        if (parse_button_line(s, button, bit)) {
+            if (written & (1u << (button - 1))) continue;
+            written |= 1u << (button - 1);
+            char line[48];
+            snprintf(line, sizeof(line), "button%d = %s\n", button, button_key(swap(target[button - 1])));
+            out += line;
+        } else if (!from_template || (s != "[Info]" && s.compare(0, 4, "name") != 0 && (s.empty() || s[0] != '#' || i > 0))) {
+            out += s + "\n";
         }
-        line = strtok(NULL, "\r\n");
     }
+    std::string more;
+    for (int i = 0; i < MAX_SOURCES; i++) {
+        if (!has_source(i + 1) || (written & (1u << i))) continue;
+        char line[48];
+        snprintf(line, sizeof(line), "button%d = %s\n", i + 1, button_key(swap(target[i])));
+        more += line;
+    }
+    if (!more.empty()) out += "\n[Buttons]\n" + more;
+    return out;
+}
 
+static const char* const RULES_COMMENT = "# Changed in the OneFamily app: button = what it does";
+
+std::string ButtonProfile::make_rule_file() const {
+    std::string rules, rest;
+    for (int i = 0; i < MAX_SOURCES; i++) {
+        if (!has_source(i + 1) || target[i] == 1u << i) continue;
+        std::string key = std::string(button_key(1u << i)) + " = ";
+        if (target[i] == 0) rules += key + "none\n";
+        for (int b = 0; b < MAX_SOURCES; b++) {
+            if (target[i] & (1u << b)) rules += key + button_key(1u << b) + "\n";
+        }
+    }
+    std::vector<std::string> lines = split(text, '\n');
+    for (size_t i = 0; i < lines.size(); i++) {
+        int source;
+        uint32_t bit;
+        std::string s = trim(lines[i]);
+        if (s != RULES_COMMENT && !parse_rule_line(s, source, bit)) rest += s + "\n";
+    }
+    if (trim(rest).empty()) rest.clear();
+    // First: the payload only reads the first 2 KB
+    return rules.empty() ? rest : std::string(RULES_COMMENT) + "\n" + rules + rest;
+}
+
+static bool write_profile(const std::string& path, const std::string& content) {
+    if (content.empty()) {
+        sceKernelUnlink(path.c_str());
+        return true;
+    }
+    return replace_file(path.c_str(), content.data(), content.size());
+}
+
+bool ButtonProfile::save() {
+    std::string content = generic ? make_button_file() : make_rule_file();
+    if (content.size() >= (generic ? 4096u : 2048u)) return false; // more than the payload reads
+
+    std::string name = profile_name(file_vid, file_pid);
+    bool written = false;
+    for (int i = 0; i < 2; i++) {
+        backup_exists[i] = read_file(DATA_DIRS[i] + name, backup[i]);
+        mkdir((std::string(DATA_DIRS[i]) + "controllers").c_str(), 0777);
+        written |= write_profile(DATA_DIRS[i] + name, content);
+    }
+    if (!written) return false;
+    text = content;
+    from_template = false;
+    copy(loaded, target);
+    cycle_action = -1;
+    notify_daemon_reload();
     return true;
 }
 
-bool HidProfile::save(uint16_t vid, uint16_t pid, const std::string& name) {
-    mkdir("/data", 0777);
-    mkdir("/data/onefamily", 0777);
-    mkdir("/data/onefamily/controllers", 0777);
-    mkdir("/user", 0777);
-    mkdir("/user/data", 0777);
-    mkdir("/user/data/onefamily", 0777);
-    mkdir("/user/data/onefamily/controllers", 0777);
-
-    char out[4096];
-    int len = snprintf(out, sizeof(out),
-        "# OneFamily Generic Controller Profile\n"
-        "[Info]\n"
-        "name = %s\n"
-        "vendor_id = 0x%04X\n"
-        "product_id = 0x%04X\n"
-        "\n"
-        "[Buttons]\n",
-        name.c_str(), vid, pid
-    );
-
-    // Write button mappings for 1 .. max_buttons
-    for (int b = 1; b <= max_buttons && len < (int)sizeof(out) - 64; b++) {
-        const char* target = "none";
-        for (int a = 0; a < ACT_COUNT; a++) {
-            if (assignments[a] == b) {
-                target = ACTIONS[a].key_name;
-                break;
-            }
-        }
-        len += snprintf(out + len, sizeof(out) - len, "button%d = %s\n", b, target);
-    }
-
-    // Keep the axes of the loaded profile, or write the default ones
-    len += snprintf(out + len, sizeof(out) - len, "\n[Axes]\n%s", !extra_lines.empty() ? extra_lines.c_str() :
-        "lx = x\n"
-        "ly = y\n"
-        "rx = z\n"
-        "ry = rz\n"
-        "l2 = rx\n"
-        "r2 = ry\n"
-        "\n[Invert]\n"
-        "invert_ly = 0\n"
-        "invert_ry = 0\n"
-    );
-
-    if (len < (int)sizeof(out) - 160) {
-        const char* rumble_val = custom_rumble.empty() ? "auto" : custom_rumble.c_str();
-        len += snprintf(out + len, sizeof(out) - len,
-            "\n[Rumble]\n"
-            "# Presets: auto, logitech, dragonrise, greenasia, betop, shanwan, 8bitdo, dinput05, none (or hex e.g. 05 L R 00 00)\n"
-            "rumble = %s\n",
-            rumble_val
-        );
-    }
-
-    if (len <= 0 || len >= (int)sizeof(out)) return false;
-    char path[128];
-    snprintf(path, sizeof(path), "/data/onefamily/controllers/%04X_%04X.ini", vid, pid);
-    bool w1 = replace_file(path, out, (size_t)len);
-    snprintf(path, sizeof(path), "/user/data/onefamily/controllers/%04X_%04X.ini", vid, pid);
-    bool w2 = replace_file(path, out, (size_t)len);
-
-    if (!w1 && !w2) return false;
-
-    // Touch reload sentinel file for daemon in both primary and userland fallback paths
-    int rfd1 = sceKernelOpen("/data/onefamily/onefamily.reload", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (rfd1 >= 0) {
-        sceKernelWrite(rfd1, "1\n", 2);
-        sceKernelClose(rfd1);
-    }
-    int rfd2 = sceKernelOpen("/user/data/onefamily/onefamily.reload", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (rfd2 >= 0) {
-        sceKernelWrite(rfd2, "1\n", 2);
-        sceKernelClose(rfd2);
-    }
-
-    return true;
-}
-
-int HidProfile::get_assigned_button(int action_idx) const {
-    if (action_idx < 0 || action_idx >= ACT_COUNT) return 0;
-    return assignments[action_idx];
-}
-
-void HidProfile::set_assigned_button(int action_idx, int btn) {
-    if (action_idx < 0 || action_idx >= ACT_COUNT) return;
-    if (btn < 0) btn = 0;
-    if (btn > max_buttons) btn = max_buttons;
-    assignments[action_idx] = btn;
-}
-
-void HidProfile::cycle_button(int action_idx, int dir) {
-    if (action_idx < 0 || action_idx >= ACT_COUNT) return;
-    int cur = assignments[action_idx];
-    cur += dir;
-    if (cur > max_buttons) cur = 0;
-    else if (cur < 0) cur = max_buttons;
-    assignments[action_idx] = cur;
+void ButtonProfile::restore() {
+    std::string name = profile_name(file_vid, file_pid);
+    for (int i = 0; i < 2; i++) write_profile(DATA_DIRS[i] + name, backup_exists[i] ? backup[i] : std::string());
+    notify_daemon_reload();
 }

@@ -14,6 +14,7 @@
 #include "ds4.h"
 #include "translator.h"
 #include "controller_detect.h"
+#include "app_link.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -62,6 +63,15 @@ bool generic_hid_is_twin(void);
  * Get detected button count for the current generic HID controller.
  */
 int generic_hid_get_nbuttons(void);
+
+/* Buttons that are down, before the mapping: bit n - 1 is button n. */
+uint32_t generic_hid_pressed(void);
+
+/* Name used in the profile files, "none" when the bit is not a single button. */
+const char *generic_hid_button_name(uint32_t bit);
+
+/* Buttons, mapping and vibration of the current controller, for the Companion App. */
+void generic_hid_describe(AppLinkPad *pad);
 
 /*
  * Reload controller .ini mapping for the specified device.

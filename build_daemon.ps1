@@ -39,7 +39,8 @@ $srcFiles = @(
     "$DAEMON_DIR/src/controller_detect.c",
     "$DAEMON_DIR/src/translator.c",
     "$DAEMON_DIR/src/generic_hid.c",
-    "$DAEMON_DIR/src/bt_driver.c"
+    "$DAEMON_DIR/src/bt_driver.c",
+    "$DAEMON_DIR/src/app_link.c"
 )
 
 $objFiles = @()
