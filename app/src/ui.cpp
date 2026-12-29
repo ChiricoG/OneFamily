@@ -798,8 +798,8 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
     } else {
         const PadStatus& pad = current->pad;
         bool settings = pad.is_dualsense() && pad.bluetooth;
-        if (pad.silent == 1) {
-            render_silent_help(scene, x, y, w);
+        if (pad.silent == 1 || (pad.silent == 2 && settings)) {
+            render_silent_help(scene, x, y, w, pad.silent == 1);
         } else {
             struct { const char* label; std::string value; Color color; } details[] = {
                 { "Connection", pad.bluetooth ? "Bluetooth" : "USB", COLOR_WHITE },
@@ -848,14 +848,16 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
 }
 
 // Issues #120, #125: the link is up, but the DualSense stops after two reports
-void UI::render_silent_help(Scene2D* scene, int x, int y, int w) {
+// In Safe mode it may also just wait for a button: certain = false
+void UI::render_silent_help(Scene2D* scene, int x, int y, int w, bool certain) {
     draw_card(scene, x, y, w, CONTENT_H);
-    draw_card_title(scene, ICON_FAIL, "It sends nothing", x, y, w);
-    draw_paragraph(scene, "The PS4 and the DualSense are connected, but no buttons arrive.", fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
+    draw_card_title(scene, certain ? ICON_FAIL : ICON_INFO, certain ? "It sends nothing" : "No buttons yet", x, y, w);
+    draw_paragraph(scene, certain ? "The PS4 and the DualSense are connected, but no buttons arrive." :
+                   "Press a button on the DualSense. If nothing changes here:", fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
     static const char* const steps[3] = {
         "Hold PS on the DualSense for 10 seconds, until its light turns off.",
-        "Wait, then press PS once.",
-        "If it does not work, try again. It can take a few attempts."
+        "Do not touch it for 6 minutes.",
+        "Press PS once."
     };
     for (int i = 0; i < 3; i++) {
         int cy = y + 214 + i * 104;

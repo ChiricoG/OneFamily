@@ -213,7 +213,7 @@ Open the Companion App: if OneFamily is not running, it shows what is missing. T
 
 This is a known problem, not solved yet ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)): sometimes the controller connects and then sends nothing. It is more frequent when it connects while the console is still starting.
 
-Hold **PS** for about 10 seconds until the lightbar turns off, then press **PS** again. More than one attempt may be needed. USB controllers are not affected.
+Hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.
 
 ### DualSense stays in Safe Mode even when Extended is saved
 

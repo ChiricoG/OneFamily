@@ -179,7 +179,7 @@ private:
                       bool pressed, int deadzone);
     void render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData& padData, const TesterState& tester);
     void render_controllers(Scene2D* scene, const ControllersView& view);
-    void render_silent_help(Scene2D* scene, int x, int y, int w);
+    void render_silent_help(Scene2D* scene, int x, int y, int w, bool certain);
     void render_buttons(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData, int leaveFrames);
     void render_dialog(Scene2D* scene, const ControllersView& view);
     void render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard, const HidStatus& status);

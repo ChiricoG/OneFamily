@@ -150,6 +150,7 @@ int main(int argc, char** argv) {
     view.selected = 1; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "controllers_dualsense");
     view.selected = 2; SHOW(TAB_CONTROLLERS, 0, 100, pad, "OneFamily does not control this controller", view, "controllers_xbox_toast");
     view.selected = 3; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "controllers_silent");
+    view.cards[3].pad.silent = 2; view.cards[3].pad.extended = false; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "controllers_silent_safe");
     view.cards[1].pad.extended = false; view.cards[1].pad.battery = 8; view.cards[1].pad.charging = false;
     view.cards[0].pad.slot = 0; view.cards[2].pad.wait_cross = true; view.cards[3].native = true; view.cards[3].pad = PadStatus();
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "controllers_native");
