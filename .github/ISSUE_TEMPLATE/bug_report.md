@@ -20,7 +20,7 @@ Upload the log file [/data/onefamily/onefamily.log]
 If applicable, add screenshots to help explain your problem.
 
 **Versions:**
-- OneFamily: [e.g. 1.3.0, shown in the Info page of the Companion App]
+- OneFamily: [e.g. 1.3.1, shown in the Info page of the Companion App]
 - PS4 firmware: [e.g. 9.00, 11.00]
 - GoldHEN: [e.g. 2.4b18.10. Older versions cannot start OneFamily by themselves]
 

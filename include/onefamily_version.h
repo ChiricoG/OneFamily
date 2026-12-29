@@ -8,11 +8,11 @@
 
 #define ONEFAMILY_VERSION_MAJOR     1
 #define ONEFAMILY_VERSION_MINOR     3
-#define ONEFAMILY_VERSION_PATCH     0
-#define ONEFAMILY_VERSION_RAW       "1.3.0"
-#define ONEFAMILY_VERSION_STRING    "v1.3.0"
-#define ONEFAMILY_VERSION_SFO       "01.30"
+#define ONEFAMILY_VERSION_PATCH     1
+#define ONEFAMILY_VERSION_RAW       "1.3.1"
+#define ONEFAMILY_VERSION_STRING    "v1.3.1"
+#define ONEFAMILY_VERSION_SFO       "01.31"
 #define ONEFAMILY_VERSION_TITLE     "New Companion App, Multi-Controller & Game Audio"
-#define ONEFAMILY_VERSION_FULL      "v1.3.0 (New Companion App, Multi-Controller & Game Audio)"
+#define ONEFAMILY_VERSION_FULL      "v1.3.1 (New Companion App, Multi-Controller & Game Audio)"
 
 #endif // ONEFAMILY_VERSION_H

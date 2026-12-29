@@ -2,6 +2,24 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [v1.3.1] - Official Release (2026-12-30)
+
+> Fixes for the first reports on v1.3.0. Checked with simulated controllers only, not on a console.
+
+### Fixed
+- **Vibration Test With Several Controllers ([#132](https://github.com/ChiricoG/OneFamily/issues/132))**: Only the controller shown in the Input Tester vibrates. Before, the first USB controller started too. With several controllers the test needs Controller Vibration turned on in Settings, and the app says so.
+- **Switch Controllers ([#132](https://github.com/ChiricoG/OneFamily/issues/132))**: The strong vibration is now on the left and the light one on the right, as on a DualShock 4. Before, both sides received the same vibration. To be confirmed on a GameSir T4K.
+
+### Changed
+- **DualSense Right After Pairing on FW 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152))**: The fix is now on by default there too. It worked in both tests by @IceBorz, and a DualShock 4 was not affected. `dualsense_pairing_fix = 0` in `/data/onefamily/onefamily.ini` turns it off.
+
+### Confirmed on Hardware
+- **v1.3.0 on FW 9.00 ([#154](https://github.com/ChiricoG/OneFamily/issues/154))**: Game audio, DualSense reconnect and a DualShock 4 work with the pairing fix on (@MaCHeaMaRoBi).
+- **nexHEN ([#140](https://github.com/ChiricoG/OneFamily/issues/140))**: Works on the latest version (@darkchieff).
+
+### Known Limits
+- **DualSense That Does Not Reconnect**: Not solved yet. On FW 14.02 a DualSense had to be paired again after it was turned off.
+
 ## [v1.3.0] - Official Release (2026-12-29)
 
 > New Companion App, up to 4 USB controllers at once, button remapping for every controller, and a DualSense that works right after pairing on firmware 9.00. It includes everything from v1.2.5-beta1 to beta7, plus the changes made after beta7. Many parts were confirmed on consoles by the community. The connection fixes listed under "Controllers" and the final build were checked with simulated controllers only.

@@ -51,9 +51,10 @@ static int32_t control(libusb_device_handle *h, uint8_t t, uint8_t r, uint16_t v
     int l = desc_len < n ? desc_len : n; memcpy(b, desc, l); return l;
 }
 static uint8_t next_report[64]; static int next_len;
+static uint8_t last_out[64];
 static int32_t interrupt(libusb_device_handle *h, uint8_t ep, uint8_t *d, int32_t n, int32_t *done, uint32_t to) {
     *done = 0;
-    if (!(ep & 0x80)) { *done = n; return 0; }
+    if (!(ep & 0x80)) { memcpy(last_out, d, n < 64 ? n : 64); *done = n; return 0; }
     if (!next_len) { now += to * 1000; return (int32_t)0x80240007; }
     memcpy(d, next_report, next_len); *done = next_len; next_len = 0; now += 5000; return 0;
 }
@@ -168,6 +169,15 @@ static void test_switch_rumble(void) {
         if (step >= 32) assert(fabs(pow(2, step / 32.0) / 8.7 * 255 - v) <= 9);
     }
     encode_switch_rumble(p, 255, 255); assert(!memcmp(p, "\x74\xC8\x3D\x72", 4));
+
+    // The strong motor is on the left, the light one on the right (Issue #132)
+    p_sceUsbdInterruptTransfer = interrupt;
+    g_dev_handle = (libusb_device_handle *)1; g_usb_state.connected = true; g_usb_state.type = CONTROLLER_SWITCH_PRO;
+    g_usb_state.endpoint_out = 0x02; s_switch_pro_full_mode = true;
+    send_device_rumble(1, 255, 0); assert(last_out[0] == 0x10 && !memcmp(last_out + 2, "\x74\xC8\x3D\x72\x00\x01\x40\x40", 8));
+    send_device_rumble(1, 0, 255); assert(!memcmp(last_out + 2, "\x00\x01\x40\x40\x74\xC8\x3D\x72", 8));
+    send_device_rumble(1, 0, 0); assert(!memcmp(last_out + 2, "\x00\x01\x40\x40\x00\x01\x40\x40", 8));
+    s_switch_pro_full_mode = false; g_usb_state.connected = false; g_dev_handle = NULL; g_usb_state.type = CONTROLLER_NONE;
 }
 
 static void send(const uint8_t *r, int n) { memcpy(next_report, r, n); next_len = n; poll_controller(1); }

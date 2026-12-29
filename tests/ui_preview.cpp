@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
     TesterState tester;
     tester.slotConnected[0] = tester.slotConnected[1] = true;
     PkgUpdater up;
-    up.m_latestVersion = "v1.3.1-beta12";
+    up.m_latestVersion = "v1.3.2-beta12";
 
     // Controllers: long names, four pads, a DualSense that sends nothing
     PadStatus twin;

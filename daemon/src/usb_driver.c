@@ -1868,8 +1868,9 @@ static void send_device_rumble(int port, uint8_t large_motor, uint8_t small_moto
         memset(pkt, 0, sizeof(pkt));
         pkt[0] = 0x10; // Output report ID: Rumble only
         pkt[1] = s_switch_rumble_cnt++ & 0x0F;
-        encode_switch_rumble(&pkt[2], large_motor, small_motor); // Left motor
-        encode_switch_rumble(&pkt[6], large_motor, small_motor); // Right motor
+        // As on a DualShock 4 (and in Linux hid-nintendo): strong motor on the left, light motor on the right (Issue #132)
+        encode_switch_rumble(&pkt[2], large_motor, large_motor);
+        encode_switch_rumble(&pkt[6], small_motor, small_motor);
 
         p_sceUsbdInterruptTransfer(g_dev_handle, ep, pkt, sizeof(pkt), &transferred, rumble_timeout_ms);
     } else if (g_usb_state.type == CONTROLLER_STADIA) {

@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.3.0-blueviolet?style=for-the-badge" alt="Version v1.3.0"/>
+  <img src="https://img.shields.io/badge/Version-v1.3.1-blueviolet?style=for-the-badge" alt="Version v1.3.1"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -150,7 +150,7 @@ With the standard profile, hold **Select + Start for five seconds** on either co
 
 **Select + D-pad Down** sends the PS button without changing the virtual connection. After disconnecting a pad from the PS4 quick menu, hold **Select + Start** for five seconds to clear the old virtual pad, release both buttons and hold Cross for half a second to rejoin.
 
-Both ports use the same `0810_0001.ini` mapping. In-game rumble targets each port separately with `rumble = auto` or `rumble = 01 00 00 l r`. The Companion vibration test targets the first controller that joined and is still active.
+Both ports use the same `0810_0001.ini` mapping. In-game rumble targets each port separately with `rumble = auto` or `rumble = 01 00 00 l r`. With both controllers in use, the Companion vibration test starts only the one shown in the Input Tester.
 
 For this adapter, set `rumble_gain = 150` in the profile's `[Rumble]` section to boost both motors on both ports. The default is 100 percent. Use an integer from 0 to 200. Auto mode and the lowercase `l r` tokens saturate independently at 127. A profile reload applies changes to subsequent motor commands. `rumble = none` still disables output.
 
@@ -167,7 +167,7 @@ For PS, press Select first and then Down. Releasing Select before Down suppresse
 | **PS4 firmware** | 5.05 to 14.02 | DualSense over Bluetooth needs 9.00 or later |
 | **GoldHEN** | **2.4b18.10** | 2.4b18.12 or newer recommended |
 
-Any exploit that starts GoldHEN works.
+Any exploit that starts GoldHEN works. OneFamily was also reported to work with **nexHEN** ([#140](https://github.com/ChiricoG/OneFamily/issues/140)): load `onefamily.bin` there like other payloads.
 
 > [!IMPORTANT]
 > **GoldHEN 2.4b18.10 or newer is required.** Older versions cannot start payloads by themselves (AutoRun), and have a bug that stops controllers from being assigned to a user. Also turn on **Settings > GoldHEN > PayLoader > Enable AutoRun**.
@@ -194,7 +194,7 @@ The app writes its settings to `/data/onefamily/onefamily.ini`. These are only i
 | `mode` | User of the controllers: `auto` (default), `merge` (always the first user), `secondary` (second user) |
 | `multi_usb` | `1` (default) for up to 4 USB controllers, `0` for one |
 | `disable_speaker` | `1` turns off the speaker of USB PS4 controllers. Default `0` |
-| `dualsense_pairing_fix` | `1` (default) for a DualSense that works right after pairing, on firmware 9.00. `0` turns the fix off |
+| `dualsense_pairing_fix` | `1` (default) for a DualSense that works right after pairing, on firmware 9.00 and 14.02. `0` turns the fix off |
 
 Every controller can also have its own file, `/data/onefamily/controllers/<VID>_<PID>.ini`. The Buttons page of the app writes it. For controllers that are not generic it has one line per changed button, for example `l3 = touchpad` or `share = none`.
 
@@ -215,8 +215,8 @@ Open the Companion App: if OneFamily is not running, it shows what is missing. T
 Sometimes the controller connects and then sends nothing ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)).
 
 **Right after pairing:**
-- **Firmware 9.00:** fixed since v1.3.0, nothing to do.
-- **Other firmwares:** the fix is still a test. While OneFamily is running, create the empty file `/data/onefamily/pairing.test` by FTP and wait for the message, then remove the DualSense from the Bluetooth devices and pair it again. It lasts until the PS4 restarts. It worked on firmware 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152)). It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
+- **Firmware 9.00 and 14.02:** fixed since v1.3.1 (9.00 since v1.3.0), nothing to do.
+- **Other firmwares:** the fix is still a test. While OneFamily is running, create the empty file `/data/onefamily/pairing.test` by FTP and wait for the message, then remove the DualSense from the Bluetooth devices and pair it again. It lasts until the PS4 restarts. It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
 
 **When it reconnects:** this can be a separate problem, not solved yet. Hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.
 

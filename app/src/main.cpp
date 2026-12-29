@@ -67,6 +67,21 @@ static void read_pads(const int padHandles[4], PadSample pads[4]) {
     }
 }
 
+// scePadSetVibration reaches the right controller, but not when vibration is off in the settings, and not on every
+// firmware (Issue #155). The payload can always do it, but it does not know which PS4 user has which controller
+// (Issue #132): it is asked only while there is no doubt. -1 = do not ask it
+static int payload_vibration_slot(const TesterState& tester, const HidStatus& status) {
+    int connected = 0, used = 0, slot = 0;
+    for (int i = 0; i < 4; i++) connected += tester.slotConnected[i] ? 1 : 0;
+    for (size_t i = 0; i < status.pads.size(); i++) {
+        if (status.pads[i].slot <= 0) continue;
+        used++;
+        slot = status.pads[i].slot;
+    }
+    if (connected != 1) return -1;
+    return used == 1 ? slot : status.pads.empty() ? 0 : -1;
+}
+
 static void stop_vibration(const int padHandles[4], TesterState& tester) {
     tester.rumbleFrames = 0;
     if (tester.rumblePhase == 0) return;
@@ -392,7 +407,12 @@ int main() {
 
                 // Square: Start Vibration Test (not during the drift check: the motors move the sticks)
                 if ((justPressed & ORBIS_PAD_BUTTON_SQUARE) && !tester.calib.active) {
-                    tester.rumbleFrames = 180; // 3 seconds
+                    if (cfg.rumble_index == 1 && payload_vibration_slot(tester, controllers.view.status) < 0) {
+                        toastText = "Turn on Controller Vibration in Settings first";
+                        toastFrames = 180;
+                    } else {
+                        tester.rumbleFrames = 180; // 3 seconds
+                    }
                 }
 
                 // Triangle: Start Drift Auto-Calibration
@@ -442,7 +462,9 @@ int main() {
                 }
                 int activeHandle = padHandles[tester.selectedSlot];
                 if (activeHandle >= 0) scePadSetVibration(activeHandle, &vibe);
-                send_vibe_to_daemon(vibe.lgMotor, vibe.smMotor);
+                int payloadSlot = payload_vibration_slot(tester, controllers.view.status);
+                if (payloadSlot >= 0) send_vibe_to_daemon(vibe.lgMotor, vibe.smMotor, (uint8_t)payloadSlot);
+                else send_vibe_to_daemon(0, 0); // another controller has just connected
             } else {
                 stop_vibration(padHandles, tester);
             }

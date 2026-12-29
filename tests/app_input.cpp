@@ -176,7 +176,21 @@ int main() {
     tap(SQUARE); assert(ui.tester.selectedSlot == 1 && s_vibe[1].lgMotor == 255 && s_vibe[0].lgMotor == 0);
     tap(LEFT); assert(ui.tester.selectedSlot == 0 && s_vibe[1].lgMotor == 0);
     tap(SQUARE, 1); assert(ui.tester.selectedSlot == 1 && s_vibe[1].lgMotor == 255);   // whoever presses is shown
-    frames(200); tap(L3); assert(ui.tester.selectedSlot == 0);
+    // The payload does not know who is who: with two controllers only the PS4 is asked, also when both are its own (#132)
+    assert(get(VIBE) == "<none>"); frames(200);
+    status(xbox(1) + SENSE); frames(25); tap(SQUARE, 1); assert(s_vibe[1].lgMotor == 255 && s_vibe[0].lgMotor == 0 && get(VIBE) == "<none>");
+    frames(200); assert(s_vibe[1].lgMotor == 0);
+    // Only one: also through the payload, to the controller of its virtual pad
+    s_pad[1].connected = 0; status(xbox(3)); frames(60); tap(SQUARE); assert(get(VIBE) == std::string("\xFF\x00\x03", 3) && s_vibe[0].lgMotor == 255);
+    rest(1); frames(40); assert(get(VIBE) == "<none>" && s_vibe[0].lgMotor == 255);   // a second one connects during the test
+    frames(200); status(xbox(1) + SENSE); tap(L1);
+    for (int i = 0; i < 3; i++) tap(DOWN);
+    tap(RIGHT); assert(ui.card == 3 && ui.cfg.rumble_index == 1); tap(R1); ui.toast.clear();
+    tap(SQUARE); assert(ui.tester.rumblePhase == 0 && !ui.toast.empty());               // vibration is off in Settings
+    tap(L1); tap(RIGHT); assert(ui.cfg.rumble_index == 0); for (int i = 0; i < 3; i++) tap(UP);
+    tap(R1); assert(ui.tab == TAB_TESTER);
+    put("/data/onefamily/onefamily.status", ""); frames(80);
+    tap(L3, 1); tap(L3); assert(ui.tester.selectedSlot == 0);
     s_pad[0].leftStick.x = 100; frames(5);                                              // drift does not steal the page
     tap(L3, 1); frames(20); assert(ui.tester.selectedSlot == 1);
     rest(0); frames(3);

@@ -3874,9 +3874,10 @@ static int find_refresh_jump(const uint8_t *base, struct RefreshRequest *r) {
         found = a;
         r->matches++;
     }
-    // Read from the kernel of these firmwares by the two testers
+    // Read from the kernel of these firmwares by the testers
     if (r->fw_version == 0x0900) { known = 0x5A2E81; known_exit = 0x5A538F; }
     if (r->fw_version == 0x1250) { known = 0x5A1B41; known_exit = 0x5A404F; }
+    if (r->fw_version == 0x1402) { known = 0x5A2AE1; known_exit = 0x5A4FEF; }
 
     uint32_t jump = known ? known : found;
     if (jump) {
@@ -3996,11 +3997,11 @@ static void pairing_test_restore(void) {
     pairing_guard_done();
 }
 
-// FW 9.00: on by itself, once for each start of Bluetooth
+// Firmwares where the change worked on a console: on by itself, once for each start of Bluetooth
 static void pairing_fix_poll(uint64_t now_us) {
     static bool s_checked = false, s_skip = false;
     if (s_refresh.pending_us && now_us - s_refresh.pending_us >= PAIR_GUARD_US) pairing_guard_done();
-    if (s_current_fw_bcd != 0x0900) return;
+    if (s_current_fw_bcd != 0x0900 && s_current_fw_bcd != 0x1402) return;
     if (!g_daemon_config.dualsense_pairing_fix) {
         if (s_refresh.active && s_refresh.automatic) pairing_test_restore();
         s_refresh.tried = false;

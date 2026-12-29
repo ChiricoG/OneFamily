@@ -100,11 +100,14 @@ int main(int argc, char **argv) {
         puts("pairing_test after a crash: OK");
         return 0;
     }
-    // The two published places: old and new bytes as written by the testers
+    // The published places: old and new bytes as written by the testers
     build(0x5A2E81, 0x5A3608, 0x5A538F); assert(!memcmp(image + 0x5A2E81, "\x0F\x84\x81\x07\x00\x00", 6));
     pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes);              // no file, no change
     ask(0x0900); assert(count("matches=1, jump=0x5A2E81")); changed(0x5A2E81, "\x0F\x84\x08\x25\x00\x00");
     build(0x5A1B41, 0x5A22C8, 0x5A404F); ask(0x1250); changed(0x5A1B41, "\x0F\x84\x08\x25\x00\x00");
+    build(0x5A2AE1, 0x5A3268, 0x5A4FEF); ask(0x1402); changed(0x5A2AE1, "\x0F\x84\x08\x25\x00\x00");   // log in Issue #152
+    build(0x5A2AE1, 0x5A3268, 0x5A4FF6); ask(0x1402); refused(); assert(count("detail=2"));
+    build(0x5A2E81, 0x5A3608, 0x5A538F); ask(0x1402); refused();
 
     // Known firmware with other code around the jump: allowed, but never with another jump, exit or place
     build(0x5A2E81, 0x5A3608, 0x5A538F); image[0x5A2E81 - 1] = 0x88; image[0x5A2E81 + 7] = 0x8B; ask(0x0900);
@@ -115,15 +118,15 @@ int main(int argc, char **argv) {
     build(0x5A1B41, 0x5A22C8, 0x5A404F); ask(0x0900); refused();
 
     // Other firmwares: the whole sequence, exactly once
-    build(0x5A2F13, 0x5A3700, 0x5A5480); ask(0x1402); assert(count("jump=0x5A2F13") && s_refresh.active);
+    build(0x5A2F13, 0x5A3700, 0x5A5480); ask(0x1352); assert(count("jump=0x5A2F13") && s_refresh.active);
     assert(code_dest(image, 0x5A2F15) == 0x5A5480);
     pairing_test_restore(); assert(!memcmp(image, before, sizeof image));
-    sequence(0x5C0000, 0x5C0800, 0x5C2000); ask(0x1402); refused(); assert(count("matches=2"));
+    sequence(0x5C0000, 0x5C0800, 0x5C2000); ask(0x1352); refused(); assert(count("matches=2"));
     static const int at[] = { -7, -6, -5, -4, -3, -2, 0, 1, 6, 7, 8, 9, 10, 11, 12, 17, 22 };
-    for (unsigned i = 0; i < sizeof at / sizeof *at; i++) { build(0x5A2F13, 0x5A3700, 0x5A5480); image[0x5A2F13 + at[i]] ^= 0x10; ask(0x1402); refused(); }
-    for (int i = 0; i < 9; i++) { build(0x5A2F13, 0x5A3700, 0x5A5480); image[0x5A3700 + i] ^= 0x10; ask(0x1402); refused(); }
-    build(0x5A2F13, 0x5A3700, 0x5A5480); rel(0x5A2F13 + 23, 0x5A5481); ask(0x1402); refused();  // two different exits
-    build(0x5A2F13, 0x5A3700, 0x5A5480); rel(0x5A2F13 + 2, 0x100000); ask(0x1402); refused();   // leaves the window
+    for (unsigned i = 0; i < sizeof at / sizeof *at; i++) { build(0x5A2F13, 0x5A3700, 0x5A5480); image[0x5A2F13 + at[i]] ^= 0x10; ask(0x1352); refused(); }
+    for (int i = 0; i < 9; i++) { build(0x5A2F13, 0x5A3700, 0x5A5480); image[0x5A3700 + i] ^= 0x10; ask(0x1352); refused(); }
+    build(0x5A2F13, 0x5A3700, 0x5A5480); rel(0x5A2F13 + 23, 0x5A5481); ask(0x1352); refused();  // two different exits
+    build(0x5A2F13, 0x5A3700, 0x5A5480); rel(0x5A2F13 + 2, 0x100000); ask(0x1352); refused();   // leaves the window
 
     // Already changed (payload loaded again after a crash): never changed twice
     build(0x5A2E81, 0x5A3608, 0x5A538F); rel(0x5A2E83, 0x5A538F); ask(0x0900);
@@ -168,6 +171,11 @@ int main(int argc, char **argv) {
     assert(!s_refresh.active && !writes && !notified && count("nothing was changed") == 1 && !memcmp(image, before, sizeof image));
     build(0x5A2E81, 0x5A3608, 0x5A538F); START(0x0900); s_refresh.tried = false; readonly_disk = true; pairing_test_poll(now); readonly_disk = false;
     assert(!s_refresh.active && !writes && count("crash guard") == 1);
+    // FW 14.02: by itself too, with the crash guard, and off again
+    build(0x5A2AE1, 0x5A3268, 0x5A4FEF); START(0x1402); s_refresh.tried = false; pairing_test_poll(now += 3000000);
+    assert(s_refresh.active && s_refresh.automatic && writes == 1 && pair_pending && !notified);
+    pairing_test_poll(now += 30000000); assert(!pair_pending); pairing_test_restore(); assert(!memcmp(image, before, sizeof image));
+    image[0x5A2AE3] ^= 1; START(0x1402); pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes);
     // Other firmwares: never by itself
     build(0x5A1B41, 0x5A22C8, 0x5A404F); START(0x1250); s_refresh.tried = false; pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes);
     // File that cannot be deleted (last: it turns the check off)
