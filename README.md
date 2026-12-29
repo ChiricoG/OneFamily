@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.2.5--beta8-blueviolet?style=for-the-badge" alt="Version v1.2.5-beta8"/>
+  <img src="https://img.shields.io/badge/Version-v1.3.0-blueviolet?style=for-the-badge" alt="Version v1.3.0"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -215,7 +215,7 @@ Open the Companion App: if OneFamily is not running, it shows what is missing. T
 Sometimes the controller connects and then sends nothing ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)).
 
 **Right after pairing:**
-- **Firmware 9.00:** fixed since v1.2.5-beta8, nothing to do.
+- **Firmware 9.00:** fixed since v1.3.0, nothing to do.
 - **Other firmwares:** the fix is still a test. While OneFamily is running, create the empty file `/data/onefamily/pairing.test` by FTP and wait for the message, then remove the DualSense from the Bluetooth devices and pair it again. It lasts until the PS4 restarts. It worked on firmware 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152)). It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
 
 **When it reconnects:** this can be a separate problem, not solved yet. Hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.
@@ -317,6 +317,8 @@ The compiled binaries will be output to:
 - **[MaCHeaMaRoBi](https://github.com/MaCHeaMaRoBi)**: DualSense speaker audio, and the analysis of the pairing problem on firmware 9.00.
 - **[ezecernadas](https://github.com/ezecernadas)**: found where the pairing problem happens in the kernel.
 - **[GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK)** (MIT): used by the game audio plugin.
+- **[ItsJokerZz](https://github.com/ItsJokerZz)**: cause and first fix of the freeze under nexHEN.
+- **[IceBorz](https://github.com/IceBorz)** and **[olvlid007](https://github.com/olvlid007)**: many console tests of the DualSense connection.
 - **AnyPad-PS4** (Vld439 / elmonomalvad0): basis of the generic HID support.
 - **[Lucide](https://lucide.dev)**: icons of the Companion App.
 - Everyone who tests the pre-releases and sends logs in the issues.

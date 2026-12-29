@@ -2,37 +2,55 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
-## [v1.2.5-beta8] - Pre-release (2026-12-29)
+## [v1.3.0] - Official Release (2026-12-29)
 
-> On firmware 9.00 a newly paired DualSense works at once, and games can play sound on its speaker (optional). Also fixes eight problems in the way controllers are connected. The pairing fix and the audio were tested on consoles by the community. This exact build was checked with host tests only.
+> New Companion App, up to 4 USB controllers at once, button remapping for every controller, and a DualSense that works right after pairing on firmware 9.00. It includes everything from v1.2.5-beta1 to beta7, plus the changes made after beta7. Many parts were confirmed on consoles by the community. The connection fixes listed under "Controllers" and the final build were checked with simulated controllers only.
 
-### DualSense Connected Without Input ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125), [#152](https://github.com/ChiricoG/OneFamily/issues/152), [#154](https://github.com/ChiricoG/OneFamily/issues/154))
-The pairing test of beta7 worked for everyone who ran it: @MaCHeaMaRoBi and @olvlid007 on FW 9.00, @IceBorz on FW 14.02.
-- **Firmware 9.00**: The fix is now on by default. No file is needed.
-- **Other Firmwares**: Still off. Create the empty file `/data/onefamily/pairing.test` while OneFamily is running to turn it on until the PS4 restarts.
-- **Crash Guard**: If the console stops within 30 seconds after the fix is applied, the next start goes without it, so a crash cannot repeat itself at every start.
-- **Turn It Off**: Write `dualsense_pairing_fix = 0` in `/data/onefamily/onefamily.ini`. The original kernel code is restored within a few seconds.
-- **Limit**: The change applies to all Bluetooth controllers of the PS4. Pairing a DualShock 4 with the fix on has not been checked yet.
+### Companion App
+- **New Look**: Every page uses the same layout, with all settings visible without scrolling and clearer texts.
+- **Controllers Page**: All connected controllers, USB and Bluetooth, with player, connection, battery and state. Square makes the selected one vibrate.
+- **Buttons for All Controllers**: The remap page works for Xbox, Switch, DualShock 3, Stadia, third-party PS4, DualSense and generic controllers. Select an action, press Cross, then press the button you want. Without a confirmation the old buttons come back after 10 seconds.
+- **Is OneFamily Running?**: If the payload does not answer, a page shows what was checked and what to do.
+- **Input Tester**: Shows all buttons. Test Mode, where no button controls the app, starts with R3 and ends when R3 is held for 1 second. The drift check measures the stick without the deadzone.
+- **Updates**: An incomplete PKG is rejected. The old payload stays in place until the new one is complete, and your settings are kept.
 
-### DualSense Speaker Audio ([#154](https://github.com/ChiricoG/OneFamily/issues/154))
-By @MaCHeaMaRoBi, who wrote it and tested it on a PS4 Slim with FW 9.00 and GTA V. Sounds that a game sends to the controller speaker, such as phone calls, play on the DualSense over Bluetooth.
-- **How to Turn It On**: It is **off by default** and needs FW 9.00. Companion App > Controllers > DualSense settings > **Game Audio**. Plugins must be on in the GoldHEN settings. Then restart the game.
-- **GoldHEN Plugin**: `onefamily_audio_tap.prx` reads only the controller speaker sound of the running game (`PADSPK`) and passes it to OneFamily inside the console. TV sound and headsets are not touched. The app copies it to `/data/GoldHEN/plugins` and adds it to `plugins.ini` when Game Audio is turned on, and takes it out of the list when it is turned off. A line that you commented out yourself stays that way after an update.
-- **Stream**: OneFamily encodes the sound with the Opus encoder of the PS4 and sends it 100 times per second (report `0x36`), together with vibration, triggers and lights. After 5 seconds of silence the normal connection comes back.
-- **Speaker Volume**: Now changes the volume of Game Audio.
-- **Not Tested**: Other games, other firmwares, two DualSense controllers.
+### DualSense over Bluetooth
+- **Works Right After Pairing on FW 9.00 ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125), [#152](https://github.com/ChiricoG/OneFamily/issues/152), [#154](https://github.com/ChiricoG/OneFamily/issues/154))**: The PS4 opened the input channels twice, and the controller stopped after two reports. The second opening is now skipped. Cause found by @ezecernadas and @MaCHeaMaRoBi, confirmed on FW 9.00 by @MaCHeaMaRoBi and @olvlid007.
+  - **Other firmwares**: Off. Create the empty file `/data/onefamily/pairing.test` while OneFamily is running to turn it on until the PS4 restarts. It worked on FW 14.02 (@IceBorz).
+  - **Safety**: It changes the Bluetooth code of the kernel in memory, for all Bluetooth controllers. If the console stops within 30 seconds, the next start goes without it. `dualsense_pairing_fix = 0` in `/data/onefamily/onefamily.ini` turns it off.
+- **Game Audio on the Controller Speaker ([#154](https://github.com/ChiricoG/OneFamily/issues/154))**: Written by @MaCHeaMaRoBi and tested with GTA V on FW 9.00. Sounds that a game sends to the controller speaker play on the DualSense. FW 9.00 only and **off by default**: Companion App > Controllers > DualSense settings > Game Audio, with plugins on in the GoldHEN settings, then restart the game. The app installs the GoldHEN plugin `onefamily_audio_tap.prx`. Speaker Volume changes its volume.
+- **Up to 4 DualSense at Once ([#150](https://github.com/ChiricoG/OneFamily/issues/150), [#152](https://github.com/ChiricoG/OneFamily/issues/152))**: The second one no longer connects without input. Two controllers were confirmed on FW 14.02 (@IceBorz). Analysis of the virtual pads by @pedrond654.
+- **Extended (Experimental) ([#107](https://github.com/ChiricoG/OneFamily/issues/107), [#117](https://github.com/ChiricoG/OneFamily/issues/117), [#128](https://github.com/ChiricoG/OneFamily/issues/128), [#133](https://github.com/ChiricoG/OneFamily/issues/133), [#149](https://github.com/ChiricoG/OneFamily/issues/149))**: Optional mode with vibration, touchpad and motion for firmwares that are not verified yet. It may crash the console. After a crash OneFamily goes back to Safe Mode.
+- **Start**: If Bluetooth is not ready after boot or Rest Mode, OneFamily tries again for about one minute.
 
-### Fixed
-Found by checking the connection code of all controllers with simulated devices, not from reports.
-- **Controllers That Only Return Errors**: They are paused for 15 seconds, as intended. Before, OneFamily tried again without a pause and could show about 60 messages per minute.
-- **Slow Generic Controllers**: A controller that does not describe itself at the first request is asked again. Before, it was ignored until it was unplugged.
-- **Controllers With Several Interfaces**: The gamepad is found also when it is not the first interface.
-- **Last Buttons Missing**: Reports longer than one USB packet are read completely.
-- **Controllers That Also Act as a Keyboard**: All their keyboard parts are taken over, not only one. This may help the MSI GC300 ([#151](https://github.com/ChiricoG/OneFamily/issues/151)), to be confirmed.
+### Controllers
+- **Up to 4 USB Controllers at Once ([#137](https://github.com/ChiricoG/OneFamily/issues/137), [#144](https://github.com/ChiricoG/OneFamily/issues/144))**: Each one has its own virtual pad and vibration, also with identical models. `multi_usb = 0` goes back to one.
+- **Arcade Encoders for Two Players**: Player 2 joins with the first button press.
+- **Twin USB Joystick `0810:0001` ([#152](https://github.com/ChiricoG/OneFamily/issues/152))**: Both ports of the PS2 adapter, by @pedrond654. Confirmed on FW 14.00.
+- **Flydigi Vader 5S ([#143](https://github.com/ChiricoG/OneFamily/issues/143))**: Works by cable. Confirmed on a PS4.
+- **Known Generic Controllers**: About 30 models (8BitDo, GameSir, Xiaomi, iPega, Razer and others) could send wrong sticks and buttons since v1.2.2.
+- **Generic Controllers**: Models that answer slowly, have several interfaces or send long reports are read correctly. The keyboard parts of controllers that also act as a keyboard are all taken over, which may help the MSI GC300 ([#151](https://github.com/ChiricoG/OneFamily/issues/151)), to be confirmed.
+- **Nacon, Qanba, Brook, Zeroplus and Similar Brands**: Models that do not send PS4 reports are used as generic controllers. Before, no button worked.
+- **Switch**: Vibration uses the right strength. Pressing L + R on clones no longer loses the report.
+- **Xbox**: No button stays pressed after a very short tap, or when a wireless 360 controller is switched off.
+- **Triggers**: Remapped L2/R2 and trigger axes also work in games that read the analog value.
+- **Controllers That Only Return Errors**: Paused for 15 seconds, without a message every second.
 - **Keyboards and Headsets**: Their media keys are left to the PS4.
-- **More DualSense Controllers Than Players**: OneFamily tries again every 2.5 seconds, not at every input report.
-- **Log**: Keyboards and devices that cannot be used no longer fill it.
-- **Companion App**: The first image is always drawn in the right screen buffer.
+
+### System
+- **nexHEN ([#140](https://github.com/ChiricoG/OneFamily/issues/140), [#153](https://github.com/ChiricoG/OneFamily/issues/153))**: Fix for the freeze at start, found by @ItsJokerZz. Not confirmed on a console yet.
+- **Kernel Code**: The parts of OneFamily that run in the kernel no longer keep data where an interrupt could overwrite it.
+- **Settings File**: Settings written by hand are kept, files are replaced in one step, and out-of-range values can no longer block the triggers or the sticks.
+- **Log**: Timestamps, every USB device once with its interfaces, and the state of each Bluetooth connection.
+
+### Known Limits
+- **DualSense That Does Not Reconnect**: Sometimes it stays silent when it reconnects. This is a separate problem, not solved yet. See the [Troubleshooting](README.md#dualsense-connects-but-no-buttons-respond) section.
+- **DualShock 4 on FW 9.00**: Pairing one with the pairing fix on has not been checked yet.
+- **Game Audio**: Not tested with other games or with two DualSense controllers.
+
+### Documentation
+- **README**: New screenshots and texts, checked against the code, with a list of what is not supported.
+- **License**: The copyright line names ChiricoG and OneFamily. The terms are the same (MIT).
 
 ## [v1.2.5-beta7] - Pre-release (2026-12-29)
 
