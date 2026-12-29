@@ -2,6 +2,11 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [Unreleased]
+
+### Documentation
+- **License**: The copyright line names ChiricoG and OneFamily, together with the old project name (`xbox_controller_plugin`). The terms are the same (MIT).
+
 ## [v1.2.5-beta6] - Pre-release (2026-12-29)
 
 > Removes the two DualSense changes of beta5, which did not work. Replaces beta5, also with the new Companion App. Checked with host tests only, not on a console.
