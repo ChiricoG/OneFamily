@@ -183,13 +183,16 @@ int main(int argc, char *argv[]) {
             vpad_check_user_rebind(g_daemon_config.mode);
         }
 
-        // Smart sleep: skip redundant usleep when a high-polling USB xfer already paced the tick
+        // Smart sleep: skip redundant usleep when a high-polling USB xfer already paced the tick.
+        // Speaker audio sends one 10 ms Opus frame per report, so poll at 1 kHz while it streams
+        // to keep a steady 10 ms cadence instead of rounding up to 12 ms on a 4 ms loop.
         bool high_poll_usb = usb_driver_has_high_polling();
-        uint64_t target_loop_us = high_poll_usb ? 1000ULL : 4000ULL;
+        bool fast_loop = high_poll_usb || bt_driver_audio_active();
+        uint64_t target_loop_us = fast_loop ? 1000ULL : 4000ULL;
         uint64_t elapsed_us = daemon_sys_time_us() - loop_start_us;
-        if (!high_poll_usb && elapsed_us < target_loop_us) {
+        if (!fast_loop && elapsed_us < target_loop_us) {
             daemon_sys_usleep((uint32_t)(target_loop_us - elapsed_us));
-        } else if (high_poll_usb && elapsed_us < 500ULL) {
+        } else if (fast_loop && elapsed_us < 500ULL) {
             daemon_sys_usleep((uint32_t)(target_loop_us - elapsed_us));
         }
     }

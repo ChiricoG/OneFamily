@@ -3,6 +3,9 @@ bin/
 obj/
 daemon/obj/
 app/obj/
+plugin/obj/
+plugin/goldhen_sdk/build/
+plugin/goldhen_sdk/libGoldHEN_Hook.a
 app/bin/
 app/eboot.bin
 app/*.pkg
@@ -10,6 +13,7 @@ app/*.pkg
 *.o
 *.elf
 *.oelf
+kernel.bin
 
 # Generated SFO
 app/sce_sys/param.sfo

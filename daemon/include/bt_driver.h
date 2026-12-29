@@ -47,6 +47,11 @@ bool bt_driver_is_connected(void);
 int bt_driver_connected_count(void);
 
 /**
+ * True while the DualSense speaker audio stream is active (used to poll faster for 10 ms frames).
+ */
+bool bt_driver_audio_active(void);
+
+/**
  * Send rumble and LED color feedback to the Bluetooth-connected DualSense.
  *
  * @param large Large rumble motor intensity (0-255).

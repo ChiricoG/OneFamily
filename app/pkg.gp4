@@ -80,6 +80,7 @@
 		<file targ_path="assets/icons/ui_usb.png" orig_path="assets/icons/ui_usb.png" />
 		<file targ_path="assets/icons/ui_vibration.png" orig_path="assets/icons/ui_vibration.png" />
 		<file targ_path="assets/payload/onefamily.bin" orig_path="assets/payload/onefamily.bin" />
+		<file targ_path="assets/onefamily_audio_tap.prx" orig_path="assets/onefamily_audio_tap.prx" />
 	</files>
 	<rootdir>
 		<dir targ_name="sce_sys">

@@ -24,6 +24,13 @@
 #define PAYLOADS_INI_PATH          "/data/GoldHEN/payloads.ini"
 #define PAYLOADS_INI_USER_PATH     "/user/data/GoldHEN/payloads.ini"
 
+#define BUNDLED_AUDIO_PLUGIN_PATH   "/app0/assets/onefamily_audio_tap.prx"
+#define BUNDLED_AUDIO_PLUGIN_FALLBACK "/app0/onefamily_audio_tap.prx"
+#define TARGET_AUDIO_PLUGIN_PATH    "/data/GoldHEN/plugins/onefamily_audio_tap.prx"
+#define TARGET_USER_AUDIO_PLUGIN_PATH "/user/data/GoldHEN/plugins/onefamily_audio_tap.prx"
+#define PLUGINS_INI_PATH            "/data/GoldHEN/plugins.ini"
+#define PLUGINS_INI_USER_PATH       "/user/data/GoldHEN/plugins.ini"
+
 static bool file_exists(const char* path) {
     int fd = sceKernelOpen(path, O_RDONLY, 0);
     if (fd >= 0) {
@@ -152,6 +159,102 @@ static bool update_payloads_ini() {
         return w1 || w2;
     }
     return true;
+}
+
+static const char *const AUDIO_PLUGIN_ENTRY = "/data/GoldHEN/plugins/onefamily_audio_tap.prx";
+
+static uint32_t installed_firmware_bcd() {
+    OrbisKernelSwVersion v;
+    memset(&v, 0, sizeof(v));
+    v.Size = sizeof(v);
+    if (sceKernelGetSystemSwVersion(&v) != 0) return 0;
+    return (v.Version >> 16) & 0xFFFF;
+}
+
+static bool rewrite_plugins_ini(bool enable) {
+    std::string content;
+    bool found = read_text_file(PLUGINS_INI_PATH, content);
+    if (!found) found = read_text_file(PLUGINS_INI_USER_PATH, content);
+    if (!found && (file_exists(PLUGINS_INI_PATH) || file_exists(PLUGINS_INI_USER_PATH))) {
+        int fd = sceKernelOpen(file_exists(PLUGINS_INI_PATH) ? PLUGINS_INI_PATH : PLUGINS_INI_USER_PATH, O_RDONLY, 0);
+        if (fd < 0) return false;
+        off_t size = sceKernelLseek(fd, 0, SEEK_END);
+        sceKernelClose(fd);
+        if (size != 0) return false; // unreadable non-empty list: never drop other plugins
+    }
+
+    // Remove old copies of our entry (active or disabled), then add it back under [default] when enabled.
+    std::string body;
+    bool changed = false;
+    size_t pos = 0;
+    while (pos <= content.size()) {
+        size_t eol = content.find('\n', pos);
+        std::string line = content.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
+        size_t b = line.find_first_not_of(" \t\r");
+        std::string trimmed = b == std::string::npos ? std::string() : line.substr(b);
+        size_t cmt = 0;
+        if (!trimmed.empty() && (trimmed[0] == ';' || trimmed[0] == '#')) {
+            cmt = 1;
+            while (cmt < trimmed.size() && (trimmed[cmt] == ' ' || trimmed[cmt] == '\t')) cmt++;
+        }
+        std::string candidate = cmt ? trimmed.substr(cmt) : trimmed;
+        bool ours = candidate.rfind(AUDIO_PLUGIN_ENTRY, 0) == 0;
+        if (ours) {
+            changed = true;
+        } else if (eol == std::string::npos) {
+            if (!line.empty()) body += line;
+        } else {
+            body += line;
+            body += '\n';
+        }
+        if (eol == std::string::npos) break;
+        pos = eol + 1;
+    }
+
+    if (enable) {
+        if (!body.empty() && body.back() != '\n') body += '\n';
+        std::string lower = body;
+        for (size_t i = 0; i < lower.size(); i++) lower[i] = (char)::tolower((unsigned char)lower[i]);
+        size_t def = lower.find("[default]");
+        if (def != std::string::npos) {
+            size_t eol = body.find('\n', def);
+            if (eol == std::string::npos) body += "\n" + std::string(AUDIO_PLUGIN_ENTRY) + "\n";
+            else body.insert(eol + 1, std::string(AUDIO_PLUGIN_ENTRY) + "\n");
+        } else {
+            if (!body.empty() && body.back() != '\n') body += '\n';
+            body += "[default]\n" + std::string(AUDIO_PLUGIN_ENTRY) + "\n";
+        }
+        changed = true;
+    }
+
+    if (!found && !enable) return true; // no file and nothing to disable
+    if (!changed && found) return true;
+    bool w1 = write_text_file(PLUGINS_INI_PATH, body);
+    bool w2 = write_text_file(PLUGINS_INI_USER_PATH, body);
+    return w1 || w2;
+}
+
+// Install the plugin only on FW 9.00 (the only firmware whose link path it supports) and only when
+// the user has Speaker Volume above 0 (Muted = off). The daemon also checks the marker/volume.
+static bool install_audio_plugin(bool enabled) {
+    if (!enabled || installed_firmware_bcd() != 0x0900) {
+        (void)rewrite_plugins_ini(false);
+        return false;
+    }
+    std::vector<uint8_t> data;
+    const char* bundled = file_exists(BUNDLED_AUDIO_PLUGIN_PATH) ? BUNDLED_AUDIO_PLUGIN_PATH :
+                          (file_exists(BUNDLED_AUDIO_PLUGIN_FALLBACK) ? BUNDLED_AUDIO_PLUGIN_FALLBACK : NULL);
+    if (!bundled || !read_entire_file(bundled, data) || data.empty()) return false;
+    mkdir("/data/GoldHEN/plugins", 0777);
+    mkdir("/user/data/GoldHEN/plugins", 0777);
+    bool w1 = replace_file(TARGET_AUDIO_PLUGIN_PATH, data.data(), data.size(), 0777);
+    bool w2 = replace_file(TARGET_USER_AUDIO_PLUGIN_PATH, data.data(), data.size(), 0777);
+    if (!(w1 || w2)) return false;
+    return rewrite_plugins_ini(true);
+}
+
+bool Installer::setAudioPluginEnabled(bool enabled) {
+    return install_audio_plugin(enabled);
 }
 
 bool Installer::isPayloadUpToDate() {
@@ -406,6 +509,12 @@ InstallResult Installer::runInstallation(bool isUpdate) {
         res.detailMessage = "Failed to configure /data/GoldHEN/payloads.ini";
         return res;
     }
+
+    // 6. Install the optional GoldHEN game-audio tap plugin (DualSense controller speaker):
+    // FW 9.00 only, and only while the user has Speaker Volume above 0 (Muted = off).
+    bool want_plugin = cfgMgr.getConfig().ds_speaker_volume > 0;
+    res.audioPluginSkipped = installed_firmware_bcd() != 0x0900 || !want_plugin;
+    res.audioPluginInstalled = install_audio_plugin(want_plugin);
 
     return res;
 }

@@ -20,5 +20,18 @@ static inline int sceKernelUnlink(const char* p) { return unlink(host_path(p).c_
 static inline int host_rename(const char* a, const char* b) { return rename(host_path(a).c_str(), host_path(b).c_str()); }
 static inline int host_mkdir(const char* p, mode_t m) { return mkdir(host_path(p).c_str(), m); }
 int sceKernelClockGettime(int id, void* time); // each test has its own console
+typedef struct {
+    size_t Size;
+    char VersionString[0x1C];
+    uint32_t Version;
+} OrbisKernelSwVersion;
+extern uint32_t g_host_sw_version;
+static inline int sceKernelGetSystemSwVersion(OrbisKernelSwVersion* v) {
+    if (!v) return -1;
+    v->Size = sizeof(*v);
+    v->Version = g_host_sw_version;
+    v->VersionString[0] = 0;
+    return 0;
+}
 #define rename host_rename
 #define mkdir host_mkdir

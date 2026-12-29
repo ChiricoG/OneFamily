@@ -1,4 +1,5 @@
 #include "controllers_page.h"
+#include "installer.h"
 
 #include <fcntl.h>
 #include <string.h>
@@ -285,5 +286,6 @@ void ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& config) 
     }
     if (value == old) return;
     config.save();
+    if (view.dsCard == 6) Installer::setAudioPluginEnabled(value > 0);
     notify_daemon_reload();
 }

@@ -39,6 +39,9 @@ void usb_driver_load_remap_for_bt(void) {}
 void usb_driver_apply_bt_remap(OrbisPadData *d) {}
 int vpad_ensure_subsystem(void) { return 0; }
 int vpad_get_assigned_slot_num(int s) { return s + 1; }
+int32_t vpad_get_slot_user_id(int s) { (void)s; return -1; }
+int daemon_sys_load_prx(const char *n, int *h) { (void)n; (void)h; return -1; }
+int daemon_kernel_load_start_module(const char *p, int *h) { (void)p; (void)h; return -1; }
 void vpad_reactivate_slot(int s) { assert(slots_open >> s & 1); }
 static int slot_calls;
 int vpad_slot_open_dev(VPadSource s, uint64_t k, int *slot) {

@@ -72,6 +72,24 @@ cp bin/onefamily.elf bin/onefamily.bin
 echo "=== Daemon ready: bin/onefamily.bin ==="
 [ "$TARGET" = all ] || exit 0
 
+echo "=== Building DualSense audio-tap GoldHEN plugin ==="
+mkdir -p plugin/obj
+make -s -C plugin/goldhen_sdk OO_PS4_TOOLCHAIN="$TOOLCHAIN" all
+clang -D__FINAL__=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -Wall -Wextra \
+    -D__USE_PRINTF__ -D_BSD_SOURCE=1 -D__BSD_VISIBLE=1 -D__PS4__=1 -DOO=1 -D__OPENORBIS__=1 \
+    -isysroot "$TOOLCHAIN" -isystem "$TOOLCHAIN/include" -isystem "$TOOLCHAIN/include/orbis/_types" \
+    -Iplugin/goldhen_sdk/include -Iinclude \
+    -c plugin/onefamily_audio_tap.c -o plugin/obj/onefamily_audio_tap.o
+ld.lld -m elf_x86_64 -pie -e _init --script "$TOOLCHAIN/link.x" --eh-frame-hdr \
+    -L"$TOOLCHAIN/lib" -Lplugin/goldhen_sdk \
+    plugin/goldhen_sdk/build/crtprx.o plugin/obj/onefamily_audio_tap.o \
+    -lSceLibcInternal -lGoldHEN_Hook -lkernel -lSceSysmodule \
+    -o bin/onefamily_audio_tap.elf
+OO_PS4_TOOLCHAIN="$TOOLCHAIN" "$TOOLCHAIN/bin/linux/create-fself" \
+    -in bin/onefamily_audio_tap.elf -out bin/onefamily_audio_tap.oelf \
+    --lib bin/onefamily_audio_tap.prx --paid 0x3800000000000011
+echo "=== Audio plugin ready: bin/onefamily_audio_tap.prx ==="
+
 echo "=== Building Companion App ==="
 python3 app/make_sfo_app.py
 A=app/src
@@ -94,6 +112,7 @@ trap 'rm -rf -- "${STAGE:?}"' EXIT
 cp -r app/assets app/sce_module app/sce_sys app/pkg.gp4 "$STAGE/"
 mkdir -p "$STAGE/assets/payload"
 cp bin/onefamily.bin "$STAGE/assets/payload/onefamily.bin"
+cp bin/onefamily_audio_tap.prx "$STAGE/assets/onefamily_audio_tap.prx"
 "$TOOLCHAIN/bin/linux/create-fself" -in app/bin/app.elf -out app/bin/app.oelf \
     -eboot "$STAGE/eboot.bin" -paid 0x3800000000000011
 
