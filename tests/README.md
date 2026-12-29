@@ -64,7 +64,7 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 ## DualSense connection host test (Issue #152)
 
-`bt_reconnect.c` runs the whole Bluetooth driver against a simulated `/dev/bt` with the events of Issue #152: a DualSense that sends two reports and then nothing (#120, #125), the later creation of the virtual pad, the reopening after it is switched off, also with a second DualSense, and the event log. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It cannot tell whether a real console recovers. `VERBOSE=1` prints the log.
+`bt_reconnect.c` runs the whole Bluetooth driver against a simulated `/dev/bt` with the events of Issue #152: a DualSense that sends two reports and then nothing (#120, #125), and its next connection. It checks that `/dev/bt` stays open, that the virtual pad is kept, that a second DualSense is not disturbed, and the event log. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It cannot tell whether a real console recovers. `VERBOSE=1` prints the log.
 
 ## Settings host tests
 

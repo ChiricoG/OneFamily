@@ -2,6 +2,16 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [v1.2.5-beta6] - Pre-release (2026-12-29)
+
+> Removes the two DualSense changes of beta5, which did not work. Replaces beta5, also with the new Companion App. Checked with host tests only, not on a console.
+
+### DualSense Connected Without Input ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125), [#152](https://github.com/ChiricoG/OneFamily/issues/152))
+Not fixed yet. @IceBorz tested beta5 on FW 14.02:
+- **Bluetooth Device**: No longer opened again after a silent connection. In that test the DualSense did not come back at all afterwards, not even after 6 minutes.
+- **Virtual Pad**: Created at the first report again. The controller was already silent before it was created, so it is not the cause.
+- **Log**: Still records every Bluetooth event except the one of each input report. In the silent connection the event "controller ready" (`0x1A`) came twice, and the input stopped after the second one.
+
 ## [v1.2.5-beta5] - Pre-release (2026-12-29)
 
 > New look for the Companion App, with a page for all controllers and button remapping for every type. It also tells why OneFamily is not running, tries two possible fixes for a DualSense that connects but sends nothing, and fixes generic, Switch and PS4-brand controllers. Checked on Linux with images of every screen and simulated controllers and consoles, not on a console.

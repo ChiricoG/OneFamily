@@ -9,10 +9,10 @@
 #define ONEFAMILY_VERSION_MAJOR     1
 #define ONEFAMILY_VERSION_MINOR     2
 #define ONEFAMILY_VERSION_PATCH     5
-#define ONEFAMILY_VERSION_RAW       "1.2.5-beta5"
-#define ONEFAMILY_VERSION_STRING    "v1.2.5-beta5"
+#define ONEFAMILY_VERSION_RAW       "1.2.5-beta6"
+#define ONEFAMILY_VERSION_STRING    "v1.2.5-beta6"
 #define ONEFAMILY_VERSION_SFO       "01.25"
 #define ONEFAMILY_VERSION_TITLE     "Multi-DualSense, nexHEN Support & Diagnostics"
-#define ONEFAMILY_VERSION_FULL      "v1.2.5-beta5 (Multi-DualSense, nexHEN Support & Diagnostics)"
+#define ONEFAMILY_VERSION_FULL      "v1.2.5-beta6 (Multi-DualSense, nexHEN Support & Diagnostics)"
 
 #endif // ONEFAMILY_VERSION_H

@@ -110,14 +110,9 @@ typedef struct {
     bool     silence_probed;
     bool     link_logged;
     uint64_t diag_start_us;   // start of this connection
-    uint64_t settle_until_us; // new controller: the virtual pad is created after this time, 0 = not waiting
 } BtDevice;
 
-#define BT_SETTLE_US       1000000ULL  // from the first report, or from the end of the kernel setup (event 0x1A)
-#define BT_REOPEN_DELAY_US 500000ULL
-
 static BtDevice s_devices[BT_MAX_DEVICES];
-static uint64_t s_reopen_at_us = 0;    // /dev/bt is reopened at this time, 0 = never
 
 static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, const uint8_t color[3]);
 static int apply_controller_capacity(BtDevice* dev, int restore);
@@ -1666,20 +1661,7 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
                 }
             }
         } else {
-            // New device connection. The first reports arrive while the kernel may still be completing the link. In the
-            // logs of Issue #152 the connections that went silent (also #120, #125) created the virtual pad right then,
-            // and the working ones already had it. Not proven to be the cause: wait until the link has settled.
-            // bt_open_settled() goes on even if no other report comes.
-            uint64_t now_new = daemon_sys_time_us();
-            if (dev->settle_until_us == 0) {
-                dev->settle_until_us = now_new + BT_SETTLE_US;
-                daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): waiting for the link to settle before creating the virtual pad",
-                           (unsigned long long)dev->address);
-            }
-            if (now_new < dev->settle_until_us) {
-                dev->last_input_time = now_new;
-                return;
-            }
+            // New device connection
             int open_rc = vpad_slot_open_dev(VPAD_SOURCE_BT, dev->address, &dev->vpad_slot);
             if (open_rc != 0 || dev->vpad_slot < 0) {
                 if (open_rc != -16) {
@@ -1687,10 +1669,8 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
                                (unsigned long long)dev->address, open_rc);
                 }
                 dev->vpad_slot = -1;
-                dev->settle_until_us = now_new + 500000ULL; // try again
                 return;
             }
-            dev->settle_until_us = 0;
             dev->connected = true;
             dev->away_since = 0;
             dev->last_calibration_attempt = daemon_sys_time_us();
@@ -2070,44 +2050,8 @@ static void bt_driver_reinit(void) {
     bt_driver_init();
 }
 
-// Creates the virtual pad from the last report of a controller that sent nothing else while the link settled
-static void bt_open_settled(BtDevice *dev, uint64_t now_us) {
-    if (!dev->address || dev->connected || dev->vpad_slot >= 0) return;
-    if (dev->settle_until_us == 0 || now_us < dev->settle_until_us || dev->last_raw_len <= 2) return;
-    decode_dualsense_bt_report(dev, dev->last_raw_report + 2, (size_t)(dev->last_raw_len - 2));
-    if (!dev->connected) dev->settle_until_us = now_us + 500000ULL;
-}
-
-// After a connection without input, the kernel reports no new connection for about five minutes (Issue #152).
-// Opening /dev/bt again, as after Rest Mode, may release what it still holds. Nothing else may be linked.
-static bool bt_reopen_allowed(void) {
-    for (int i = 0; i < BT_MAX_DEVICES; ++i) {
-        if (s_devices[i].address && s_devices[i].last_ev_type != 0x19) return false;
-    }
-    return true;
-}
-
-static void bt_reopen_poll(uint64_t now_us) {
-    if (s_reopen_at_us == 0 || now_us < s_reopen_at_us) return;
-    s_reopen_at_us = 0;
-    if (!bt_reopen_allowed()) return;
-    daemon_log(LOG_LEVEL_INFO, "DualSense BT: opening /dev/bt again after a connection without input");
-
-    // The virtual pads stay: the player keeps the account, and a reconnection does not create a new one
-    static BtDevice kept[BT_MAX_DEVICES];
-    memcpy(kept, s_devices, sizeof(kept));
-    for (int i = 0; i < BT_MAX_DEVICES; ++i) s_devices[i].vpad_slot = -1;
-    bt_driver_shutdown();
-    int rc = bt_driver_init();
-    for (int i = 0; i < BT_MAX_DEVICES; ++i) {
-        if (!kept[i].address || kept[i].vpad_slot < 0) continue;
-        if (rc == 0) s_devices[i] = kept[i];
-        else vpad_slot_close(kept[i].vpad_slot);
-    }
-    daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "DualSense BT: /dev/bt opened again (rc=%d)", rc);
-}
-
-// Logs every kernel event except 0x1F (one per input report), to see what arrives when a controller cannot connect
+// Logs every kernel event except 0x1F (one per input report), to see what happens in a connection without input.
+// In Issue #152 event 0x1A (interrupt channel ready) came twice there.
 static void bt_log_event(const uint8_t event[16], uint64_t now_us) {
     static uint8_t  s_count[256];
     static uint64_t s_last_us[256];
@@ -2146,11 +2090,7 @@ void bt_driver_poll_step(void) {
     }
     s_last_poll_step_us = now_us;
 
-    bt_reopen_poll(now_us);
-    if (!s_bt_running) return;
-
     ext_guard_poll(now_us);
-    for (int i = 0; i < BT_MAX_DEVICES; ++i) bt_open_settled(&s_devices[i], now_us);
     bt_check_timeouts();
     speaker_test_poll(now_us);
     disconnect_test_poll(now_us);
@@ -2289,10 +2229,6 @@ void bt_driver_poll_step(void) {
                         existing->output_unsupported = false;
                         existing->last_raw_len = 0;
                         existing->last_ev_type = ev_type;
-                        existing->settle_until_us = 0;
-                        if (ev_type == 0x19 && existing->silent && existing->reports_seen < 10) {
-                            s_reopen_at_us = now_us + BT_REOPEN_DELAY_US;
-                        }
                         if (ev_type == 0x18) bt_link_diag_reset(existing);
                         if (ev_type == 0x19 && existing->connected) {
                             bt_dev_mark_away(existing, now_us);
@@ -2301,10 +2237,6 @@ void bt_driver_poll_step(void) {
                     if (ev_type == 0x19) {
                         continue;
                     }
-                    s_reopen_at_us = 0;
-                } else if (ev_type == 0x1A) {
-                    BtDevice *ready = bt_dev_find(address);
-                    if (ready && ready->settle_until_us != 0) ready->settle_until_us = now_us + BT_SETTLE_US;
                 }
 
                 for (int drain = 0; drain < 8; ++drain) {
@@ -2593,7 +2525,6 @@ int bt_driver_init(void) {
 
 void bt_driver_shutdown(void) {
     s_bt_retries_left = 0;
-    s_reopen_at_us = 0;
     if (!s_bt_running && s_bt_fd < 0 && !s_bt_registered) return;
 
     daemon_log(LOG_LEVEL_INFO, "Shutting down DualSense Bluetooth Subsystem...");
