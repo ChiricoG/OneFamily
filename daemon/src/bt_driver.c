@@ -3196,6 +3196,7 @@ static void speaker_test_poll(uint64_t now_us) {
 #define DS_AUDIO_QUEUE_FRAMES 12u
 #define DS_AUDIO_INTERVAL_US  10000ULL  // 480 samples at 48 kHz
 #define DS_AUDIO_IDLE_US      1500000ULL
+#define DS_AUDIO_SILENCE_US   5000000ULL  // stop after 5 s of pure silence; faster next start still works
 
 typedef int32_t (*of_net_socket_fn)(const char*, int32_t, int32_t, int32_t);
 typedef int32_t (*of_net_setsockopt_fn)(int32_t, int32_t, int32_t, const void*, uint32_t);
@@ -3246,6 +3247,7 @@ static struct {
     uint64_t start_us;
     uint64_t next_send_us;
     uint64_t last_packet_us;
+    uint64_t last_signal_us;
     uint64_t start_retry_us;
     uint64_t pending_target;
     bool     saw_signal;
@@ -3550,6 +3552,7 @@ static bool ds_audio_start(BtDevice *dev, uint64_t now_us) {
     s_audio.start_us = now_us;
     s_audio.next_send_us = now_us;
     s_audio.last_packet_us = now_us;
+    s_audio.last_signal_us = now_us;
     s_audio.pending_target = dev->address;
     s_audio.sent = s_audio.busy = s_audio.dropped = s_audio.errors = 0;
     s_audio.enc_min = s_audio.enc_max = 0;
@@ -3585,6 +3588,12 @@ static void dualsense_audio_stop(const char *reason, bool restore_link) {
     s_audio.address = 0;
     s_audio_address = 0;
     ds_audio_clear_queue();
+    // The last motor/color change may have been cached while no audio frame was sent
+    // (for example just before the silence timeout). Push it through the normal 0x31
+    // report now so motors stop or a pending rumble starts.
+    if (restore_link && dev && dev->connected && dev->capacity_patched) {
+        bt_send_rumble_dev(dev, dev->last_motor_large, dev->last_motor_small, dev->last_color);
+    }
 }
 
 static void ds_audio_receive(uint64_t now_us) {
@@ -3627,6 +3636,7 @@ static void ds_audio_receive(uint64_t now_us) {
         s_audio.q_head = (uint16_t)((s_audio.q_head + 1u) % DS_AUDIO_QUEUE_FRAMES);
         s_audio.q_count++;
         s_audio.last_packet_us = now_us;
+        if (any) s_audio.last_signal_us = now_us;
     }
 }
 
@@ -3669,9 +3679,11 @@ static void dualsense_audio_poll(uint64_t now_us) {
         dualsense_audio_stop("device gone", false);
         return;
     }
-    // Keep the stream alive while the game keeps writing PADSPK, even if it writes silence:
-    // stopping on a quiet gap makes the first syllable after it late or clipped.
-    if (now_us - s_audio.last_packet_us > DS_AUDIO_IDLE_US) {
+    // Stop after 5 s of pure silence or when the game stops writing PADSPK. GTA V keeps the
+    // port open and writes zeros for the rest of the game, so the audio stream must end by
+    // itself; the normal 0x31 report path then handles vibration without holding the fast link.
+    if (now_us - s_audio.last_packet_us > DS_AUDIO_IDLE_US ||
+        now_us - s_audio.last_signal_us > DS_AUDIO_SILENCE_US) {
         dualsense_audio_stop("silent", true);
         return;
     }
