@@ -2,15 +2,37 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
-## [Unreleased]
+## [v1.2.5-beta8] - Pre-release (2026-12-29)
+
+> On firmware 9.00 a newly paired DualSense works at once, and games can play sound on its speaker (optional). Also fixes eight problems in the way controllers are connected. The pairing fix and the audio were tested on consoles by the community. This exact build was checked with host tests only.
+
+### DualSense Connected Without Input ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125), [#152](https://github.com/ChiricoG/OneFamily/issues/152), [#154](https://github.com/ChiricoG/OneFamily/issues/154))
+The pairing test of beta7 worked for everyone who ran it: @MaCHeaMaRoBi and @olvlid007 on FW 9.00, @IceBorz on FW 14.02.
+- **Firmware 9.00**: The fix is now on by default. No file is needed.
+- **Other Firmwares**: Still off. Create the empty file `/data/onefamily/pairing.test` while OneFamily is running to turn it on until the PS4 restarts.
+- **Crash Guard**: If the console stops within 30 seconds after the fix is applied, the next start goes without it, so a crash cannot repeat itself at every start.
+- **Turn It Off**: Write `dualsense_pairing_fix = 0` in `/data/onefamily/onefamily.ini`. The original kernel code is restored within a few seconds.
+- **Limit**: The change applies to all Bluetooth controllers of the PS4. Pairing a DualShock 4 with the fix on has not been checked yet.
 
 ### DualSense Speaker Audio ([#154](https://github.com/ChiricoG/OneFamily/issues/154))
-Game and call audio can now play through the DualSense speaker over Bluetooth on firmware 9.00. Checked on a PS4 Slim with GTA V phone calls.
-- **GoldHEN Plugin**: `onefamily_audio_tap.prx` hooks `sceAudioOutOpen`, `sceAudioOutOutput`, `sceAudioOutOutputs` and `sceAudioOutClose` in the running game and taps only the controller-speaker port (`PADSPK`, port type 4). It converts the game's PCM to 48 kHz stereo S16LE and sends 10 ms frames over loopback UDP to the daemon. TV audio and headsets are untouched. Built with the vendored MIT-licensed GoldHEN Plugins SDK.
-- **Daemon Stream**: The daemon encodes the frames with the console's `libSceOpusCeltEnc` (48 kHz stereo, 160 kbit/s hard CBR, 200-byte frames), switches the Bluetooth link to its fast audio mode on FW 9.00, and streams DualSense output report `0x36` at 100 reports/s while raising the FW 9.00 link capacity only for the duration of each report. The link is restored when the game stops sending speaker audio.
-- **Speaker Path**: Uses the firmware speaker volume window (`0x3D..0x64`) and speaker pre-gain `3`, follows the existing `dualsense_speaker_volume` setting (`0` mutes), keeps the stream alive across short silent gaps, stops after 5 s of pure silence, and sends at a true 10 ms cadence by fast-polling while audio is active. When the stream stops, the cached motor/lightbar state is sent again through the normal `0x31` report. While streaming, vibration, adaptive triggers, lightbar, brightness and player LEDs are carried in the `0x90` state block of report `0x36` so controller effects keep working, with motor power attenuation explicitly cleared so rumble keeps full strength.
-- **Companion App**: Installs the bundled plugin to `/data/GoldHEN/plugins/onefamily_audio_tap.prx` and registers it under `[default]` in `/data/GoldHEN/plugins.ini` only on FW 9.00 and only while Speaker Volume is above 0; changing Speaker Volume to Muted removes the plugin entry, and raising it again re-registers it. The setup/update page shows the result and the Speaker Volume row now describes game audio.
-- **Requirements and Limits**: FW 9.00 with GoldHEN Plugin Loader enabled. Only port type 4 is tapped; games that build in the controller speaker themselves are not affected and their own audio still works. Stereo PADSPK sources are passed as stereo; only games tested on FW 9.00 with GTA V phone calls have been verified on console.
+By @MaCHeaMaRoBi, who wrote it and tested it on a PS4 Slim with FW 9.00 and GTA V. Sounds that a game sends to the controller speaker, such as phone calls, play on the DualSense over Bluetooth.
+- **How to Turn It On**: It is **off by default** and needs FW 9.00. Companion App > Controllers > DualSense settings > **Game Audio**. Plugins must be on in the GoldHEN settings. Then restart the game.
+- **GoldHEN Plugin**: `onefamily_audio_tap.prx` reads only the controller speaker sound of the running game (`PADSPK`) and passes it to OneFamily inside the console. TV sound and headsets are not touched. The app copies it to `/data/GoldHEN/plugins` and adds it to `plugins.ini` when Game Audio is turned on, and takes it out of the list when it is turned off. A line that you commented out yourself stays that way after an update.
+- **Stream**: OneFamily encodes the sound with the Opus encoder of the PS4 and sends it 100 times per second (report `0x36`), together with vibration, triggers and lights. After 5 seconds of silence the normal connection comes back.
+- **Speaker Volume**: Now changes the volume of Game Audio.
+- **Not Tested**: Other games, other firmwares, two DualSense controllers.
+
+### Fixed
+Found by checking the connection code of all controllers with simulated devices, not from reports.
+- **Controllers That Only Return Errors**: They are paused for 15 seconds, as intended. Before, OneFamily tried again without a pause and could show about 60 messages per minute.
+- **Slow Generic Controllers**: A controller that does not describe itself at the first request is asked again. Before, it was ignored until it was unplugged.
+- **Controllers With Several Interfaces**: The gamepad is found also when it is not the first interface.
+- **Last Buttons Missing**: Reports longer than one USB packet are read completely.
+- **Controllers That Also Act as a Keyboard**: All their keyboard parts are taken over, not only one. This may help the MSI GC300 ([#151](https://github.com/ChiricoG/OneFamily/issues/151)), to be confirmed.
+- **Keyboards and Headsets**: Their media keys are left to the PS4.
+- **More DualSense Controllers Than Players**: OneFamily tries again every 2.5 seconds, not at every input report.
+- **Log**: Keyboards and devices that cannot be used no longer fill it.
+- **Companion App**: The first image is always drawn in the right screen buffer.
 
 ## [v1.2.5-beta7] - Pre-release (2026-12-29)
 

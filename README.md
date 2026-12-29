@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.2.5--beta7-blueviolet?style=for-the-badge" alt="Version v1.2.5-beta7"/>
+  <img src="https://img.shields.io/badge/Version-v1.2.5--beta8-blueviolet?style=for-the-badge" alt="Version v1.2.5-beta8"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -87,7 +87,7 @@ It has two parts:
 **DualSense over Bluetooth (firmware 9.00 and later)**
 - Buttons, sticks, triggers and touchpad click on every supported firmware.
 - With **Extended mode**: vibration, touchpad, motion sensors, lightbar, player lights, battery level and adaptive triggers (*Hair Trigger*, *Continuous Resistance*, *Vibration / Bow*, *End-Stop Resistance*). See [the firmware table](#dualsense-and-firmware).
-- **Speaker audio (FW 9.00):** with the bundled GoldHEN plugin `onefamily_audio_tap.prx` enabled, games can play controller-speaker audio (for example phone calls in GTA V) through the DualSense speaker. The Companion App installs the plugin and adds it to `/data/GoldHEN/plugins.ini` on FW 9.00 while Speaker Volume is above 0 (Muted turns it off). Tested on FW 9.00 with GTA V; other firmwares and games are not tested yet. Details in [#154](https://github.com/ChiricoG/OneFamily/issues/154).
+- **Game audio (firmware 9.00, optional):** sounds that a game sends to the controller speaker, for example phone calls in GTA V, play on the DualSense. It is off by default: turn on **Game Audio** in the DualSense settings of the Companion App and plugins in the GoldHEN settings, then restart the game. Tested with GTA V only ([#154](https://github.com/ChiricoG/OneFamily/issues/154)).
 
 **Companion App**
 - **Setup:** installs the daemon and adds it to the GoldHEN AutoRun list. After an update it replaces the old daemon and keeps your settings.
@@ -194,6 +194,7 @@ The app writes its settings to `/data/onefamily/onefamily.ini`. These are only i
 | `mode` | User of the controllers: `auto` (default), `merge` (always the first user), `secondary` (second user) |
 | `multi_usb` | `1` (default) for up to 4 USB controllers, `0` for one |
 | `disable_speaker` | `1` turns off the speaker of USB PS4 controllers. Default `0` |
+| `dualsense_pairing_fix` | `1` (default) for a DualSense that works right after pairing, on firmware 9.00. `0` turns the fix off |
 
 Every controller can also have its own file, `/data/onefamily/controllers/<VID>_<PID>.ini`. The Buttons page of the app writes it. For controllers that are not generic it has one line per changed button, for example `l3 = touchpad` or `share = none`.
 
@@ -211,9 +212,13 @@ Open the Companion App: if OneFamily is not running, it shows what is missing. T
 
 ### DualSense connects, but no buttons respond
 
-This is a known problem, not solved yet ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)): sometimes the controller connects and then sends nothing. It is more frequent when it connects while the console is still starting.
+Sometimes the controller connects and then sends nothing ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)).
 
-Hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.
+**Right after pairing:**
+- **Firmware 9.00:** fixed since v1.2.5-beta8, nothing to do.
+- **Other firmwares:** the fix is still a test. While OneFamily is running, create the empty file `/data/onefamily/pairing.test` by FTP and wait for the message, then remove the DualSense from the Bluetooth devices and pair it again. It lasts until the PS4 restarts. It worked on firmware 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152)). It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
+
+**When it reconnects:** this can be a separate problem, not solved yet. Hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.
 
 ### DualSense stays in Safe Mode even when Extended is saved
 
@@ -309,6 +314,9 @@ The compiled binaries will be output to:
 
 - **[Diram1x](https://github.com/Diramix)**: **Special thanks** for the pioneering research on PS4 Bluetooth allowlist patching and DualSense wireless HID communication, which inspired and served as the technical foundation for OneFamily's native Bluetooth DualSense integration.
 - **[pedrond654](https://github.com/pedrond654)**: PS2 adapter support for two controllers.
+- **[MaCHeaMaRoBi](https://github.com/MaCHeaMaRoBi)**: DualSense speaker audio, and the analysis of the pairing problem on firmware 9.00.
+- **[ezecernadas](https://github.com/ezecernadas)**: found where the pairing problem happens in the kernel.
+- **[GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK)** (MIT): used by the game audio plugin.
 - **AnyPad-PS4** (Vld439 / elmonomalvad0): basis of the generic HID support.
 - **[Lucide](https://lucide.dev)**: icons of the Companion App.
 - Everyone who tests the pre-releases and sends logs in the issues.
