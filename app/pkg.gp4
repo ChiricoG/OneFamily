@@ -27,14 +27,6 @@
 		<file targ_path="assets/fonts/font.ttf" orig_path="assets/fonts/font.ttf" />
 		<file targ_path="assets/images/bg_native.png" orig_path="assets/images/bg_native.png" />
 		<file targ_path="assets/icons/xbox_logo.png" orig_path="assets/icons/xbox_logo.png" />
-		<file targ_path="assets/icons/icon_gear.png" orig_path="assets/icons/icon_gear.png" />
-		<file targ_path="assets/icons/icon_info.png" orig_path="assets/icons/icon_info.png" />
-		<file targ_path="assets/icons/icon_save.png" orig_path="assets/icons/icon_save.png" />
-		<file targ_path="assets/icons/card_icon_mode.png" orig_path="assets/icons/card_icon_mode.png" />
-		<file targ_path="assets/icons/card_icon_guide.png" orig_path="assets/icons/card_icon_guide.png" />
-		<file targ_path="assets/icons/card_icon_deadzone.png" orig_path="assets/icons/card_icon_deadzone.png" />
-		<file targ_path="assets/icons/card_icon_swap.png" orig_path="assets/icons/card_icon_swap.png" />
-		<file targ_path="assets/icons/card_icon_rumble.png" orig_path="assets/icons/card_icon_rumble.png" />
 		<file targ_path="assets/icons/btn_arrows.png" orig_path="assets/icons/btn_arrows.png" />
 		<file targ_path="assets/icons/btn_cross_blue.png" orig_path="assets/icons/btn_cross_blue.png" />
 		<file targ_path="assets/icons/btn_options.png" orig_path="assets/icons/btn_options.png" />
@@ -54,7 +46,39 @@
 		<file targ_path="assets/icons/btn_dpad_down.png" orig_path="assets/icons/btn_dpad_down.png" />
 		<file targ_path="assets/icons/btn_dpad_left.png" orig_path="assets/icons/btn_dpad_left.png" />
 		<file targ_path="assets/icons/btn_dpad_right.png" orig_path="assets/icons/btn_dpad_right.png" />
-		<file targ_path="assets/icons/card_icon_remap.png" orig_path="assets/icons/card_icon_remap.png" />
+		<file targ_path="assets/fonts/font_semibold.ttf" orig_path="assets/fonts/font_semibold.ttf" />
+		<file targ_path="assets/THIRD_PARTY_LICENSES.txt" orig_path="assets/THIRD_PARTY_LICENSES.txt" />
+		<file targ_path="assets/icons/ui_back.png" orig_path="assets/icons/ui_back.png" />
+		<file targ_path="assets/icons/ui_bell.png" orig_path="assets/icons/ui_bell.png" />
+		<file targ_path="assets/icons/ui_bluetooth.png" orig_path="assets/icons/ui_bluetooth.png" />
+		<file targ_path="assets/icons/ui_brightness.png" orig_path="assets/icons/ui_brightness.png" />
+		<file targ_path="assets/icons/ui_buttons.png" orig_path="assets/icons/ui_buttons.png" />
+		<file targ_path="assets/icons/ui_color.png" orig_path="assets/icons/ui_color.png" />
+		<file targ_path="assets/icons/ui_deadzone.png" orig_path="assets/icons/ui_deadzone.png" />
+		<file targ_path="assets/icons/ui_download.png" orig_path="assets/icons/ui_download.png" />
+		<file targ_path="assets/icons/ui_dualsense.png" orig_path="assets/icons/ui_dualsense.png" />
+		<file targ_path="assets/icons/ui_effect.png" orig_path="assets/icons/ui_effect.png" />
+		<file targ_path="assets/icons/ui_fail.png" orig_path="assets/icons/ui_fail.png" />
+		<file targ_path="assets/icons/ui_info.png" orig_path="assets/icons/ui_info.png" />
+		<file targ_path="assets/icons/ui_layout.png" orig_path="assets/icons/ui_layout.png" />
+		<file targ_path="assets/icons/ui_lightbar.png" orig_path="assets/icons/ui_lightbar.png" />
+		<file targ_path="assets/icons/ui_mute.png" orig_path="assets/icons/ui_mute.png" />
+		<file targ_path="assets/icons/ui_next.png" orig_path="assets/icons/ui_next.png" />
+		<file targ_path="assets/icons/ui_offline.png" orig_path="assets/icons/ui_offline.png" />
+		<file targ_path="assets/icons/ui_ok.png" orig_path="assets/icons/ui_ok.png" />
+		<file targ_path="assets/icons/ui_players.png" orig_path="assets/icons/ui_players.png" />
+		<file targ_path="assets/icons/ui_prev.png" orig_path="assets/icons/ui_prev.png" />
+		<file targ_path="assets/icons/ui_refresh.png" orig_path="assets/icons/ui_refresh.png" />
+		<file targ_path="assets/icons/ui_remap.png" orig_path="assets/icons/ui_remap.png" />
+		<file targ_path="assets/icons/ui_settings.png" orig_path="assets/icons/ui_settings.png" />
+		<file targ_path="assets/icons/ui_speaker.png" orig_path="assets/icons/ui_speaker.png" />
+		<file targ_path="assets/icons/ui_swap.png" orig_path="assets/icons/ui_swap.png" />
+		<file targ_path="assets/icons/ui_target.png" orig_path="assets/icons/ui_target.png" />
+		<file targ_path="assets/icons/ui_tester.png" orig_path="assets/icons/ui_tester.png" />
+		<file targ_path="assets/icons/ui_touchpad.png" orig_path="assets/icons/ui_touchpad.png" />
+		<file targ_path="assets/icons/ui_trigger.png" orig_path="assets/icons/ui_trigger.png" />
+		<file targ_path="assets/icons/ui_usb.png" orig_path="assets/icons/ui_usb.png" />
+		<file targ_path="assets/icons/ui_vibration.png" orig_path="assets/icons/ui_vibration.png" />
 		<file targ_path="assets/payload/onefamily.bin" orig_path="assets/payload/onefamily.bin" />
 	</files>
 	<rootdir>

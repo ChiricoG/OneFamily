@@ -66,6 +66,7 @@ public:
     void render_wizard(Scene2D* scene, const InstallResult& res, int frameID);
 
 private:
+    FT_Face fontBrand;
     FT_Face fontTitle;
     FT_Face fontSubtitle;
     FT_Face fontCardTitle;
@@ -78,46 +79,74 @@ private:
     int bg_height;
     PSBackground psBg;
 
-    ImageRGBA xboxLogo;
-    ImageRGBA iconGear;
-    ImageRGBA iconInfo;
-    ImageRGBA iconSave;
-    ImageRGBA iconMode;
-    ImageRGBA iconGuide;
-    ImageRGBA iconDeadzone;
-    ImageRGBA iconSwap;
-    ImageRGBA iconRumble;
-    ImageRGBA iconRemap;
-    ImageRGBA btnArrows;
-    ImageRGBA btnCross;
-    ImageRGBA btnCircle;
-    ImageRGBA btnSquare;
-    ImageRGBA btnTriangle;
-    ImageRGBA btnOptions;
-    ImageRGBA btnShare;
-    ImageRGBA btnPs;
-    ImageRGBA btnTouchpad;
-    ImageRGBA btnL1;
-    ImageRGBA btnR1;
-    ImageRGBA btnL2;
-    ImageRGBA btnR2;
-    ImageRGBA btnL3;
-    ImageRGBA btnR3;
+    // Icons: white shapes, tinted when drawn
+    enum IconId {
+        ICON_SETTINGS, ICON_TESTER, ICON_DUALSENSE, ICON_REMAP, ICON_INFO, ICON_DEADZONE, ICON_TRIGGER, ICON_SWAP,
+        ICON_VIBRATION, ICON_LAYOUT, ICON_BELL, ICON_BACK, ICON_TOUCHPAD, ICON_LIGHTBAR, ICON_COLOR, ICON_BRIGHTNESS,
+        ICON_EFFECT, ICON_TARGET, ICON_PLAYERS, ICON_SPEAKER, ICON_MUTE, ICON_BLUETOOTH, ICON_DOWNLOAD, ICON_OK,
+        ICON_FAIL, ICON_REFRESH, ICON_USB, ICON_BUTTONS, ICON_OFFLINE, ICON_PREV, ICON_NEXT, ICON_COUNT
+    };
+    // Controller buttons, in their own colors
+    enum ButtonId {
+        BTN_CROSS, BTN_CIRCLE, BTN_SQUARE, BTN_TRIANGLE, BTN_L1, BTN_R1, BTN_L2, BTN_R2, BTN_L3, BTN_R3, BTN_OPTIONS,
+        BTN_SHARE, BTN_PS, BTN_TOUCHPAD, BTN_ARROWS, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_COUNT, BTN_NONE = BTN_COUNT
+    };
+    ImageRGBA logo;
+    ImageRGBA icons[ICON_COUNT];
+    ImageRGBA buttons[BTN_COUNT];
+
+    const char* toast;      // message shown in the footer, NULL = none
+
+    // One line of a settings list
+    struct SettingRow {
+        IconId icon;
+        const char* title;
+        const char* desc;
+        std::string value;
+        bool canPrev, canNext;
+        const Color* dot;   // color sample beside the value, or NULL
+        int bar;            // 0..100 = level below the value, -1 = none
+    };
+    struct Hint {
+        ButtonId button, button2;
+        const char* label;
+        bool highlight;
+    };
 
     ImageRGBA load_icon(const char* path);
     void free_icon(ImageRGBA& img);
-    void draw_image(Scene2D* scene, const ImageRGBA& img, int startX, int startY);
+    void draw_image(Scene2D* scene, const ImageRGBA& img, int startX, int startY, const Color* tint = NULL, int opacity = 255);
+    void draw_icon(Scene2D* scene, IconId id, int centerX, int centerY, Color color);
+    void draw_button(Scene2D* scene, ButtonId id, int centerX, int centerY, int opacity = 255);
 
-    void draw_rounded_rect(Scene2D* scene, int x, int y, int w, int h, int r, Color color);
-    void draw_rounded_outline(Scene2D* scene, int x, int y, int w, int h, int r, Color color, int thickness);
+    void draw_panel(Scene2D* scene, int x, int y, int w, int h, int r, Color fill, Color border, int thickness);
+    void draw_card(Scene2D* scene, int x, int y, int w, int h, bool selected = false);
     void draw_circle(Scene2D* scene, int centerX, int centerY, int radius, Color color);
-    void draw_circle_outline(Scene2D* scene, int centerX, int centerY, int radius, Color color, int thickness);
-    void draw_btn_badge(Scene2D* scene, int x, int y, int w, int h, const char* label, bool pressed);
-    void draw_text(Scene2D* scene, const std::string& text, FT_Face face, int startX, int baselineY, Color color);
-    void draw_text_centered(Scene2D* scene, const std::string& text, FT_Face face, int centerX, int baselineY, Color color);
+    void draw_ring(Scene2D* scene, int centerX, int centerY, int radius, int thickness, Color color);
+    void draw_bar(Scene2D* scene, int x, int y, int w, int h, int percent, Color color);
 
+    // Texts are vertically centered on centerY and never wider than maxW
+    int  draw_text(Scene2D* scene, const std::string& text, FT_Face face, int x, int centerY, int maxW, Color color);
+    void draw_text_centered(Scene2D* scene, const std::string& text, FT_Face face, int centerX, int centerY, int maxW, Color color);
+    void draw_paragraph(Scene2D* scene, const std::string& text, FT_Face face, int x, int centerY, int maxW, int lineH, Color color);
+    void draw_text_right(Scene2D* scene, const std::string& text, FT_Face face, int right, int centerY, int maxW, Color color);
+
+    void draw_brand(Scene2D* scene);
+    void draw_page_title(Scene2D* scene, const char* title, const std::string& desc, int maxW);
+    void draw_test_mode(Scene2D* scene, bool active, const char* hint);
+    void draw_card_title(Scene2D* scene, IconId icon, const std::string& title, int x, int y, int w);
+    void draw_stepper(Scene2D* scene, int x, int y, int w, int h, const SettingRow& row, bool selected);
+    void draw_rows(Scene2D* scene, const SettingRow* rows, int count, int selected, int x, int w, int rowH, int stepperW);
+    void draw_footer(Scene2D* scene, IconId icon, const std::string& title, const std::string& desc, Color descColor,
+                     const Hint* hints, int hintCount);
+
+    void render_sidebar(Scene2D* scene, int currentTabId, bool dualsenseConnected, bool hidConnected, const PkgUpdater* updater);
+    void render_settings(Scene2D* scene, const AppConfig& cfg, int selectedCard);
+    void render_stick(Scene2D* scene, int x, int y, int w, int h, const char* title, const char* click, int rawX, int rawY,
+                      bool pressed, int deadzone);
     void render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData& padData, const TesterState& tester);
     void render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard, const HidStatus& status);
     void render_remap(Scene2D* scene, const HidStatus& status, const HidProfile& profile,
                       int selectedRow, const OrbisPadData& padData, bool testMode = false);
+    void render_info(Scene2D* scene, const PkgUpdater* updater);
 };

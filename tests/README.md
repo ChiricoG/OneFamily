@@ -66,3 +66,19 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src tests/app_config.cpp -o /tmp/onefamily-app
 /tmp/onefamily-app
 ```
+
+## Companion App screens
+
+`ui_preview.cpp` draws every screen of the app with the real UI code, also with long names, errors and four controllers, and writes them as PPM images. It fails if texts overlap, are cut or leave the area that every TV shows. It needs FreeType (`libfreetype-dev`) and `stb_image.h` from the SDK.
+
+```sh
+mkdir -p /tmp/onefamily-ui
+g++ -std=c++14 -O2 -w -DGRAPHICS_USES_FONT -DAPP_ROOT='"app"' -Itests/host -Iapp/src -Iapp/src/common -Iinclude \
+    $(pkg-config --cflags freetype2) -idirafter "$OO_PS4_TOOLCHAIN/include" \
+    tests/ui_preview.cpp app/src/ui.cpp app/src/ps_background.cpp app/src/config_manager.cpp \
+    app/src/hid_profile.cpp app/src/common/graphics.cpp \
+    -Wl,--wrap=_ZN7Scene2D8DrawTextEPcP11FT_FaceRec_ii5ColorS3_ -lfreetype -o /tmp/onefamily-preview
+/tmp/onefamily-preview /tmp/onefamily-ui
+```
+
+`scripts/generate_icons.js` generates the icons in `app/assets/icons` from the npm package `lucide-static`.

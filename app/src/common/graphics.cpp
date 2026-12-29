@@ -236,12 +236,12 @@ bool Scene2D::InitFont(FT_Face *face, const char *fontPath, int fontSize)
 	
 	rc = FT_New_Face(this->ftLib, fontPath, 0, face);
 	
-	if(rc < 0)
+	if(rc != 0) // FreeType errors are positive
 		return false;
 
 	rc = FT_Set_Pixel_Sizes(*face, 0, fontSize);
 	
-	if(rc < 0)
+	if(rc != 0) // FreeType errors are positive
 		return false;
 	
 	return true;
@@ -266,29 +266,6 @@ void Scene2D::DrawPixel(int x, int y, Color color)
 	{
 		((uint32_t *)this->frameBuffers[this->activeFrameBufferIdx])[pixel] = encodedColor;
 	}
-}
-
-void Scene2D::DrawPixelBlend(int x, int y, Color color, uint8_t alpha)
-{
-	if (x < 0 || x >= this->width || y < 0 || y >= this->height || alpha == 0) return;
-	int pixel = (y * this->width) + x;
-	uint32_t* fb = this->ramBackBuffer ? this->ramBackBuffer : (this->frameBuffers ? (uint32_t*)this->frameBuffers[this->activeFrameBufferIdx] : NULL);
-	if (!fb) return;
-	if (alpha >= 255) {
-		fb[pixel] = 0x80000000 | (color.r << 16) | (color.g << 8) | color.b;
-		return;
-	}
-	uint32_t bg = fb[pixel];
-	uint32_t bgR = (bg >> 16) & 0xFF;
-	uint32_t bgG = (bg >> 8) & 0xFF;
-	uint32_t bgB = bg & 0xFF;
-	
-	uint32_t invA = 255 - alpha;
-	uint32_t outR = (color.r * alpha + bgR * invA) / 255;
-	uint32_t outG = (color.g * alpha + bgG * invA) / 255;
-	uint32_t outB = (color.b * alpha + bgB * invA) / 255;
-	
-	fb[pixel] = 0x80000000 | (outR << 16) | (outG << 8) | outB;
 }
 
 void Scene2D::DrawRectangle(int x, int y, int w, int h, Color color)

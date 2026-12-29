@@ -66,7 +66,19 @@ public:
 	void FrameBufferFill(Color color);
 	
 	void DrawPixel(int x, int y, Color color);
-	void DrawPixelBlend(int x, int y, Color color, uint8_t alpha);
+	// Inline: called for every pixel of texts, icons and round corners
+	inline void DrawPixelBlend(int x, int y, Color color, uint8_t alpha)
+	{
+		if ((unsigned)x >= (unsigned)this->width || (unsigned)y >= (unsigned)this->height || alpha == 0) return;
+		uint32_t* fb = GetActiveFrameBuffer();
+		if (!fb) return;
+		uint32_t* p = fb + y * this->width + x;
+		uint32_t a = alpha + (alpha >> 7), invA = 256 - a, bg = *p; // 0..256: a shift instead of a division
+		uint32_t r = (color.r * a + ((bg >> 16) & 0xFF) * invA) >> 8;
+		uint32_t g = (color.g * a + ((bg >> 8) & 0xFF) * invA) >> 8;
+		uint32_t b = (color.b * a + (bg & 0xFF) * invA) >> 8;
+		*p = 0x80000000 | (r << 16) | (g << 8) | b;
+	}
 	void DrawRectangle(int x, int y, int w, int h, Color color);
 	void CopyToActiveBuffer(const uint32_t* srcPixels);
 	

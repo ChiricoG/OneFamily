@@ -181,8 +181,10 @@ void PSBackground::render_particles(uint32_t* fb, int width, int height) {
 void PSBackground::render(Scene2D* scene, const uint32_t* baseWallpaper) {
     if (!scene) return;
 
-    // Safety fallback if RAM canvas allocation failed
-    if (!m_canvas) {
+    // Draw straight into the back buffer: it is system RAM too, and this saves a copy of the whole screen.
+    // m_canvas is only needed when that buffer could not be allocated.
+    uint32_t* canvas = scene->GetBackBuffer() ? scene->GetBackBuffer() : m_canvas;
+    if (!canvas) {
         if (baseWallpaper) {
             scene->CopyToActiveBuffer(baseWallpaper);
         }
@@ -191,11 +193,11 @@ void PSBackground::render(Scene2D* scene, const uint32_t* baseWallpaper) {
 
     // 1. Copy base wallpaper to RAM canvas (system RAM heap, L1/L2 cached!)
     if (baseWallpaper) {
-        memcpy(m_canvas, baseWallpaper, 1920 * 1080 * 4);
+        memcpy(canvas, baseWallpaper, 1920 * 1080 * 4);
     } else {
         // Clear to PlayStation dark slate blue
         for (int i = 0; i < 1920 * 1080; i++) {
-            m_canvas[i] = 0x800A182D;
+            canvas[i] = 0x800A182D;
         }
     }
 
@@ -205,7 +207,7 @@ void PSBackground::render(Scene2D* scene, const uint32_t* baseWallpaper) {
 
         // 2. Render XMB Ribbon Waves directly into RAM canvas (ultra-fast, zero uncached VRAM reads)
         // Wave 1: Primary Vibrant Cyan-Blue Wave (lively, elegant pace)
-        render_ribbon(m_canvas, w, h,
+        render_ribbon(canvas, w, h,
                       640.0f,               // baseY
                       60.0f, 32.0f,         // amp1, amp2
                       0.00314f, 0.00628f,   // freq1, freq2
@@ -215,7 +217,7 @@ void PSBackground::render(Scene2D* scene, const uint32_t* baseWallpaper) {
                       36);                  // thickness
 
         // Wave 2: Secondary Deep Royal Blue Wave (intertwining counter-motion)
-        render_ribbon(m_canvas, w, h,
+        render_ribbon(canvas, w, h,
                       705.0f,               // baseY
                       48.0f, 35.0f,         // amp1, amp2
                       0.00260f, 0.00520f,   // freq1, freq2
@@ -225,7 +227,7 @@ void PSBackground::render(Scene2D* scene, const uint32_t* baseWallpaper) {
                       44);                  // thickness
 
         // Wave 3: Subtle High-Altitude Electric Glow
-        render_ribbon(m_canvas, w, h,
+        render_ribbon(canvas, w, h,
                       535.0f,               // baseY
                       36.0f, 22.0f,         // amp1, amp2
                       0.00380f, 0.00750f,   // freq1, freq2
@@ -235,9 +237,9 @@ void PSBackground::render(Scene2D* scene, const uint32_t* baseWallpaper) {
                       28);                  // thickness
 
         // 3. Render Floating Light Particles / Bokeh Sparkles
-        render_particles(m_canvas, w, h);
+        render_particles(canvas, w, h);
     }
 
-    // 4. Single fast streaming copy from RAM canvas to active video display buffer
-    scene->CopyToActiveBuffer(m_canvas);
+    // 4. Without a back buffer: one copy from the RAM canvas to the display buffer
+    if (canvas != scene->GetBackBuffer()) scene->CopyToActiveBuffer(canvas);
 }

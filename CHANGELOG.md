@@ -2,6 +2,24 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [Unreleased]
+
+> New look for the Companion App. Checked on Linux with images of every screen, not on a console.
+
+### Changed
+- **Companion App Layout**: Every page uses the same margins, header, footer and card style. All settings are visible without scrolling, in the Settings page (8) and in the DualSense page (9).
+- **Input Tester**: Shows the D-pad, the action buttons, Share, Options, PS and the touchpad click, not only sticks and triggers.
+- **Clearer Texts**: Shorter descriptions, one icon style ([Lucide](https://lucide.dev)), semibold titles (Montserrat) and a darker wallpaper.
+- **Faster Drawing**: One full-screen copy less per frame.
+
+### Fixed
+- The update badge was hidden behind the Test Mode card.
+- The download progress bar was longer than its card.
+- Confirmation messages covered the drift result and the vibration test. They are now in the footer.
+- Descriptions and values overlapped in the DualSense page, and the logo text overlapped the Input Tester and Remap pages.
+- After an update, the setup page said that the settings had been replaced with defaults. They are kept. It also said "completed" when a step had failed.
+- The app now uses the regular font if a font file cannot be loaded.
+
 ## [v1.2.5-beta4] - Pre-release (2026-12-29)
 
 > Fixes from a full review of the code. Checked with host tests only, not on a console.
