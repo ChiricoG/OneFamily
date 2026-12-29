@@ -68,6 +68,8 @@ typedef struct {
     uint64_t away_since;      // timestamp when pad went silent during grace period
     uint64_t last_output_time;// timestamp of last sent output report (rumble / keep-alive)
     uint8_t  last_color[3];   // cached current lightbar color for keep-alive reports
+    uint8_t  last_motor_large; // latest rumble values for audio reports / keep-alive
+    uint8_t  last_motor_small;
     uint32_t reports_seen;
     uint32_t decode_drops;
     uint8_t  last_drop_len;
@@ -2725,10 +2727,138 @@ int bt_driver_connected_count(void) {
     return count;
 }
 
+// Fills the effect state shared by the 78-byte 0x31 report and the 0x90 state block of audio report 0x36.
+// The caller has already zero-filled the state block and, for audio reports, set the speaker/audio fields.
+static void bt_fill_effect_state(uint8_t *state, BtDevice *dev, uint8_t large, uint8_t small, const uint8_t color[3]) {
+    state[0] |= 0x03 | 0x0C;       // Enable motors (0x03) + Trigger effects (0x0C)
+    state[1] |= 0x04 | 0x10;       // Lightbar Control Enable (0x04) | Player Indicator Enable (0x10)
+    state[2] = small;              // Weak motor
+    state[3] = large;              // Strong motor
+
+    // 1. Adaptive Trigger Effects (calibrated physical presets for DualSense Simple Modes)
+    int trig = g_daemon_config.dualsense_trigger_mode;
+    int target = g_daemon_config.dualsense_trigger_target; // 0=Both, 1=R2 Only, 2=L2 Only
+    uint8_t eff[4] = { 0x05, 0x00, 0x00, 0x00 };
+    if (trig == 1) {
+        // Hair Trigger: firm snap click between ~12% (0x20) and ~31% (0x50) of travel at full strength (0xFF)
+        eff[0] = 0x02; eff[1] = 0x20; eff[2] = 0x50; eff[3] = 0xFF;
+    } else if (trig == 2) {
+        // Continuous Resistance: medium resistance (100/255 = 0x64) over the full travel
+        eff[0] = 0x01; eff[1] = 0x00; eff[2] = 0x64; eff[3] = 0x00;
+    } else if (trig == 3) {
+        // Vibration / Pulsation: 12 Hz (0x0C) frequency, amplitude 200/255 (0xC8)
+        eff[0] = 0x06; eff[1] = 0x0C; eff[2] = 0xC8; eff[3] = 0x00;
+    } else if (trig == 4) {
+        // End-Stop Resistance: hard tactile wall starting at ~63% (0xA0) at maximum force (0xFF)
+        eff[0] = 0x01; eff[1] = 0xA0; eff[2] = 0xFF; eff[3] = 0x00;
+    }
+
+    if (trig > 0 && (target == 0 || target == 1)) {
+        state[10] = eff[0]; state[11] = eff[1]; state[12] = eff[2]; state[13] = eff[3];
+    } else {
+        state[10] = 0x05;
+    }
+
+    if (trig > 0 && (target == 0 || target == 2)) {
+        state[21] = eff[0]; state[22] = eff[1]; state[23] = eff[2]; state[24] = eff[3];
+    } else {
+        state[21] = 0x05;
+    }
+
+    // 2. LED Brightness
+    int br = g_daemon_config.dualsense_brightness;
+    if (br > 0 && br <= 2) {
+        state[38] |= 0x01;          // Player indicator brightness control enable
+        state[42] = (uint8_t)br;    // 0=High, 1=Medium, 2=Low
+    }
+
+    // 3. Player Indicator LEDs
+    int p_led = g_daemon_config.dualsense_player_leds;
+    if (p_led == 1) {
+        state[43] = 0x1F; // All 5 LEDs On
+    } else if (p_led == 2) {
+        state[43] = 0x00; // Off
+    } else {
+        // Dynamic Player Slot (1..4)
+        int slot = vpad_get_assigned_slot_num(dev->vpad_slot);
+        if (slot == 2) {
+            state[43] = 0x0A; // Player 2: 2 LEDs
+        } else if (slot == 3) {
+            state[43] = 0x15; // Player 3: 3 LEDs
+        } else if (slot == 4) {
+            state[43] = 0x1B; // Player 4: 4 LEDs
+        } else {
+            state[43] = 0x04; // Player 1: Center LED
+        }
+    }
+
+    // 4. Lightbar RGB
+    int lb_mode = g_daemon_config.dualsense_lightbar_mode;
+    if (lb_mode == 1) {
+        // Static Color
+        static const uint8_t static_colors[6][3] = {
+            { 0, 112, 209 },  // 0: PlayStation Blue
+            { 255, 0, 0 },    // 1: Red
+            { 0, 255, 0 },    // 2: Green
+            { 128, 0, 255 },  // 3: Purple
+            { 0, 255, 255 },  // 4: Cyan
+            { 255, 255, 255 } // 5: White
+        };
+        int c_idx = g_daemon_config.dualsense_lightbar_color;
+        if (c_idx < 0 || c_idx > 5) c_idx = 0;
+        state[44] = static_colors[c_idx][0];
+        state[45] = static_colors[c_idx][1];
+        state[46] = static_colors[c_idx][2];
+    } else if (lb_mode == 2) {
+        // Battery Indicator
+        if (dev->battery_pct > 60) {
+            state[44] = 0; state[45] = 255; state[46] = 0; // Green
+        } else if (dev->battery_pct >= 20) {
+            state[44] = 255; state[45] = 200; state[46] = 0; // Yellow
+        } else {
+            state[44] = 255; state[45] = 0; state[46] = 0; // Red
+        }
+    } else if (lb_mode == 3) {
+        // Off
+        state[44] = 0;
+        state[45] = 0;
+        state[46] = 0;
+    } else {
+        // Mode 0: Game Sync
+        if (color && (color[0] || color[1] || color[2])) {
+            state[44] = color[0];
+            state[45] = color[1];
+            state[46] = color[2];
+        } else if (dev->last_color[0] || dev->last_color[1] || dev->last_color[2]) {
+            state[44] = dev->last_color[0];
+            state[45] = dev->last_color[1];
+            state[46] = dev->last_color[2];
+        } else {
+            state[44] = 0;
+            state[45] = 112;
+            state[46] = 209; // Default PlayStation Blue
+        }
+    }
+}
+
 static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, const uint8_t color[3]) {
     if (!dev || !dev->connected || s_bt_fd < 0 || !dev->address) return;
     if (g_daemon_config.dualsense_bt_mode == 0 || dev->output_unsupported || !dev->capacity_patched) return;
-    if (dev->address == s_spk_address || dev->address == s_audio_address) return;
+    if (dev->address == s_spk_address) return;
+    if (dev->address == s_audio_address) {
+        // While an audio stream is active, carry these in the 0x36 report's 0x90 state block instead of
+        // sending a competing 0x31 report. The next audio frame picks them up.
+        if (bt_driver_audio_active()) {
+            dev->last_motor_large = large;
+            dev->last_motor_small = small;
+            if (color && (color[0] || color[1] || color[2])) {
+                dev->last_color[0] = color[0];
+                dev->last_color[1] = color[1];
+                dev->last_color[2] = color[2];
+            }
+        }
+        return;
+    }
 
     dev->last_output_time = daemon_sys_time_us();
     if (color && (color[0] || color[1] || color[2])) {
@@ -2750,115 +2880,7 @@ static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, cons
         out[41] = 0x02;
         out[44] = 0x02;
     } else {
-        out[3] = 0x03 | 0x0C;       // Enable motors (0x03) + Trigger effects (0x0C) - Audio routing isolated to USB
-        out[4] = 0x14;              // Player Indicator Control Enable (0x10) | Lightbar Control Enable (0x04)
-        out[5] = small;             // Weak motor
-        out[6] = large;             // Strong motor
-
-        // 1. Adaptive Trigger Effects (calibrated physical presets for DualSense Simple Modes)
-        int trig = g_daemon_config.dualsense_trigger_mode;
-        int target = g_daemon_config.dualsense_trigger_target; // 0=Both, 1=R2 Only, 2=L2 Only
-        uint8_t eff[4] = { 0x05, 0x00, 0x00, 0x00 };
-        if (trig == 1) {
-            // Hair Trigger: firm snap click between ~12% (0x20) and ~31% (0x50) of travel at full strength (0xFF)
-            eff[0] = 0x02; eff[1] = 0x20; eff[2] = 0x50; eff[3] = 0xFF;
-        } else if (trig == 2) {
-            // Continuous Resistance: medium resistance (100/255 = 0x64) over the full travel
-            eff[0] = 0x01; eff[1] = 0x00; eff[2] = 0x64; eff[3] = 0x00;
-        } else if (trig == 3) {
-            // Vibration / Pulsation: 12 Hz (0x0C) frequency, amplitude 200/255 (0xC8)
-            eff[0] = 0x06; eff[1] = 0x0C; eff[2] = 0xC8; eff[3] = 0x00;
-        } else if (trig == 4) {
-            // End-Stop Resistance: hard tactile wall starting at ~63% (0xA0) at maximum force (0xFF)
-            eff[0] = 0x01; eff[1] = 0xA0; eff[2] = 0xFF; eff[3] = 0x00;
-        }
-
-        if (trig > 0 && (target == 0 || target == 1)) {
-            out[13] = eff[0]; out[14] = eff[1]; out[15] = eff[2]; out[16] = eff[3];
-        } else {
-            out[13] = 0x05;
-        }
-
-        if (trig > 0 && (target == 0 || target == 2)) {
-            out[24] = eff[0]; out[25] = eff[1]; out[26] = eff[2]; out[27] = eff[3];
-        } else {
-            out[24] = 0x05;
-        }
-
-        // 2. LED Brightness
-        int br = g_daemon_config.dualsense_brightness;
-        if (br > 0 && br <= 2) {
-            out[41] = 0x01;         // Player indicator brightness control enable
-            out[45] = (uint8_t)br;  // 0=High, 1=Medium, 2=Low
-        }
-
-        // 3. Player Indicator LEDs (out[46])
-        int p_led = g_daemon_config.dualsense_player_leds;
-        if (p_led == 1) {
-            out[46] = 0x1F; // All 5 LEDs On
-        } else if (p_led == 2) {
-            out[46] = 0x00; // Off
-        } else {
-            // Dynamic Player Slot (1..4)
-            int slot = vpad_get_assigned_slot_num(dev->vpad_slot);
-            if (slot == 2) {
-                out[46] = 0x0A; // Player 2: 2 LEDs
-            } else if (slot == 3) {
-                out[46] = 0x15; // Player 3: 3 LEDs
-            } else if (slot == 4) {
-                out[46] = 0x1B; // Player 4: 4 LEDs
-            } else {
-                out[46] = 0x04; // Player 1: Center LED
-            }
-        }
-
-        // 4. Lightbar RGB (out[47..49])
-        int lb_mode = g_daemon_config.dualsense_lightbar_mode;
-        if (lb_mode == 1) {
-            // Static Color
-            static const uint8_t static_colors[6][3] = {
-                { 0, 112, 209 },  // 0: PlayStation Blue
-                { 255, 0, 0 },    // 1: Red
-                { 0, 255, 0 },    // 2: Green
-                { 128, 0, 255 },  // 3: Purple
-                { 0, 255, 255 },  // 4: Cyan
-                { 255, 255, 255 } // 5: White
-            };
-            int c_idx = g_daemon_config.dualsense_lightbar_color;
-            if (c_idx < 0 || c_idx > 5) c_idx = 0;
-            out[47] = static_colors[c_idx][0];
-            out[48] = static_colors[c_idx][1];
-            out[49] = static_colors[c_idx][2];
-        } else if (lb_mode == 2) {
-            // Battery Indicator
-            if (dev->battery_pct > 60) {
-                out[47] = 0; out[48] = 255; out[49] = 0; // Green
-            } else if (dev->battery_pct >= 20) {
-                out[47] = 255; out[48] = 200; out[49] = 0; // Yellow
-            } else {
-                out[47] = 255; out[48] = 0; out[49] = 0; // Red
-            }
-        } else if (lb_mode == 3) {
-            // Off
-            out[47] = 0;
-            out[48] = 0;
-            out[49] = 0;
-        } else {
-            // Mode 0: Game Sync
-            if (color && (color[0] || color[1] || color[2])) {
-                out[47] = color[0];
-                out[48] = color[1];
-                out[49] = color[2];
-            } else if (dev->last_color[0] || dev->last_color[1] || dev->last_color[2]) {
-                out[47] = dev->last_color[0];
-                out[48] = dev->last_color[1];
-                out[49] = dev->last_color[2];
-            } else {
-                out[47] = 0;
-                out[48] = 112;
-                out[49] = 209; // Default PlayStation Blue
-            }
-        }
+        bt_fill_effect_state(out + 3, dev, large, small, color);
     }
 
     // Compute CRC32 checksum for Bluetooth output packet
@@ -3353,13 +3375,18 @@ static bool ds_audio_opus_load(void) {
         daemon_log(LOG_LEVEL_WARN, "DualSense audio: Opus symbols missing");
         return false;
     }
+    int sz = ((of_opus_getsize_fn)gs)(2);
+    if (sz <= 0 || sz > (int)sizeof(s_audio.opus_state)) {
+        daemon_log(LOG_LEVEL_WARN, "DualSense audio: Opus state size %d exceeds %u bytes",
+                   sz, (unsigned)sizeof(s_audio.opus_state));
+        return false;
+    }
     s_audio.p_getsize = gs;
     s_audio.p_create = cr;
     s_audio.p_ctl = ct;
     s_audio.p_encode = en;
     s_audio.p_destroy = ds;
-    int sz = ((of_opus_getsize_fn)gs)(2);
-    s_audio.opus_size = (sz > 0 && sz <= (int)sizeof(s_audio.opus_state)) ? (uint32_t)sz : 1024u;
+    s_audio.opus_size = (uint32_t)sz;
     s_audio.opus_lib = true;
     return true;
 }
@@ -3444,7 +3471,8 @@ static void ds_audio_update_marker(uint64_t now_us) {
     }
 }
 
-static void ds_audio_build_report(uint8_t *out, const uint8_t *opus, uint16_t opus_len, uint8_t counter, uint8_t volume) {
+static void ds_audio_build_report(uint8_t *out, BtDevice *dev, const uint8_t *opus, uint16_t opus_len,
+                                  uint8_t counter, uint8_t volume) {
     memset(out, 0, SPK_REPORT_SIZE);
     out[0] = 0x36;
     out[2] = 0x91; out[3] = 7;
@@ -3453,7 +3481,9 @@ static void ds_audio_build_report(uint8_t *out, const uint8_t *opus, uint16_t op
     out[10] = counter;
     uint32_t at = 11;
     out[at] = 0x90; out[at + 1] = 63;
-    speaker_state_volume(out + at + 2, true, volume);
+    uint8_t *state = out + at + 2;
+    speaker_state_volume(state, true, volume);
+    if (dev) bt_fill_effect_state(state, dev, dev->last_motor_large, dev->last_motor_small, dev->last_color);
     at += 65;
     out[at] = 0x92; out[at + 1] = 64; // vibration block: 32 stereo 8-bit samples, silent
     at += 66;
@@ -3647,7 +3677,7 @@ static void dualsense_audio_poll(uint64_t now_us) {
         }
         if (s_audio.has_pending) {
             uint8_t out[SPK_REPORT_SIZE];
-            ds_audio_build_report(out, s_audio.pending, s_audio.pending_len, s_audio.counter, vol);
+            ds_audio_build_report(out, dev, s_audio.pending, s_audio.pending_len, s_audio.counter, vol);
             uint32_t rc = speaker_send(dev, out, SPK_REPORT_SIZE);
             if (rc == 0) {
                 s_audio.has_pending = false;

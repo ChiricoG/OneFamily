@@ -1155,7 +1155,9 @@ void UI::render_wizard(Scene2D* scene, const InstallResult& res, int frameID) {
         { res.payloadCopied, "Payload", res.isUpdate ? "Old version replaced with the new one (/data/payloads/onefamily.bin)" : "Copied to /data/payloads/onefamily.bin", "Could not be copied to /data/payloads/onefamily.bin" },
         { res.configCreated, "Settings", res.isUpdate ? "Your settings were kept (/data/onefamily/onefamily.ini)" : "Created in /data/onefamily/onefamily.ini", "The settings file could not be created" },
         { res.autobootConfigured, "Automatic start", res.isUpdate ? "Listed in /data/GoldHEN/payloads.ini" : "Added to /data/GoldHEN/payloads.ini", "Could not be added to /data/GoldHEN/payloads.ini" },
-        { res.audioPluginInstalled, "Game audio plugin", "Installed for DualSense controller-speaker audio", "Not installed (DualSense speaker audio unavailable)" }
+        { res.audioPluginInstalled || res.audioPluginSkipped, "Game audio plugin",
+          res.audioPluginInstalled ? "Installed for DualSense controller-speaker audio" : "Off: needs FW 9.00 and Speaker Volume above 0",
+          "Could not be installed (DualSense speaker audio unavailable)" }
     };
     for (int i = 0; i < 4; i++) {
         int cy = y + 106 + i * 64;

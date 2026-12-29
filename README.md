@@ -87,7 +87,7 @@ It has two parts:
 **DualSense over Bluetooth (firmware 9.00 and later)**
 - Buttons, sticks, triggers and touchpad click on every supported firmware.
 - With **Extended mode**: vibration, touchpad, motion sensors, lightbar, player lights, battery level and adaptive triggers (*Hair Trigger*, *Continuous Resistance*, *Vibration / Bow*, *End-Stop Resistance*). See [the firmware table](#dualsense-and-firmware).
-- **Speaker audio (FW 9.00):** with the bundled GoldHEN plugin `onefamily_audio_tap.prx` enabled, games can play controller-speaker audio (for example phone calls in GTA V) through the DualSense speaker. The Companion App installs the plugin and adds it to `/data/GoldHEN/plugins.ini`. Tested on FW 9.00 with GTA V; other firmwares and games are not tested yet. Details in [#154](https://github.com/ChiricoG/OneFamily/issues/154).
+- **Speaker audio (FW 9.00):** with the bundled GoldHEN plugin `onefamily_audio_tap.prx` enabled, games can play controller-speaker audio (for example phone calls in GTA V) through the DualSense speaker. The Companion App installs the plugin and adds it to `/data/GoldHEN/plugins.ini` on FW 9.00 while Speaker Volume is above 0 (Muted turns it off). Tested on FW 9.00 with GTA V; other firmwares and games are not tested yet. Details in [#154](https://github.com/ChiricoG/OneFamily/issues/154).
 
 **Companion App**
 - **Setup:** installs the daemon and adds it to the GoldHEN AutoRun list. After an update it replaces the old daemon and keeps your settings.

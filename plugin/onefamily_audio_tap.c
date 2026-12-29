@@ -83,6 +83,7 @@ typedef struct {
     volatile uint32_t head;
     volatile uint32_t tail;
     uint32_t dropped;
+    int16_t conv[OF_MAX_GRAIN * 2u];   // private conversion buffer: two ports must not share one
     int16_t pcm[OF_FIFO_FRAMES * 2u];
 } of_source;
 
@@ -202,13 +203,11 @@ static void of_unregister_source(of_source *s) {
     __atomic_compare_exchange_n(&s->handle, &h, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
 
-static int16_t g_convert_tmp[OF_MAX_GRAIN * 2u];
-
 static void of_push_source(of_source *s, const void *ptr) {
     if (!s || !ptr || !__atomic_load_n(&g_marker, __ATOMIC_RELAXED)) return;
     uint32_t grain = s->grain;
     if (grain == 0 || grain > OF_MAX_GRAIN) return;
-    of_convert_to_stereo(s->fmt, ptr, grain, g_convert_tmp);
+    of_convert_to_stereo(s->fmt, ptr, grain, s->conv);
 
     uint32_t head = __atomic_load_n(&s->head, __ATOMIC_RELAXED);
     uint32_t tail = __atomic_load_n(&s->tail, __ATOMIC_ACQUIRE);
@@ -219,9 +218,9 @@ static void of_push_source(of_source *s, const void *ptr) {
     uint32_t at = head & OF_FIFO_MASK;
     uint32_t first = OF_FIFO_FRAMES - at;
     if (first > grain) first = grain;
-    memcpy(&s->pcm[at * 2u], g_convert_tmp, (size_t)first * 4u);
+    memcpy(&s->pcm[at * 2u], s->conv, (size_t)first * 4u);
     if (grain > first) {
-        memcpy(&s->pcm[0], g_convert_tmp + first * 2u, (size_t)(grain - first) * 4u);
+        memcpy(&s->pcm[0], s->conv + first * 2u, (size_t)(grain - first) * 4u);
     }
     __atomic_store_n(&s->head, head + grain, __ATOMIC_RELEASE);
 }

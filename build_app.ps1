@@ -26,6 +26,94 @@ if (-not (Test-Path "$PROJECT/bin/onefamily.bin")) {
 Copy-Item "$PROJECT/bin/onefamily.bin" "$APP_DIR/assets/payload/onefamily.bin" -Force
 Write-Host "Copied onefamily.bin to app/assets/payload/onefamily.bin"
 
+Write-Host "=== Building DualSense audio-tap GoldHEN plugin ==="
+$PLUGIN_DIR = "$PROJECT/plugin"
+$PLUGIN_OBJ = "$PLUGIN_DIR/obj/win"
+$GOLDHEN_DIR = "$PLUGIN_DIR/goldhen_sdk"
+if (-not (Test-Path $PLUGIN_OBJ)) { New-Item -ItemType Directory -Path $PLUGIN_OBJ | Out-Null }
+
+$SDK_CFLAGS = @(
+    "--target=x86_64-pc-freebsd12-elf",
+    "-fPIC",
+    "-funwind-tables",
+    "-c",
+    "-DDEBUG=0",
+    "-D__USE_KLOG__",
+    "-isysroot", $TOOLCHAIN,
+    "-isystem", "$TOOLCHAIN/include",
+    "-I$GOLDHEN_DIR/include"
+)
+$SDK_OBJS = @()
+foreach ($name in @("Detour", "GoldHEN", "HDE64", "Patcher", "Syscall", "Utilities")) {
+    $src = "$GOLDHEN_DIR/source/$name.c"
+    $obj = "$PLUGIN_OBJ/sdk_$name.o"
+    $SDK_OBJS += $obj
+    & clang @SDK_CFLAGS -o $obj $src
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to compile GoldHEN SDK $name.c"
+        exit 1
+    }
+}
+$CRT_OBJ = "$PLUGIN_OBJ/crtprx.o"
+& clang -target x86_64-pc-linux-gnu -ffreestanding -nostdlib -fno-builtin -fPIC `
+    -isysroot $TOOLCHAIN -isystem "$TOOLCHAIN/include" `
+    -c "$GOLDHEN_DIR/crt/crtprx.c" -o $CRT_OBJ
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Failed to compile GoldHEN SDK crtprx.c"
+    exit 1
+}
+
+$TAP_CFLAGS = @(
+    "--target=x86_64-pc-freebsd12-elf",
+    "-fPIC",
+    "-funwind-tables",
+    "-c",
+    "-Wall",
+    "-Wextra",
+    "-D__FINAL__=1",
+    "-D__USE_PRINTF__",
+    "-D_BSD_SOURCE=1",
+    "-D__BSD_VISIBLE=1",
+    "-D__PS4__=1",
+    "-DOO=1",
+    "-D__OPENORBIS__=1",
+    "-isysroot", $TOOLCHAIN,
+    "-isystem", "$TOOLCHAIN/include",
+    "-isystem", "$TOOLCHAIN/include/orbis/_types",
+    "-I$GOLDHEN_DIR/include",
+    "-I$PROJECT/include"
+)
+$TAP_OBJ = "$PLUGIN_OBJ/onefamily_audio_tap.o"
+& clang @TAP_CFLAGS -o $TAP_OBJ "$PLUGIN_DIR/onefamily_audio_tap.c"
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Failed to compile onefamily_audio_tap.c"
+    exit 1
+}
+
+$PLUGIN_ELF = "$PROJECT/bin/onefamily_audio_tap.elf"
+$PLUGIN_OELF = "$PROJECT/bin/onefamily_audio_tap.oelf"
+$PLUGIN_PRX = "$PROJECT/bin/onefamily_audio_tap.prx"
+$PLUGIN_LDFLAGS = @(
+    "-m", "elf_x86_64",
+    "-pie",
+    "-e", "_init",
+    "--script", "$TOOLCHAIN/link.x",
+    "--eh-frame-hdr",
+    "-L$TOOLCHAIN/lib"
+)
+& ld.lld @PLUGIN_LDFLAGS $CRT_OBJ $TAP_OBJ @SDK_OBJS -lSceLibcInternal -lkernel -lSceSysmodule -o $PLUGIN_ELF
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Failed to link DualSense audio plugin"
+    exit 1
+}
+& $CREATE_FSELF -in "$PLUGIN_ELF" -out "$PLUGIN_OELF" --lib "$PLUGIN_PRX" --paid 0x3800000000000011
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Failed to create dualsense audio plugin PRX"
+    exit 1
+}
+Copy-Item $PLUGIN_PRX "$APP_DIR/assets/onefamily_audio_tap.prx" -Force
+Write-Host "Copied onefamily_audio_tap.prx to app/assets/onefamily_audio_tap.prx"
+
 Write-Host "=== Synchronizing Version Header ==="
 & "$PYTHON" "$PROJECT/scripts/generate_version.py"
 

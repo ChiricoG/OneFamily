@@ -10,6 +10,7 @@
 
 std::string g_root;
 bool g_fail_write = false;
+uint32_t g_host_sw_version = 0x09008031u;
 
 // The console: a clock and an uptime, in microseconds
 static uint64_t s_boot, s_uptime;

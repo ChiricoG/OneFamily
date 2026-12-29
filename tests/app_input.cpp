@@ -45,6 +45,7 @@ static int s_reinstalls;
 bool Installer::isInstalled() { return s_installed; }
 bool Installer::isPayloadUpToDate() { return s_installed; }
 InstallResult Installer::runInstallation(bool) { s_reinstalls++; return InstallResult(); }
+bool Installer::setAudioPluginEnabled(bool) { return true; }
 
 // The payload: does it run?
 static HealthState s_health;
