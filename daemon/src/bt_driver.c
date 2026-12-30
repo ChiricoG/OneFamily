@@ -2282,7 +2282,6 @@ static void decode_switch_bt_report(BtDevice *dev, const uint8_t *report, size_t
         translator_convert_switch(&in, &ds4, &cfg);
         if ((in.buttons1 & SWITCH_BTN_HOME) && g_daemon_config.guide_action != CONFIG_GUIDE_TOUCHPAD &&
             g_daemon_config.guide_action != CONFIG_GUIDE_SHARE) ds4.buttons |= DS4_BUTTON_PS;
-        if (in.buttons1 & SWITCH_BTN_CAPTURE) ds4.buttons |= DS4_BUTTON_TOUCHPAD; // as in the full report
     } else {
         SwitchFullReport full;
         memset(&full, 0, sizeof(full));

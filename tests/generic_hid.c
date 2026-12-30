@@ -138,6 +138,11 @@ static void test_settings(void) {
         translator_convert_switch_pro(&full, &o, &s_trans_cfg); assert(o.buttons == want);
     }
     g_config.back_button_action = CONFIG_BACK_SHARE;
+
+    // Capture clicks the touchpad on both
+    shrt.buttons1 = SWITCH_BTN_CAPTURE; full.btn_shared = 0x20;
+    translator_convert_switch(&shrt, &o, &s_trans_cfg); assert(o.buttons == DS4_BUTTON_TOUCHPAD);
+    translator_convert_switch_pro(&full, &o, &s_trans_cfg); assert(o.buttons == DS4_BUTTON_TOUCHPAD);
 }
 
 static void test_held_buttons(void) {

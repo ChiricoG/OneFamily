@@ -88,7 +88,7 @@ typedef struct __attribute__((packed)) {
 #define SWITCH_BTN_L3          0x04  // Left stick click
 #define SWITCH_BTN_R3          0x08  // Right stick click
 #define SWITCH_BTN_HOME        0x10  // Home/PS button
-#define SWITCH_BTN_CAPTURE     0x20  // Capture (unused on PS4)
+#define SWITCH_BTN_CAPTURE     0x20  // Capture: Touchpad Click
 
 // Hat/D-pad values
 #define SWITCH_HAT_UP          0

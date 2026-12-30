@@ -43,6 +43,7 @@ All notable changes to the OneFamily project are documented in this file.
 - **Motion Sensors Without Drift**: When a controller lies still for 2 seconds, OneFamily measures the error of its gyroscope and removes it, so the aim no longer moves by itself. For the DualSense in Extended mode, the Switch Pro Controller and third-party PS4 controllers. A line with `motion drift corrected` in the log shows the values.
 
 ### Fixed
+- **Switch Capture Button**: It clicks the touchpad also on controllers that send short reports, as on the Switch Pro. The Buttons page now shows it, so you can move it.
 - **Windows Build**: `build_app.ps1` did not compile `health.cpp`, so the Companion App could not be linked.
 
 ### Known Limits

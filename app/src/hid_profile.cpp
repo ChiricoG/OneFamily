@@ -273,8 +273,8 @@ void ButtonProfile::set_names(const PadStatus& pad, const HidStatus& settings) {
     static const struct { const char* type; const char* labels[ACT_COUNT]; } MODELS[] = {
         { "xbox360",    { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "Guide", "", "LS", "RS" } },
         { "xboxone",    { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Menu", "Guide", "", "LS", "RS" } },
-        { "switch",     { "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "Minus", "Plus", "Home", "", "Left stick", "Right stick" } },
-        { "switch_pro", { "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "Minus", "Plus", "Home", "", "Left stick", "Right stick" } },
+        { "switch",     { "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "Minus", "Plus", "Home", "Capture", "Left stick", "Right stick" } },
+        { "switch_pro", { "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "Minus", "Plus", "Home", "Capture", "Left stick", "Right stick" } },
         { "ds3",        { "Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "Select", "Start", "PS", "", "L3", "R3" } },
         { "stadia",     { "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "Options", "Menu", "Stadia", "", "L3", "R3" } },
         { "dualsense",  { "Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "Create", "Options", "PS", "Touchpad", "L3", "R3" } },
@@ -293,7 +293,8 @@ void ButtonProfile::set_names(const PadStatus& pad, const HidStatus& settings) {
         if (settings.back_touchpad && (isSwitch || isXbox) && i == ACT_SHARE) becomes = ACT_TOUCHPAD;
         if (i == ACT_PS) becomes = settings.guide_action == 0 ? ACT_TOUCHPAD : settings.guide_action == 1 ? ACT_SHARE : ACT_PS;
         std::string& name = names[bit_source(ACTIONS[becomes].ds4_bit) - 1];
-        name += (name.empty() ? "" : " / ") + std::string(MODELS[model].labels[i]);
+        if (name.find(" / ") != std::string::npos) name += " +"; // a third one does not fit
+        else name += (name.empty() ? "" : " / ") + std::string(MODELS[model].labels[i]);
     }
     std::vector<std::string> extras = split(pad.extras, ',');
     for (size_t i = 0; i < extras.size(); i++) {

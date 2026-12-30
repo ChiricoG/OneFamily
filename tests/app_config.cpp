@@ -124,7 +124,13 @@ int main() {
     // Names follow the settings
     HidStatus other = st; other.guide_action = 1; other.back_touchpad = other.swap_triggers = true; other.switch_positional = false;
     PadStatus sw = xbox; sw.type = "switch_pro"; sw.pid = 1; p.load(sw, other);
-    assert(p.value(ACT_CROSS) == "A" && p.value(ACT_SQUARE) == "X" && p.value(ACT_L1) == "ZL" && p.value(ACT_TOUCHPAD) == "Minus" && p.value(ACT_SHARE) == "Home" && p.value(ACT_PS) == "None");
+    assert(p.value(ACT_CROSS) == "A" && p.value(ACT_SQUARE) == "X" && p.value(ACT_L1) == "ZL" && p.value(ACT_TOUCHPAD) == "Minus / Capture" && p.value(ACT_SHARE) == "Home" && p.value(ACT_PS) == "None");
+    for (const char* type : { "switch", "switch_pro" }) { // Capture is a button like the others: it can be moved
+        sw.type = type; p.load(sw, st); assert(p.value(ACT_TOUCHPAD) == "Capture");
+        p.assign(ACT_L3, bit_source(ORBIS_PAD_BUTTON_TOUCH_PAD)); assert(p.value(ACT_L3) == "Capture" && p.value(ACT_TOUCHPAD) == "Left stick" && p.changes() == 2);
+    }
+    other.guide_action = 0; p.load(sw, other); assert(p.value(ACT_TOUCHPAD) == "Minus / Home +");
+    p.load(xbox, st); assert(p.value(ACT_TOUCHPAD) != "Capture");
 
     // Safe mode, the model is not known: the payload uses the file of the DualSense Edge when the first one has no rules
     put("/data/onefamily/controllers/054C_0DF2.ini", "mute = x\nl3 = ps\n");

@@ -577,6 +577,9 @@ void translator_convert_switch(const SwitchInputOnlyReport* sw, OrbisPadData* ds
         ds4_buttons |= (g_config.back_button_action == CONFIG_BACK_TOUCHPAD) ? DS4_BUTTON_TOUCHPAD : DS4_BUTTON_SHARE;
     }
 
+    // Capture button: Touchpad Click, as in the full report
+    if (sw->buttons1 & SWITCH_BTN_CAPTURE) ds4_buttons |= DS4_BUTTON_TOUCHPAD;
+
     // Home button action
     if (sw->buttons1 & SWITCH_BTN_HOME) {
         if (g_config.guide_action == CONFIG_GUIDE_TOUCHPAD) {

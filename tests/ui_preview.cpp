@@ -204,7 +204,10 @@ int main(int argc, char** argv) {
         PadCard c; c.pad = s; v.cards.push_back(c); c.pad = d; v.cards.push_back(c);
         SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, "controllers_switch_bluetooth");
     }
-    HidStatus crowded; crowded.guide_action = 1; crowded.swap_triggers = true;
+    HidStatus crowded; crowded.guide_action = 0; crowded.back_touchpad = true;
+    view.pad = sw; view.profile.load(sw, crowded); view.row = 11; // three buttons click the touchpad
+    SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "buttons_switch_capture");
+    crowded = HidStatus(); crowded.guide_action = 1; crowded.swap_triggers = true;
     view.pad = sw; view.profile.load(sw, crowded); view.profile.assign(ACT_TOUCHPAD, 2); view.row = 13;
     SHOW(TAB_CONTROLLERS, 0, 100, pad, "Save first: go back with Circle, then try the buttons", view, "buttons_switch_toast");
     view.dialog = ControllersView::ASSIGN; view.dialogTotal = 300; view.dialogFrames = 240; view.row = ACT_TOUCHPAD;
