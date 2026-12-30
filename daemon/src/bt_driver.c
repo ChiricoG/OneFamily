@@ -785,9 +785,15 @@ static int read_bthid_context(void* thread, struct ContextArgs* args) {
     return find_bthid_context((const uint8_t*)base, args->request);
 }
 
+// FW 10.01: used on a console by another project (z330/AnyzBluetooth), not tested with OneFamily yet. It counts as
+// verified only when the code of the console gives the same address, and the crash guard is on.
+#define FW_REPORTED_CTX  0x1001
+#define REPORTED_CTX_OFF 0x2611010U
+
 // Context offsets confirmed on real consoles (0 = none for this firmware)
 static uint32_t verified_ctx_off(uint32_t fw_version) {
     switch (fw_version) {
+        case FW_REPORTED_CTX: return s_derived_ctx_off == REPORTED_CTX_OFF && !s_ext_blocked ? REPORTED_CTX_OFF : 0;
         case 0x0900: return 0x2613DB0U;
         case 0x1250:
         case 0x1302:
@@ -815,8 +821,8 @@ static void resolve_bthid_context(const uint32_t *offsets, uint32_t pair_count, 
     if (!req.anchor) return;
 
     long rc = daemon_syscall(SYS_KEXEC, (long)read_bthid_context, (long)&req, 0);
-    uint32_t verified = verified_ctx_off(fw_version);
     bool complete = (rc == 0 && (req.found & CTX_FOUND_REQUIRED) == CTX_FOUND_REQUIRED);
+    uint32_t verified = fw_version == FW_REPORTED_CTX ? REPORTED_CTX_OFF : verified_ctx_off(fw_version);
     daemon_log(LOG_LEVEL_INFO, "[FW 0x%04X] bthid context: rc=%ld, anchor=0x%06X, ctx=0x%07X, lookup=0x%06X, found=0x%X (%s)",
                fw_version, rc, req.anchor, req.ctx_off, req.lookup_off, req.found,
                !complete ? "not usable" :
@@ -1678,17 +1684,22 @@ static bool experimental_extended_enabled(void) {
     return g_daemon_config.dualsense_bt_mode == 2 && !s_ext_blocked;
 }
 
+// The firmware where Extended starts without a choice, but was not tested with OneFamily
+static bool reported_extended(void) {
+    return s_current_fw_bcd == FW_REPORTED_CTX && g_daemon_config.dualsense_bt_mode >= 1;
+}
+
 static bool ext_guard_arm(void) {
     if (s_ext_proven) return true;
     if (!s_ext_armed) {
         if (!ext_write_marker(EXT_PENDING_FILE)) {
-            daemon_log(LOG_LEVEL_WARN, "DualSense BT: crash guard not writable, Extended (Experimental) stays off");
+            daemon_log(LOG_LEVEL_WARN, "DualSense BT: crash guard not writable, Extended stays off");
             daemon_sys_unlink(EXT_PENDING_FILE);
             return false;
         }
         s_ext_armed = true;
         s_ext_succeeded = false;
-        daemon_log(LOG_LEVEL_INFO, "DualSense BT: trying Extended (Experimental) with derived context 0x%07X", s_derived_ctx_off);
+        daemon_log(LOG_LEVEL_INFO, "DualSense BT: trying Extended with the context of this console, 0x%07X", s_derived_ctx_off);
     }
     s_ext_last_attempt_us = daemon_sys_time_us();
     return true;
@@ -1700,7 +1711,7 @@ static void ext_guard_poll(uint64_t now_us) {
     s_ext_armed = false;
     if (s_ext_succeeded) {
         s_ext_proven = true;
-        daemon_log(LOG_LEVEL_INFO, "DualSense BT: Extended (Experimental) stable on FW 0x%04X with context 0x%07X",
+        daemon_log(LOG_LEVEL_INFO, "DualSense BT: Extended stable on FW 0x%04X with context 0x%07X",
                    s_current_fw_bcd, s_derived_ctx_off);
     }
 }
@@ -1713,14 +1724,14 @@ static void ext_guard_refresh(void) {
         if (ext_marker_exists(EXT_PENDING_FILE)) {
             ext_write_marker(EXT_BLOCKED_FILE);
             daemon_sys_unlink(EXT_PENDING_FILE);
-            daemon_log(LOG_LEVEL_WARN, "DualSense BT: the console stopped while trying Extended (Experimental), using Safe Mode");
-            if (g_daemon_config.dualsense_bt_mode == 2) {
-                daemon_notify("OneFamily: Extended (Experimental) disabled after a crash");
+            daemon_log(LOG_LEVEL_WARN, "DualSense BT: the console stopped while trying Extended, using Safe Mode");
+            if (g_daemon_config.dualsense_bt_mode == 2 || reported_extended()) {
+                daemon_notify("OneFamily: Extended mode disabled after a crash");
             }
         }
         s_ext_blocked = ext_marker_exists(EXT_BLOCKED_FILE);
     }
-    if (s_ext_blocked && g_daemon_config.dualsense_bt_mode != 2) {
+    if (s_ext_blocked && g_daemon_config.dualsense_bt_mode != 2 && !reported_extended()) {
         daemon_sys_unlink(EXT_BLOCKED_FILE);
         s_ext_blocked = false;
     }
@@ -1729,15 +1740,17 @@ static void ext_guard_refresh(void) {
 static int apply_controller_capacity(BtDevice* dev, int restore) {
     if (!dev || !dev->address) return -1;
     // Strict Firmware Safe Gate (Issues #85, #86, #95, #99 & AGENTS.md Section 2.1):
-    // Whitelist verified bthid context globals only (0x2613DB0 for FW 9.00, 0x2612550 for FW 12.50..13.52).
+    // Whitelist verified bthid context globals only (0x2613DB0 for FW 9.00, 0x2612550 for FW 12.50..13.52, and
+    // 0x2611010 for FW 10.01 when the console gives the same one).
     // All other firmwares never dereference in Ring 0 and operate safely in 10-byte Report 0x01 mode,
     // unless the user opts in to Extended (Experimental) and the context was derived from kernel code.
     uint32_t ctx_off = verified_ctx_off(s_current_fw_bcd);
+    bool guard = !ctx_off || s_current_fw_bcd == FW_REPORTED_CTX;
     if (!ctx_off) {
         if (!s_derived_ctx_off || (!restore && !experimental_extended_enabled())) return -1;
         ctx_off = s_derived_ctx_off;
-        if (!restore && !ext_guard_arm()) return -1;
     }
+    if (!restore && guard && !ext_guard_arm()) return -1;
     struct CapacityRequest req = {
         .address = dev->address,
         .restore = restore ? 1U : 0U,
@@ -3155,7 +3168,6 @@ static void switch_poll(uint64_t now_us) {
 static int bt_driver_start(void) {
     daemon_log(LOG_LEVEL_INFO, "Initializing DualSense Bluetooth Subsystem (up to %d controllers)...", BT_MAX_DEVICES);
     bt_devices_reset();
-    ext_guard_refresh();
 
     // 1. Verify firmware version (sceKernelGetSystemSwVersion)
     struct {
@@ -3183,6 +3195,8 @@ static int bt_driver_start(void) {
     } else {
         daemon_log(LOG_LEVEL_WARN, "DualSense BT: sceKernelGetSystemSwVersion unresolved, defaulting to FW 0x1250 / dynamic.");
     }
+
+    ext_guard_refresh(); // depends on the firmware
 
     // Before /dev/bt is opened: without the places nothing at all is touched
     if (!allowlist_has_table(s_current_fw_bcd) && !search_start(s_current_fw_bcd)) {

@@ -79,7 +79,7 @@ gcc -std=gnu11 -O1 -g -w -ffunction-sections -fdata-sections -Wl,--gc-sections \
 /tmp/onefamily-ctx && /tmp/onefamily-ctx crash
 ```
 
-On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52), `onefamily.log` must contain `bthid context: ... (matches the verified offset)`. Check this before trusting the experimental mode on other firmwares.
+On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52), `onefamily.log` must contain `bthid context: ... (matches the verified offset)`. Check this before trusting the experimental mode on other firmwares. On 10.01 the same line means that the console gives the address found by another project: only then Extended mode starts, with the crash guard.
 
 ## DualSense speaker test host test (Issue #154)
 

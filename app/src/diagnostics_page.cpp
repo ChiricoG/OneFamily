@@ -282,7 +282,7 @@ static DiagItem check_firmware(uint32_t fw, const HidStatus& st, bool running) {
                     "Restart the PS4. If it stays like this, create a report.");
     }
     if (fw < 0x0900) return item(T, DIAG_OK, name, "USB controllers work. A DualSense by Bluetooth is experimental below 9.00: buttons, sticks and triggers.");
-    if (st.extended_verified) return item(T, DIAG_OK, name, "USB controllers work. Extended mode was confirmed on this firmware: a DualSense by Bluetooth has vibration and motion sensors.");
+    if (st.extended_verified) return item(T, DIAG_OK, name, "USB controllers work. Extended mode is available on this firmware: a DualSense by Bluetooth has vibration and motion sensors.");
     return item(T, DIAG_OK, name, "USB controllers work. By Bluetooth a DualSense uses Safe Mode, without vibration: Extended mode was not verified on this firmware.");
 }
 

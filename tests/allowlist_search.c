@@ -186,6 +186,9 @@ int main(void) {
             accepted();
         }
     }
+    // FW 10.01: the places that z330/AnyzBluetooth found on a console
+    static const uint32_t places_1001[10] = { 0x5A5C46, 0x5A5C76, 0x5A64B6, 0x5A64E9, 0x5AA278, 0x5AAE6A, 0x5AA62D, 0x5AAB0E, 0x5AA6AB, 0x5AAB9E };
+    fresh(0x1001); group(0x5A5C46, 0, 5); assert(!memcmp(want, places_1001, sizeof want)); accepted();
     for (unsigned f = 0; f < sizeof old / sizeof *old; ++f) { // anywhere in the code
         fresh(old[f]); group(0x4A0000 + f * 0x51237, f & 1 ? 0x10 : -0x20, 5); accepted();
     }

@@ -65,7 +65,7 @@ long daemon_syscall(long n, ...) {
     if (a == (long)controller_capacity) {
         struct CapacityRequest *r = (struct CapacityRequest *)b;
         // The marker must already be on disk whenever a derived offset is used for the first time
-        if (r->ctx_off != verified_ctx_off(s_current_fw_bcd) && !r->restore && !s_ext_proven) assert(pending && synced);
+        if ((r->ctx_off != verified_ctx_off(s_current_fw_bcd) || s_current_fw_bcd == 0x1001) && !r->restore && !s_ext_proven) assert(pending && synced);
         capacity_calls++; last_ctx = r->ctx_off; r->pid = kernel_pid; if (!r->original) r->original = 22; return 0;
     }
     assert(!"unexpected kexec"); return -1;
@@ -89,12 +89,24 @@ static uint32_t resolve(uint32_t vid0, uint32_t fw, bool extra_pair) {
     return s_derived_ctx_off;
 }
 
+static int reported_try(void) {
+    BtDevice dev; bt_device_init_entry(&dev); dev.address = 0x112233445566;
+    return apply_controller_capacity(&dev, 0);
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc > 1) { // start after a crash: marker left on disk
         pending = true; g_daemon_config.dualsense_bt_mode = 2;
         ext_guard_refresh();
         assert(!pending && blocked && s_ext_blocked && notified == 1);
+        // FW 10.01 crashed without the experimental choice: Safe Mode until the user selects it
+        s_current_fw_bcd = 0x1001; g_daemon_config.dualsense_bt_mode = 1;
+        build(0x5A5C46, 0x2611010, 0x5AB610); resolve(0x5A5C46, 0x1001, false);
+        ext_guard_refresh(); assert(blocked && !verified_ctx_off(0x1001) && reported_try() == -1 && !capacity_calls);
+        g_daemon_config.dualsense_bt_mode = 2; ext_guard_refresh(); assert(blocked && reported_try() == -1);
+        g_daemon_config.dualsense_bt_mode = 0; ext_guard_refresh(); assert(!blocked);
+        g_daemon_config.dualsense_bt_mode = 1; ext_guard_refresh(); assert(reported_try() == 0 && pending && last_ctx == 0x2611010);
         puts("bthid_context (after crash): OK");
         return 0;
     }
@@ -144,6 +156,19 @@ int main(int argc, char **argv) {
     // Verified firmware: same behaviour as before, no marker
     s_current_fw_bcd = 0x0900; g_daemon_config.dualsense_bt_mode = 1; s_ext_proven = false;
     assert(apply_controller_capacity(&dev, 0) == 0 && last_ctx == 0x2613DB0 && !pending);
+
+    // FW 10.01, address of another project: used without a choice, but only if the console gives the same one, and guarded
+    s_current_fw_bcd = 0x1001;
+    build(0x5A5C46, 0x2611018, 0x5AB610); resolve(0x5A5C46, 0x1001, false);
+    c = capacity_calls; assert(!verified_ctx_off(0x1001) && reported_try() == -1 && capacity_calls == c && !pending);
+    image[0x5A5C46 - 0x34] = 0x49; assert(!resolve(0x5A5C46, 0x1001, false) && reported_try() == -1 && capacity_calls == c);
+    build(0x5A5C46, 0x2611010, 0x5AB610); assert(resolve(0x5A5C46, 0x1001, false) == 0x2611010);
+    assert(!verified_ctx_off(0x0960) && !verified_ctx_off(0x1000) && !verified_ctx_off(0x1070));
+    readonly_disk = true; assert(reported_try() == -1 && capacity_calls == c); readonly_disk = false;
+    assert(reported_try() == 0 && last_ctx == 0x2611010 && pending);
+    AppLinkBluetooth state; bt_driver_app_state(&state); assert(state.verified && !state.experimental);
+    now += 35000000; ext_guard_poll(now); assert(!pending && s_ext_proven);
+    s_ext_proven = false; build(0x5A4206, 0x2612550, 0x5A9BF0); resolve(0x5A4206, 0x1100, false);
 
     // Marker writes are independent from the selected mode
     s_ext_blocked = blocked = true; s_current_fw_bcd = 0x1100; g_daemon_config.dualsense_bt_mode = 2;
