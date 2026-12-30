@@ -355,7 +355,7 @@ static void ble_log_result(void) {
             for (int b = 0; b < BLE_ENTRY; ++b) snprintf(hex + 2 * b, 3, "%02X", d->entry[b]);
             daemon_log(LOG_LEVEL_INFO, "  controller: %s, signal %d, %s address, event %s, address at +0x%02X, details %s", d->name[0] ? d->name : "no name",
                        d->signal, !d->placed ? "unknown" : d->random ? "random" : "public", event, d->address_at, hex);
-        } else if (d->data && shapes++ < 4) {
+        } else if (d->data && shapes++ < BLE_ENTRIES) {
             // Nothing that says whose device it is, only where the kernel keeps the parts
             daemon_log(LOG_LEVEL_INFO, "  other device: address at +0x%02X, text at +0x%02X, %d characters, input device: %s",
                        d->address_at, d->text_at, (int)strlen(d->name), d->hid ? "yes" : "no");

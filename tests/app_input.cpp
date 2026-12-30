@@ -333,6 +333,7 @@ static void test_diagnostics() {
     // The names of the users and the Bluetooth addresses never reach the screen or the report. Other numbers do.
     std::string log = "[INFO] [0.000] === OneFamily Daemon ===\n";
     for (int i = 1; i < 300; i++) log += "[INFO] [" + std::to_string(i / 10) + ".000] line " + std::to_string(i) + "\n";
+    log += "[INFO] [29.950] DualSense BT: event 0x18 [18000000E60C4C05E4D3C251ABA00000]\n[INFO] [29.960] DualSense BT: event 0x10 [10000000C40000006655443322110300]\n";
     log += "[INFO] [30.000] sceMbusBindDeviceWithUserId(slot=0, handle=0x2010500, user=0x10000001, player=1, name='Secret'Name') = 0x00000000\n"
            "[INFO] [30.100] Virtual DS4 left for native shell assignment (mode=1, slot=1, active User='SecretOld', id=0x10000001)\n"
            "[INFO] [30.200] controller_connected: DualSense BT 0xA0AB51C2D3E4 (Slot 2, Player 2)\n"
@@ -349,16 +350,17 @@ static void test_diagnostics() {
     assert(check(3).state == DIAG_BAD && check(3).value == "Connected, no buttons" && !check(3).todo.empty() && check(4).value == "2 connected");
     assert(check(6).state == DIAG_NOTE && check(6).value == "1 warning" && has(check(6).found, "1 minute ago: a DualSense"));
 
-    tap(TRIANGLE); assert(ui.diag.log && ui.diag.logTotal == 306 && ui.diag.logFirst == 288 && ui.diag.lines.size() == 18);
+    tap(TRIANGLE); assert(ui.diag.log && ui.diag.logTotal == 308 && ui.diag.logFirst == 290 && ui.diag.lines.size() == 18);
+    assert(has(ui.diag.lines[10].text, "event 0x18 [18000000E60C4C05 address 1]") && has(ui.diag.lines[11].text, "event 0x10 [10000000C4000000 address 2]")); // the same as in the lines below
     assert(ui.diag.lines[17].level == 'W' && ui.diag.lines[17].time == "100.500" && ui.diag.lines[17].text == "DualSense BT (address 1): no input for 3 s (reports=2) - end");
     assert(has(ui.diag.lines[12].text, "name='hidden') = 0x00000000") && has(ui.diag.lines[13].text, "User='hidden'") && has(ui.diag.lines[14].text, "BT address 1 (Slot"));
-    assert(has(ui.diag.lines[15].text, "(address 2): link state: flags=0x00000001, time=0x1234567890A") && has(ui.diag.lines[16].text, "'Microsoft'"));
-    tap(OPTIONS); tap(DOWN); assert(!s_exited && ui.tab == TAB_DIAGNOSTICS && ui.diag.logFirst == 288);
-    tap(UP); assert(ui.diag.logFirst == 285); tap(L1); assert(ui.diag.logFirst == 268 && ui.tab == TAB_DIAGNOSTICS); tap(R1); assert(ui.diag.logFirst == 285); tap(R1);
+    assert(has(ui.diag.lines[15].text, "(address 3): link state: flags=0x00000001, time=0x1234567890A") && has(ui.diag.lines[16].text, "'Microsoft'"));
+    tap(OPTIONS); tap(DOWN); assert(!s_exited && ui.tab == TAB_DIAGNOSTICS && ui.diag.logFirst == 290);
+    tap(UP); assert(ui.diag.logFirst == 287); tap(L1); assert(ui.diag.logFirst == 270 && ui.tab == TAB_DIAGNOSTICS); tap(R1); assert(ui.diag.logFirst == 287); tap(R1);
     for (int i = 0; i < 20; i++) tap(RIGHT);
     assert(ui.diag.lines[17].text.empty()); for (int i = 0; i < 20; i++) tap(LEFT); assert(ui.diag.lines[17].text.size() > 40);
     s_pad[0].buttons = UP; frames(300); assert(ui.diag.logFirst == 0 && ui.diag.lines[1].text == "line 1"); s_pad[0].buttons = 0; frames(3);
-    tap(SQUARE); assert(ui.diag.problemsOnly && ui.diag.logTotal == 1 && ui.diag.lines.size() == 1); tap(SQUARE); assert(ui.diag.logFirst == 288);
+    tap(SQUARE); assert(ui.diag.problemsOnly && ui.diag.logTotal == 1 && ui.diag.lines.size() == 1); tap(SQUARE); assert(ui.diag.logFirst == 290);
     tap(CIRCLE); assert(!ui.diag.log && !s_exited);
 
     test_search();
@@ -367,7 +369,7 @@ static void test_diagnostics() {
     // Report: the checks of this moment, the settings and the logs
     tap(CROSS); assert(ui.diag.reportKb > 0 && ui.diag.reportPath == "/data/onefamily/report.txt" && ui.toast.empty());
     std::string text = report();
-    assert(!has(text, "Secret") && !has(text, "A0AB51") && !has(text, "1FE2AA") && !has(text, "CUSA12345") && has(text, "[CUSA...]") && has(text, "plugins/b.prx"));
+    assert(!has(text, "Secret") && !has(text, "A0AB51") && !has(text, "E4D3C2") && !has(text, "665544") && !has(text, "112233") && !has(text, "1FE2AA") && !has(text, "CUSA12345") && has(text, "[CUSA...]") && has(text, "plugins/b.prx"));
     assert(has(text, "[PROBLEM] DualSense: Connected, no buttons") && has(text, "Firmware: 9.00") && has(text, "Created: 2026-") && has(text, "user = hidden\n"));
     assert(has(text, "controllers/045E_0B12.ini") && has(text, "cross = circle") && has(text, "onefamily.prev.log") && has(text, "line 299") && has(text, "half a li"));
     // A log of 1 MB: its start and its end

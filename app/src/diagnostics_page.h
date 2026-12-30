@@ -41,6 +41,7 @@ private:
 
     int searchId, searchFrames;         // request to the payload, 0 = none, and how long ago
 
+    std::string address_name(const std::string& address);
     std::string hide_private(const std::string& text);
     void read_files();
     void read_log();

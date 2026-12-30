@@ -43,8 +43,17 @@ static bool read_data(const char* name, std::string& out, size_t limit, std::str
 // Private data
 // =============================================================================
 
+// The same controller keeps its number
+std::string DiagnosticsPage::address_name(const std::string& address) {
+    size_t n = 0;
+    while (n < addresses.size() && addresses[n] != address) n++;
+    if (n == addresses.size()) addresses.push_back(address);
+    return "address " + number((long long)n + 1);
+}
+
 // The report is made to be published. The log contains the name of the PS4 user (name='...', User='...' in older
-// versions), the status file "user = ...", and both can contain Bluetooth addresses: 0x and 9 to 12 digits.
+// versions), the status file "user = ...", and both can contain Bluetooth addresses: 0x and 9 to 13 digits, or the last
+// 8 bytes of a Bluetooth event, "event 0x18 [...]", which begin with the last part of the address.
 std::string DiagnosticsPage::hide_private(const std::string& text) {
     static const char* const NAMES[2] = { " name='", " User='" };
     std::string out;
@@ -64,20 +73,27 @@ std::string DiagnosticsPage::hide_private(const std::string& text) {
         }
         if (line.compare(0, 7, "user = ") == 0) line = "user = hidden\n";
 
+        size_t event = line.find(": event 0x"), open = event == std::string::npos ? event : line.find('[', event);
+        if (open != std::string::npos && line.size() > open + 17) {
+            size_t stop = line.find_first_not_of("0123456789abcdefABCDEF", open + 17);
+            std::string bytes = line.substr(open + 17, stop == std::string::npos ? stop : stop - open - 17);
+            unsigned long long address = 0;
+            for (int i = (int)bytes.size() / 2 - 1; i >= 0; i--) address = address << 8 | strtoul(bytes.substr(2 * i, 2).c_str(), NULL, 16);
+            char text[24];
+            snprintf(text, sizeof(text), "0x%llX", address);
+            line.replace(open + 17, bytes.size(), address ? " " + address_name(text) : "");
+        }
+
         for (size_t at = 0; (at = line.find("0x", at)) != std::string::npos;) {
             size_t stop = line.find_first_not_of("0123456789abcdefABCDEF", at + 2);
             if (stop == std::string::npos) stop = line.size();
             size_t digits = stop - at - 2;
             bool time = at >= 5 && line.compare(at - 5, 5, "time=") == 0;
-            if (digits < 9 || digits > 12 || time) {
+            if (digits < 9 || digits > 13 || time) {
                 at = stop;
                 continue;
             }
-            std::string address = line.substr(at, stop - at);
-            size_t n = 0;
-            while (n < addresses.size() && addresses[n] != address) n++;
-            if (n == addresses.size()) addresses.push_back(address);
-            std::string shown = "address " + number((long long)n + 1); // the same controller keeps its number
+            std::string shown = address_name(line.substr(at, stop - at));
             line.replace(at, stop - at, shown);
             at += shown.size();
         }
