@@ -114,7 +114,7 @@ It has two parts:
 | **DualShock 3** | USB | Yes | — | |
 | **Arcade encoders for two players** | USB | — | — | Player 2 joins with the first button press |
 | **PS2 adapter for two controllers** | USB | Yes | — | `0810:0001`, see below |
-| **DualSense and DualSense Edge** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later |
+| **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later |
 
 The original DualShock 4 is left to the PS4, which already supports it.
 
@@ -122,7 +122,8 @@ The original DualShock 4 is left to the PS4, which already supports it.
 - DualSense over USB: the cable only charges it.
 - Bluetooth controllers other than the DualSense.
 - Joy-Cons and the Switch 2 Pro Controller.
-- Back buttons of the DualSense Edge, and the Share button of the Xbox Series controller.
+- DualSense Edge: the PS4 refuses it over Bluetooth (`0x802F3701` in the log). Earlier versions of this page said that it worked, which was wrong.
+- The Share button of the Xbox Series controller.
 
 ### DualSense and Firmware
 
