@@ -134,7 +134,7 @@ The original DualShock 4 is left to the PS4, which already supports it. Its butt
 **Not supported today**
 - DualSense over USB: the cable only charges it.
 - DualSense Edge: the PS4 refuses it over Bluetooth (`0x802F3701` in the log). Earlier versions of this page said that it worked, which was wrong.
-- Xbox Series controllers over Bluetooth, and Xbox One controllers updated to software 5 or later: they use Bluetooth Low Energy. On firmware 9.00 OneFamily can [search for them](#search-for-newer-xbox-controllers), but not connect them.
+- Xbox Series controllers over Bluetooth, and Xbox One controllers updated to software 5 or later: they use Bluetooth Low Energy. From firmware 9.00 OneFamily can [search for them](#search-for-newer-xbox-controllers), but not connect them.
 - Other controllers, mice and keyboards over Bluetooth.
 - Joy-Con 2 and the Switch 2 Pro Controller.
 - Paddles of the Xbox Elite controllers.
@@ -359,7 +359,10 @@ Please report the result in issue [#154](https://github.com/ChiricoG/OneFamily/i
 
 ### Search for newer Xbox controllers
 
-New in v1.3.2-beta1, experimental, **only on firmware 9.00** and not tested on a console yet.
+New in v1.3.2-beta1, experimental, for firmware 9.00 and later.
+
+- **9.00:** tried on one console. It found 16 devices nearby, and the DualSense kept working. Nobody has tried it with an Xbox controller yet.
+- **Later firmwares:** nobody has tried it yet. OneFamily searches the function it needs in the kernel, and calls it only if exactly one place has everything that is known from 9.00. If not, nothing is called and the app says it.
 
 Xbox Series controllers use Bluetooth Low Energy. OneFamily cannot connect them yet. This search is the first step: it shows if your PS4 can find them. It starts only when you ask for it, lasts 30 seconds and connects nothing.
 
@@ -474,7 +477,7 @@ The compiled binaries will be output to:
 
 - **[Diram1x](https://github.com/Diramix)**: **Special thanks** for the pioneering research on PS4 Bluetooth allowlist patching and DualSense wireless HID communication, which inspired and served as the technical foundation for OneFamily's native Bluetooth DualSense integration.
 - **[pedrond654](https://github.com/pedrond654)**: PS2 adapter support for two controllers.
-- **[MaCHeaMaRoBi](https://github.com/MaCHeaMaRoBi)**: DualSense speaker audio, and the analysis of the pairing problem and of Bluetooth Low Energy on firmware 9.00.
+- **[MaCHeaMaRoBi](https://github.com/MaCHeaMaRoBi)**: DualSense speaker audio, the analysis of the pairing problem and of Bluetooth Low Energy on firmware 9.00, and the first test of the search.
 - **[ezecernadas](https://github.com/ezecernadas)**: found where the pairing problem happens in the kernel.
 - **[GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK)** (MIT): used by the game audio plugin.
 - **[ItsJokerZz](https://github.com/ItsJokerZz)**: cause and first fix of the freeze under nexHEN.

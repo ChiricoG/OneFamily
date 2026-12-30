@@ -315,7 +315,7 @@ static void test_search() {
         ble(("ble_state = " + std::to_string(state) + "\nble_id = 6\n").c_str()); assert(v.page == SearchView::NOT_POSSIBLE && !v.title.empty() && !v.text.empty()); tap(CIRCLE);
     }
     ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); tap(CROSS); frames(320); assert(v.page == SearchView::NOT_POSSIBLE && v.title == "No answer"); tap(CIRCLE);
-    ble("ble_state = 0\nble_id = 0\nble_stopped = 1\n"); tap(CROSS); assert(v.page == SearchView::READY && v.stopped); tap(CIRCLE);
+    ble("ble_state = 0\nble_id = 0\nble_stopped = 1\n"); tap(CROSS); assert(v.page == SearchView::READY && v.stopped && !v.untried); tap(CIRCLE);
     sceKernelUnlink(SEARCH); put("/data/onefamily/onefamily.status", old); frames(40);
 }
 

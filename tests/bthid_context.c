@@ -177,6 +177,13 @@ int main(int argc, char **argv) {
     g_daemon_config.dualsense_bt_mode = 2; ext_guard_refresh();
     assert(apply_controller_capacity(&dev, 0) == 0 && pending);
 
+    // Kernel code for the search of Bluetooth Low Energy: only inside the known part, also at its end
+    uint8_t part[4096]; bt_driver_kernel_code(0x5A4206, part, 16); assert(!memcmp(part, image + 0x5A4206, 16));
+    assert(bt_driver_kernel_code(BT_CODE_END - 100, part, 100) && !memcmp(part, image + BT_CODE_END - 100, 100) && bt_driver_kernel_code(BT_CODE_START, part, 4096));
+    assert(!bt_driver_kernel_code(BT_CODE_END - 100, part, 101) && !bt_driver_kernel_code(BT_CODE_START - 1, part, 1) && !bt_driver_kernel_code(BT_CODE_START, part, 4097) && !bt_driver_kernel_code(0xFFFFFFF0u, part, 32));
+    uint32_t place, lock; s_current_fw_bcd = 0x0900; bt_driver_kernel_places(&place, &lock); assert(place == 0x2613DB0);
+    s_current_fw_bcd = 0x1100; bt_driver_kernel_places(&place, &lock); assert(place == s_derived_ctx_off && lock == s_discovered_lock);
+
     // /dev/bt not ready: a limited number of new attempts, 3 s apart, none after a shutdown
     s_current_fw_bcd = 0x0900;
     assert(bt_driver_init() == -2 && bt_opens == 1);

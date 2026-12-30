@@ -1,5 +1,5 @@
 /*
- * Search for Bluetooth Low Energy controllers, only on FW 9.00 and only when the Companion App asks for it.
+ * Search for Bluetooth Low Energy controllers, from FW 9.00 and only when the Companion App asks for it.
  *
  * The kernel can already do it, but no known part of the PS4 uses it. From the analysis of FW 9.00 by @MaCHeaMaRoBi
  * (Issue #154):
@@ -8,13 +8,17 @@
  *  - Every advertisement is event 0x10 of /dev/bt: address and signal. Bit 48 of the address = Low Energy. The order of
  *    the bytes was not seen: the address is expected where the other events have it, the signal is searched for.
  *  - What the device tells about itself (name, services, appearance) is kept in a table of 16 entries in the context.
- *    How an entry is laid out is not known, so its parts are searched for.
+ *    An entry starts with the address (seen on a console). The rest is not known, so its parts are searched for.
+ *
+ * On other firmwares the function is searched by what it does, see ble_find(). The code of the driver is the same as far
+ * as it was compared (FW 9.00 and 12.50, Issue #120), only moved. If anything is different, nothing is called.
  *
  * Phones, watches and TVs nearby answer too. They are only counted: their names and addresses are never written.
  */
 
 #include "ble_search.h"
 #include "app_link.h"
+#include "bt_driver.h"
 #include "log.h"
 #include "daemon_syscalls.h"
 #include <stdio.h>
@@ -26,16 +30,18 @@
 #define SYS_KQUEUE      362
 #define SYS_KEVENT      363
 
-#define BLE_FW          0x0900
-#define BLE_CTX_OFF     0x2613DB0u
+#define BLE_FW          0x0900      // the places below are of this firmware, used on a console
 #define BLE_SCAN_OFF    0x5A8A50u
 #define BLE_LOCK_OFF    0x5AFF70u
-#define BLE_UNLOCK_OFF  0x5AFFF0u
+#define BLE_UNLOCK      0x80        // the unlock function is this far after the lock on all known firmwares
 #define BLE_CODE        0x100       // how far to look for the expected instructions
+#define BLE_FUNCTION    0x1A0       // size of the function
 #define BLE_FEATURES    0x18        // in the context: answer of the chip to Read Local Supported Features
 #define BLE_TABLE       0x22B58
 #define BLE_ENTRIES     16
 #define BLE_ENTRY       0x50
+#define BLE_AROUND      0x800       // on other firmwares the table is searched this far before and after its place
+#define BLE_WINDOW      (BLE_ENTRIES * BLE_ENTRY + 2 * BLE_AROUND)
 
 #define BLE_SEARCH_US   30000000ULL
 #define BLE_READ_US     500000ULL
@@ -62,13 +68,15 @@ enum { BLE_CHECK, BLE_SCAN, BLE_READ };
 struct BleRequest {
     uint32_t what;
     const struct BleScan *scan;
+    uint32_t context, function, lock;   // places in the kernel
+    uint32_t table_at, table_size;      // in the context
     // Output
     uint32_t wrong;             // 1 = no context, 2 = other code
     int32_t  result;
     uint32_t state;             // 0x27 = idle, 0x28 = the normal search of the PS4 is running
     uint8_t  features[8];
     uint8_t  code[32];
-    uint8_t  table[BLE_ENTRIES * BLE_ENTRY];
+    uint8_t  table[BLE_WINDOW];
 };
 
 struct BleArgs {
@@ -87,6 +95,8 @@ struct BleDevice {
     uint8_t entry[BLE_ENTRY];   // only of a controller, without the address
 };
 
+static struct { uint32_t firmware, context, function, lock; } s_places; // of this console, firmware 0 = not searched yet
+static uint32_t s_table;                // where the table is in the context, 0 = not found yet
 static BleSearchState s_state;
 static struct BleDevice s_devices[BLE_DEVICES];
 static int s_count, s_missed;
@@ -101,12 +111,12 @@ static struct BleRequest s_request;     // written from Ring 0
 /* ---- Ring 0 ---- */
 
 // push rbp, then a call of the lock and "mov edx, 0x26", the size of struct BleScan
-static bool ble_code_expected(const volatile uint8_t *code) {
+static bool ble_code_expected(const volatile uint8_t *code, uint32_t function, uint32_t lock_off) {
     bool lock = false, size = false;
     if (code[0] != 0x55) return false;
     for (uint32_t i = 1; i < BLE_CODE; ++i) {
         uint32_t value = code[i + 1] | (uint32_t)code[i + 2] << 8 | (uint32_t)code[i + 3] << 16 | (uint32_t)code[i + 4] << 24;
-        if (code[i] == 0xE8 && BLE_SCAN_OFF + i + 5 + value == BLE_LOCK_OFF) lock = true;
+        if (code[i] == 0xE8 && function + i + 5 + value == lock_off) lock = true;
         if (code[i] == 0xBA && value == sizeof(struct BleScan)) size = true;
     }
     return lock && size;
@@ -114,20 +124,20 @@ static bool ble_code_expected(const volatile uint8_t *code) {
 
 static int ble_kernel_work(uint8_t *base, const volatile uint8_t *context, struct BleRequest *r) {
     if (r->what == BLE_CHECK) {
-        const volatile uint8_t *code = base + BLE_SCAN_OFF;
+        const volatile uint8_t *code = base + r->function;
         for (uint32_t i = 0; i < sizeof(r->code); ++i) ((volatile uint8_t *)r->code)[i] = code[i];
         for (uint32_t i = 0; i < 8; ++i) ((volatile uint8_t *)r->features)[i] = context[BLE_FEATURES + i];
         r->state = *(const volatile uint32_t *)context;
-        if (!ble_code_expected(code)) r->wrong = 2;
+        if (!ble_code_expected(code, r->function, r->lock)) r->wrong = 2;
     } else if (r->what == BLE_SCAN) {
-        int (*scan)(const void *) = (int (*)(const void *))(void *)(base + BLE_SCAN_OFF);
+        int (*scan)(const void *) = (int (*)(const void *))(void *)(base + r->function);
         r->result = scan(r->scan);
     } else {
-        int (*lock)(void) = (int (*)(void))(void *)(base + BLE_LOCK_OFF);
-        int (*unlock)(int) = (int (*)(int))(void *)(base + BLE_UNLOCK_OFF);
+        int (*lock)(void) = (int (*)(void))(void *)(base + r->lock);
+        int (*unlock)(int) = (int (*)(int))(void *)(base + r->lock + BLE_UNLOCK);
         int rc = lock();
         if (rc) return rc;
-        for (uint32_t i = 0; i < sizeof(r->table); ++i) ((volatile uint8_t *)r->table)[i] = context[BLE_TABLE + i];
+        for (uint32_t i = 0; i < r->table_size && i < sizeof(r->table); ++i) ((volatile uint8_t *)r->table)[i] = context[r->table_at + i];
         unlock(0);
     }
     return 0;
@@ -138,8 +148,9 @@ static int ble_kernel(void *thread, struct BleArgs *args) {
     uint32_t low, high;
     __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
     uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
-    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
-    const volatile uint8_t *context = *(const volatile uint8_t *volatile *)(base + BLE_CTX_OFF);
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request ||
+        !args->request->context || !args->request->function || !args->request->lock) return 22;
+    const volatile uint8_t *context = *(const volatile uint8_t *volatile *)(base + args->request->context);
     if (((uint64_t)context >> 48) != 0xFFFF) {
         args->request->wrong = 1;
         return 0;
@@ -151,6 +162,13 @@ static long ble_call(uint32_t what, const struct BleScan *scan) {
     memset(&s_request, 0, sizeof(s_request)); // its pages must be there before Ring 0 writes to them
     s_request.what = what;
     s_request.scan = scan;
+    s_request.context = s_places.context;
+    s_request.function = s_places.function;
+    s_request.lock = s_places.lock;
+    // On FW 9.00 the place of the table is known, on the others there is some space around it
+    bool exact = s_places.firmware == BLE_FW;
+    s_request.table_at = exact ? BLE_TABLE : BLE_TABLE - BLE_AROUND;
+    s_request.table_size = exact ? BLE_ENTRIES * BLE_ENTRY : BLE_WINDOW;
     return daemon_syscall(SYS_KEXEC, (long)ble_kernel, (long)&s_request, 0);
 }
 
@@ -162,6 +180,118 @@ static long ble_scan(bool on) {
     scan.type = on ? 1 : 0xFF;
     long rc = ble_call(BLE_SCAN, &scan);
     return rc ? rc : s_request.wrong ? -1 : s_request.result;
+}
+
+/* ---- Places in the kernel ---- */
+
+static uint32_t ble_u32(const uint8_t *p) {
+    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+// "mov esi, command" near the place where it is on FW 9.00. 0 = not there, or more than once
+static uint32_t ble_command(const uint8_t *code, uint32_t want, uint32_t command) {
+    uint32_t found = 0;
+    for (uint32_t i = want - 0x20; i <= want + 0x20; ++i) {
+        if (code[i] != 0xBE || ble_u32(code + i + 1) != command) continue;
+        if (found) return 0;
+        found = i;
+    }
+    return found;
+}
+
+// Place that a call or a jump at this byte goes to, 0 = it is another instruction, or goes out of the driver
+static uint32_t ble_target(const uint8_t *code, uint32_t i, uint32_t function, bool jump) {
+    if (code[i] != 0xE8 && !(jump && code[i] == 0xE9)) return 0;
+    uint32_t target = function + i + 5 + ble_u32(code + i + 1);
+    return target >= BT_CODE_START && target < BT_CODE_END ? target : 0;
+}
+
+// Is this the function that turns the search on? "at" is the command 0x200B in it. Returns its start, 0 = no
+static uint32_t ble_match(uint32_t at, uint32_t known_lock, uint32_t *lock) {
+    enum { PARAMETERS = 0x149, BEFORE = 0x180 }; // on FW 9.00 0x200B is this far from the start
+    uint8_t block[BEFORE + BLE_FUNCTION + 8];
+    if (at < BT_CODE_START + BEFORE || !bt_driver_kernel_code(at - BEFORE, block, sizeof(block))) return 0;
+
+    // The function starts with push rbp / mov rbp, rsp, at a multiple of 16
+    uint32_t start = 0;
+    for (uint32_t i = 0; i <= BEFORE - PARAMETERS + 0x20; ++i) {
+        if (((at - BEFORE + i) & 15) || memcmp(block + i, "\x55\x48\x89\xE5", 4) != 0) continue;
+        start = at - BEFORE + i; // the last one: nearest to the commands
+    }
+    if (!start) return 0;
+    const uint8_t *code = block + (start - (at - BEFORE));
+
+    // It turns the search off (0x200C), sets the answer data (0x2009) and the parameters (0x200B), and turns it on
+    // (0x200C). It copies 0x26 bytes before all that.
+    uint32_t off = ble_command(code, 0xEA, 0x200C), answer = ble_command(code, 0x10F, 0x2009);
+    uint32_t parameters = at - start, on = ble_command(code, 0x16C, 0x200C), size = 0;
+    for (uint32_t i = 4; i < off; ++i) if (code[i] == 0xBA && ble_u32(code + i + 1) == sizeof(struct BleScan)) size = i;
+    if (!off || !answer || !on || !size || off >= answer || answer >= parameters || parameters >= on) return 0;
+
+    // It takes the lock and gives it back: two functions that are always this far from each other
+    *lock = 0;
+    for (uint32_t i = 4; i < BLE_CODE; ++i) {
+        uint32_t target = ble_target(code, i, start, false);
+        if (!target || target == *lock || (known_lock && target != known_lock)) continue;
+        bool unlocked = false;
+        for (uint32_t j = i + 5; j < BLE_FUNCTION && !unlocked; ++j) unlocked = ble_target(code, j, start, true) == target + BLE_UNLOCK;
+        if (!unlocked) continue;
+        if (*lock) return 0;
+        *lock = target;
+    }
+    if (!*lock) return 0;
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth search: function 0x%06X, lock 0x%06X, size +0x%X, commands +0x%X +0x%X +0x%X +0x%X",
+               start, *lock, size, off, answer, parameters, on);
+    return start;
+}
+
+// Searches the function in the code of the Bluetooth driver. It only reads, and only one place may match
+static uint32_t ble_find(uint32_t known_lock, uint32_t *lock) {
+    static uint8_t block[4096];
+    uint32_t function = 0, commands = 0, matches = 0, unread = 0;
+    for (uint32_t at = BT_CODE_START; at < BT_CODE_END; at += sizeof(block) - 4) {
+        uint32_t size = BT_CODE_END - at < sizeof(block) ? BT_CODE_END - at : (uint32_t)sizeof(block);
+        if (!bt_driver_kernel_code(at, block, size)) {
+            unread++;
+            continue;
+        }
+        for (uint32_t i = 0; i + 5 <= size; ++i) {
+            if (block[i] != 0xBE || ble_u32(block + i + 1) != 0x200B) continue;
+            commands++;
+            uint32_t this_lock = 0, start = ble_match(at + i, known_lock, &this_lock);
+            if (!start) continue;
+            matches++;
+            function = start;
+            *lock = this_lock;
+        }
+    }
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth search: %u functions match, %u uses of the command%s", matches, commands,
+               unread ? ", a part of the kernel could not be read" : "");
+    return matches == 1 && !unread ? function : 0;
+}
+
+// Only once: the kernel does not change. False = something is not known
+static bool ble_places(uint32_t firmware) {
+    if (s_places.firmware != firmware) {
+        uint32_t context, known_lock, lock = 0;
+        bt_driver_kernel_places(&context, &known_lock);
+        if (!context) {
+            daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the Bluetooth driver of FW 0x%04X was not found", firmware);
+            return false;
+        }
+        uint32_t function = ble_find(known_lock, &lock);
+        if (firmware == BLE_FW) { // known: it shows if the search can be trusted
+            bool same = function == BLE_SCAN_OFF && lock == BLE_LOCK_OFF;
+            daemon_log(same ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "Bluetooth search: %s the known place", same ? "this is" : "the result is not");
+            function = BLE_SCAN_OFF;
+            lock = BLE_LOCK_OFF;
+        }
+        s_places.firmware = firmware;
+        s_places.context = context;
+        s_places.function = function;
+        s_places.lock = lock;
+    }
+    return s_places.function != 0;
 }
 
 /* ---- Files ---- */
@@ -300,13 +430,38 @@ static void ble_entry(struct BleDevice *d, const uint8_t *source, int address_at
     if (ble_is_controller(d)) memcpy(d->entry, entry, sizeof(entry));
 }
 
+// On other firmwares: where the addresses that were received are, one entry after the other. The table is at the place
+// of FW 9.00, or starts with the first of them. 0 = not found
+static uint32_t ble_find_table(const uint8_t *window) {
+    enum { SLOTS = BLE_ENTRY / 8, EXPECTED = BLE_AROUND };
+    uint32_t count[SLOTS] = { 0 }, first[SLOTS] = { 0 }, last[SLOTS] = { 0 }, best = 0;
+    for (uint32_t at = 0; at + BLE_ENTRY <= BLE_WINDOW; at += 8) {
+        const uint8_t *p = window + at;
+        if ((p[6] != 0 && p[6] != 1 && p[6] != 3) || p[7]) continue;
+        bool known = false;
+        for (int n = 0; n < s_count && !known; ++n) known = ble_same(p, s_devices[n].address, false);
+        if (!known) continue;
+        uint32_t slot = at % BLE_ENTRY / 8;
+        if (!count[slot]++) first[slot] = at;
+        last[slot] = at;
+    }
+    const uint32_t expected = EXPECTED % BLE_ENTRY / 8;
+    for (uint32_t i = 0; i < SLOTS; ++i) if (count[i] > count[best] || (count[i] == count[best] && i == expected)) best = i;
+    if (!count[best] || last[best] - first[best] >= BLE_ENTRIES * BLE_ENTRY) return 0;
+    if (best == expected && first[best] >= EXPECTED && last[best] < EXPECTED + BLE_ENTRIES * BLE_ENTRY) return BLE_TABLE;
+    return count[best] > 1 ? BLE_TABLE - BLE_AROUND + first[best] : 0; // one alone could be something else
+}
+
 static void ble_read_table(void) {
     long rc = ble_call(BLE_READ, NULL);
     s_table_error = rc ? rc : s_request.wrong ? -1 : 0;
     if (s_table_error) return;
     s_used = 0;
-    for (int e = 0; e < BLE_ENTRIES; ++e) {
-        const uint8_t *entry = s_request.table + e * BLE_ENTRY;
+    uint32_t table = s_places.firmware == BLE_FW ? BLE_TABLE : ble_find_table(s_request.table);
+    if (table) s_table = table;
+    uint32_t start = s_table - s_request.table_at;
+    for (uint32_t e = 0; s_table && e < BLE_ENTRIES && start + (e + 1) * BLE_ENTRY <= s_request.table_size; ++e) {
+        const uint8_t *entry = s_request.table + start + e * BLE_ENTRY;
         bool used = false;
         for (int i = 0; i < BLE_ENTRY && !used; ++i) used = entry[i] != 0;
         s_used += used;
@@ -361,6 +516,7 @@ static void ble_log_result(void) {
                        d->address_at, d->text_at, (int)strlen(d->name), d->hid ? "yes" : "no");
         }
     }
+    if (s_table) daemon_log(LOG_LEVEL_INFO, "  table at +0x%X%s", s_table, s_table == BLE_TABLE ? "" : ", not the place of FW 9.00");
     if (s_events && !data) daemon_log(LOG_LEVEL_INFO, "  the details are not where they were expected");
 }
 
@@ -430,16 +586,12 @@ static void ble_finish(uint64_t now_us, bool now) {
     ble_log_result();
 }
 
-static int ble_start(uint64_t now_us) {
-    AppLinkBluetooth bt;
-    memset(&bt, 0, sizeof(bt));
-    bt_driver_app_state(&bt);
-    if (bt.fw_bcd != BLE_FW) {
-        daemon_log(LOG_LEVEL_INFO, "Bluetooth search: not known on FW 0x%04X, nothing was changed", bt.fw_bcd);
-        return BLE_FIRMWARE;
+// Everything before the search: it only reads
+static int ble_prepare(uint32_t firmware) {
+    if (!ble_places(firmware)) {
+        daemon_log(LOG_LEVEL_WARN, "Bluetooth search: not possible on this console, nothing was called");
+        return BLE_OTHER_CODE;
     }
-    if (s_scanning) return BLE_FAILED; // the last one has not ended
-
     long rc = ble_call(BLE_CHECK, NULL);
     const uint8_t *f = s_request.features;
     if (rc != 0 || s_request.wrong) {
@@ -448,24 +600,46 @@ static int ble_start(uint64_t now_us) {
         daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the kernel is not as expected (%ld, %u), nothing was called. Code: %s", rc, s_request.wrong, hex);
         return BLE_OTHER_CODE;
     }
+    // Every chip that can drive a DualShock 4 has the first ones: if not, these are not the features. They are not shown
+    if ((f[0] & 0x27) != 0x27 || !(f[3] & 0x06) || !(f[6] & 0x08)) {
+        daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the features of the chip are not where they were expected, nothing was called");
+        return BLE_OTHER_CODE;
+    }
     daemon_log(LOG_LEVEL_INFO, "Bluetooth search: state 0x%X, features %02X %02X %02X %02X %02X %02X %02X %02X", s_request.state,
                f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
-    // Every chip that can drive a DualShock 4 has the first ones, so the 8 bytes are the features
-    if ((f[0] & 0x27) != 0x27 || !(f[4] & 0x40)) return BLE_NO_CHIP;
+    if (!(f[4] & 0x40)) return BLE_NO_CHIP;
 
     if (!ble_listen()) {
         daemon_log(LOG_LEVEL_WARN, "Bluetooth search: /dev/bt cannot be read, not started");
         return BLE_FAILED;
     }
-    daemon_log(LOG_LEVEL_INFO, "Bluetooth search: starting, 30 s");
+    return BLE_SEARCHING;
+}
+
+static int ble_start(uint64_t now_us) {
+    AppLinkBluetooth bt;
+    memset(&bt, 0, sizeof(bt));
+    bt_driver_app_state(&bt);
+    if (bt.fw_bcd < BLE_FW) {
+        daemon_log(LOG_LEVEL_INFO, "Bluetooth search: not on FW 0x%04X, nothing was changed", bt.fw_bcd);
+        return BLE_FIRMWARE;
+    }
+    if (s_scanning) return BLE_FAILED; // the last one has not ended
     if (!ble_guard_write()) {
         daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the crash guard cannot be written, not started");
         daemon_sys_unlink(BLE_PENDING);
-        ble_close();
         return BLE_FAILED;
     }
+    int state = ble_prepare(bt.fw_bcd);
+    if (state != BLE_SEARCHING) {
+        daemon_sys_unlink(BLE_PENDING);
+        s_guard_us = 0;
+        return state;
+    }
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth search: starting, 30 s");
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
     s_guard_us = ~0ULL;
-    rc = ble_scan(true);
+    long rc = ble_scan(true);
     if (rc != 0) {
         daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the kernel refused it (%ld)", rc);
         s_guard_us = now_us + BLE_GUARD_US;
@@ -529,7 +703,7 @@ void ble_search_poll(uint64_t now_us) {
         return;
     }
     s_count = s_missed = 0;
-    s_events = s_used = 0;
+    s_events = s_used = s_table = 0;
     s_table_error = s_read_error = 0;
     memset(s_shape, 0, sizeof(s_shape));
     ble_publish();

@@ -1,6 +1,7 @@
 // Linux host test for the search of Bluetooth Low Energy controllers (Issue #154). The kernel is an example: only the
 // places, the size of the structure and the events come from the analysis of FW 9.00. The layout of the table with the
-// names is not known, so two different ones are tried. It cannot tell what a real console answers.
+// names is not known, so two different ones are tried. On the other firmwares everything is moved, as it is between the
+// firmwares that were compared. It cannot tell what a real console answers.
 #include <assert.h>
 #include <stdarg.h>
 #include <sys/mman.h>
@@ -8,7 +9,9 @@
 
 static uint64_t now = 1000000;
 static uint8_t *image;
-static uint8_t context[BLE_TABLE + BLE_ENTRIES * BLE_ENTRY];
+static uint8_t context[BLE_TABLE + BLE_WINDOW];
+static uint32_t scan_at, lock_at, table_at, ctx_place, known_lock, unread_at;
+static int code_reads;
 static char files[3][32]; // the two requests and the crash guard
 static bool there[3], stuck, readonly_disk, no_bt;
 static uint32_t fw = 0x0900;
@@ -20,6 +23,13 @@ static uint64_t mask;
 static char all_log[1 << 16];
 
 void daemon_log(int l, const char *f, ...) { char t[1024]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); assert(strlen(all_log) + strlen(t) + 2 < sizeof all_log); strcat(strcat(all_log, t), "\n"); if (getenv("VERBOSE")) puts(t); }
+bool bt_driver_kernel_code(uint32_t offset, uint8_t *data, uint32_t size) {
+    assert(fw >= 0x0900 && offset >= BT_CODE_START && size <= 4096 && offset + size <= BT_CODE_END && there[2]); // with the crash guard
+    code_reads++;
+    if (unread_at >= offset && unread_at < offset + size) return false;
+    memcpy(data, image + offset, size); return true;
+}
+void bt_driver_kernel_places(uint32_t *c, uint32_t *l) { *c = ctx_place; *l = known_lock; }
 void bt_driver_app_state(AppLinkBluetooth *s) { s->fw_bcd = fw; }
 static int file(const char *p) { return !strcmp(p, REQUEST[0]) ? 0 : !strcmp(p, REQUEST[1]) ? 1 : !strcmp(p, BLE_PENDING) ? 2 : -1; }
 int daemon_sys_open(const char *p, int flags, int mode) {
@@ -58,6 +68,8 @@ long daemon_syscall(long n, ...) {
     if (n == SYS_KQUEUE) { opened++; return 21; }
     assert(n == SYS_KEXEC && a == (long)ble_kernel);
     struct BleRequest *r = (struct BleRequest *)b;
+    assert(r->context == ctx_place && r->function == scan_at && r->lock == lock_at);
+    assert(r->table_at + r->table_size <= sizeof context && (fw != 0x0900 || (r->table_at == BLE_TABLE && r->table_size == 16 * 0x50)));
     calls[r->what]++;
     // The code of the search is checked with its real bytes, and called through another place
     if (r->what == BLE_SCAN) { r->result = k_scan(r->scan); return 0; }
@@ -66,13 +78,30 @@ long daemon_syscall(long n, ...) {
     return rc;
 }
 
-static void code(uint32_t call, uint8_t size) {
-    uint8_t *c = image + BLE_SCAN_OFF;
-    memset(c, 0x90, BLE_CODE + 8);
+static void put32(uint8_t *c, uint8_t op, uint32_t value) { c[0] = op; memcpy(c + 1, &value, 4); }
+static void jump(uint32_t from, uint8_t op, uint32_t to) { put32(image + from, op, to - (from + 5)); }
+// The function that turns the search on, as described for FW 9.00: lock, copy, four commands, unlock
+static void function(uint32_t at, uint32_t lock) {
+    uint8_t *c = image + at;
+    memset(c, 0x90, 0x1A0);
     memcpy(c, "\x55\x48\x89\xE5", 4);
-    uint32_t rel = call - (BLE_SCAN_OFF + 20 + 5);
-    c[20] = 0xE8; memcpy(c + 21, &rel, 4);
-    c[60] = 0xBA; c[61] = size; c[62] = c[63] = c[64] = 0;
+    jump(at + 20, 0xE8, lock);
+    put32(c + 60, 0xBA, 0x26); jump(at + 67, 0xE8, 0x5FFB30);
+    put32(c + 0xEA, 0xBE, 0x200C); put32(c + 0x10F, 0xBE, 0x2009); put32(c + 0x149, 0xBE, 0x200B); put32(c + 0x16C, 0xBE, 0x200C);
+    for (uint32_t i = 0xEA; i <= 0x16C; i += i == 0xEA ? 0x25 : i == 0x10F ? 0x3A : 0x23) jump(at + i + 0x10, 0xE8, lock - 0x4AA0);
+    jump(at + 0x188, 0xE8, lock + BLE_UNLOCK);
+}
+// The other functions with the same commands, at the distances of FW 9.00
+static void others(uint32_t at) {
+    static const uint32_t PLACES[][2] = { { 0x5A3054, 0x200B }, { 0x5A4952, 0x200B }, { 0x5A3E46, 0x200C }, { 0x5A48DC, 0x200C }, { 0x5A5124, 0x200C }, { 0x5A898C, 0x200A }, { 0x5A8A21, 0x200A }, { 0x5A9051, 0x200D } };
+    for (unsigned i = 0; i < sizeof PLACES / sizeof *PLACES; i++) put32(image + PLACES[i][0] - BLE_SCAN_OFF + at, 0xBE, PLACES[i][1]);
+}
+static void kernel(uint32_t firmware, uint32_t scan, uint32_t lock, uint32_t table) {
+    memset(image + BT_CODE_START, 0x90, BT_CODE_END - BT_CODE_START);
+    fw = firmware; scan_at = scan; lock_at = lock; table_at = table; ctx_place = 0x2612550; known_lock = 0; unread_at = 0;
+    function(scan, lock); others(scan);
+    stub(lock, k_lock); stub(lock + BLE_UNLOCK, k_unlock);
+    memset(&s_places, 0, sizeof s_places); // as after a restart
 }
 static void event(uint8_t type, uint64_t address, int signal) {
     assert(queued < 64);
@@ -81,7 +110,7 @@ static void event(uint8_t type, uint64_t address, int signal) {
 }
 static int layout;
 static void entry(int n, uint64_t address, const char *name, uint16_t service, uint16_t appearance) {
-    uint8_t *e = context + BLE_TABLE + n * BLE_ENTRY;
+    uint8_t *e = context + table_at + n * BLE_ENTRY;
     memset(e, 0, BLE_ENTRY);
     if (layout == 0) { memcpy(e, &address, 8); e[8] = 6; memcpy(e + 10, &service, 2); memcpy(e + 12, &appearance, 2); strcpy((char *)e + 16, name); }
     else { strcpy((char *)e + 1, name); memcpy(e + 0x24, &appearance, 2); memcpy(e + 0x27, &service, 2); for (int i = 0; i < 6; i++) e[0x40 + i] = (uint8_t)(address >> 8 * (5 - i)); }
@@ -90,8 +119,8 @@ static void run(double s) { for (uint64_t end = now + (uint64_t)(s * 1e6); now <
 static void ask(const char *text, int dir) { there[dir] = true; strcpy(files[dir], text); run(0.3); }
 static void fresh(void) {
     memset(context, 0, sizeof context); memcpy(context + BLE_FEATURES, "\xFF\xF8\x8B\xFE\xDB\xFF\x7B\x87", 8); context[0] = 0x27;
-    code(BLE_LOCK_OFF, 0x26); all_log[0] = 0; queued = 0; memset(calls, 0, sizeof calls); scan_on = scan_off = scan_rc = stop_rc = synced = 0;
-    fw = 0x0900; stuck = readonly_disk = no_bt = false; run(4); assert(!opened && !radio && !there[2]);
+    kernel(0x0900, BLE_SCAN_OFF, BLE_LOCK_OFF, BLE_TABLE); code_reads = 0; all_log[0] = 0; queued = 0; memset(calls, 0, sizeof calls); scan_on = scan_off = scan_rc = stop_rc = synced = 0;
+    stuck = readonly_disk = no_bt = false; run(4); assert(!opened && !radio && !there[2]);
 }
 static BleSearchState st(void) { BleSearchState s; ble_search_app_state(&s); return s; }
 
@@ -99,9 +128,8 @@ static BleSearchState st(void) { BleSearchState s; ble_search_app_state(&s); ret
 #define RANDOM_LE(a) (0x3000000000000ULL | (a))
 
 int main(int argc, char **argv) {
-    image = mmap(NULL, BLE_UNLOCK_OFF + 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    image = mmap(NULL, BT_CODE_END + 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     assert(image != MAP_FAILED);
-    stub(BLE_LOCK_OFF, k_lock); stub(BLE_UNLOCK_OFF, k_unlock);
     if (argc > 1) { // the console stopped during the last search, and the request is still there
         there[2] = there[0] = true; strcpy(files[0], "4 start\n");
         run(10); assert(st().stopped && st().state == BLE_IDLE && !there[2] && !there[0] && !calls[0] && !calls[1]);
@@ -159,11 +187,12 @@ int main(int argc, char **argv) {
     fresh(); ask("1 start\n", 0); event(0x10, RANDOM_LE(0x77), -60); event(0x01, RANDOM_LE(0x77), -60); event(0x01, 0x78, -60); run(1); assert(st().others == 1); ask("1 stop\n", 0);
 
     // Not possible: nothing is called
-    fresh(); fw = 0x1100; ask("2 start\n", 0); assert(st().state == BLE_FIRMWARE && st().id == 2 && !calls[0] && !calls[1] && !opened);
-    fresh(); code(BLE_LOCK_OFF + 16, 0x26); ask("3 start\n", 0); assert(st().state == BLE_OTHER_CODE && !calls[1] && !opened && !there[2]);
-    fresh(); code(BLE_LOCK_OFF, 0x27); ask("3 start\n", 0); assert(st().state == BLE_OTHER_CODE && !calls[1]);
-    fresh(); image[BLE_SCAN_OFF] = 0; ask("3 start\n", 0); assert(st().state == BLE_OTHER_CODE && !calls[1]);
+    fresh(); fw = 0x0852; ask("2 start\n", 0); assert(st().state == BLE_FIRMWARE && st().id == 2 && !calls[0] && !calls[1] && !opened && !code_reads && !there[2]);
+    fresh(); jump(scan_at + 20, 0xE8, lock_at + 16); ask("3 start\n", 0); assert(st().state == BLE_OTHER_CODE && !calls[1] && !opened && !there[2]);
+    fresh(); image[scan_at + 61] = 0x27; ask("3 start\n", 0); assert(st().state == BLE_OTHER_CODE && !calls[1]);
+    fresh(); image[scan_at] = 0; ask("3 start\n", 0); assert(st().state == BLE_OTHER_CODE && !calls[1]);
     fresh(); context[BLE_FEATURES + 4] &= ~0x40; ask("3 start\n", 0); assert(st().state == BLE_NO_CHIP && !calls[1] && !opened);
+    fresh(); context[BLE_FEATURES] = 0; context[BLE_FEATURES + 1] = 0xAB; ask("3 start\n", 0); assert(st().state == BLE_OTHER_CODE && !calls[1] && !strstr(all_log, "AB"));
     fresh(); no_bt = true; ask("3 start\n", 0); assert(st().state == BLE_FAILED && !calls[1] && !opened);
     fresh(); readonly_disk = true; ask("3 start\n", 0); assert(st().state == BLE_FAILED && !calls[1] && !opened);
     fresh(); stuck = true; ask("3 start\n", 0); assert(!calls[0] && !calls[1]); int length = (int)strlen(all_log); run(20); assert(strstr(all_log, "cannot be deleted") && length == (int)strlen(all_log)); // said once
@@ -181,5 +210,53 @@ int main(int argc, char **argv) {
     fresh(); ask("6 start\n", 0); stop_rc = 5; ask("6 stop\n", 0); now += 60000000; stop_rc = 0; run(4); assert(!radio && scan_off == 2 && !there[2]);
     // OneFamily is closed
     fresh(); ask("6 start\n", 0); ble_search_shutdown(); assert(!radio && scan_off == 1 && !opened && !there[2]);
+
+    // FW 9.00: the known place is used, and the log says if the search finds the same
+    fresh(); ask("1 start\n", 0); assert(st().state == BLE_SEARCHING && strstr(all_log, "this is the known place") && strstr(all_log, "function 0x5A8A50, lock 0x5AFF70, size +0x3C, commands +0xEA +0x10F +0x149 +0x16C") && strstr(all_log, "1 functions match, 3 uses"));
+    int reads = code_reads; ask("1 stop\n", 0); ask("2 start\n", 0); assert(code_reads == reads); ask("2 stop\n", 0); // searched once
+    fresh(); image[scan_at + 0x110] = 0; ask("1 start\n", 0); assert(st().state == BLE_SEARCHING && strstr(all_log, "not the known place")); ask("1 stop\n", 0);
+
+    // Other firmwares: everything is somewhere else, also across the parts that are read
+    static const uint32_t MOVED[][4] = { { 0x1250, 0x5A7710, 0x5A6B80, BLE_TABLE }, { 0x1001, 0x4E0800, 0x65F000, BLE_TABLE + 0x20 }, { 0x1352, 0x5B0F40, 0x5A6FF0, BLE_TABLE - 0x7F0 }, { 0x1402, 0x65FD00, 0x5A7B20, BLE_TABLE + 0x7F0 } };
+    for (unsigned m = 0; m < 4; m++) for (int known = 0; known < 2; known++) {
+        fresh(); layout = 0; kernel(MOVED[m][0], MOVED[m][1], MOVED[m][2], MOVED[m][3]); known_lock = known ? lock_at : 0;
+        ask("1 start\n", 0); assert(st().state == BLE_SEARCHING && scan_on == 1 && !strstr(all_log, "known place"));
+        // One device is enough only where the table is on FW 9.00, two anywhere
+        event(0x10, LE(0x5CBA37A1B2C3), -50); entry(2, LE(0x5CBA37A1B2C3), "Xbox Wireless Controller", 0x1812, 0x03C4); run(1);
+        assert(st().count == (table_at == BLE_TABLE) && st().others == !st().count);
+        event(0x10, RANDOM_LE(0x5A1122334455), -50); entry(5, RANDOM_LE(0x5A1122334455), "Gianni", 0, 0); run(1);
+        assert(st().count == 1 && !strcmp(st().pads[0].name, "Xbox Wireless Controller") && st().others == 1);
+        event(0x10, LE(0x5CBA37A1B2C4), -50); entry(0, LE(0x5CBA37A1B2C4), "Gamepad", 0x1812, 0x03C4); run(1); assert(st().count == 2);
+        ask("1 stop\n", 0); assert(st().state == BLE_DONE && scan_off == 1 && !radio && !strstr(all_log, "Gianni") && !strstr(all_log, "5CBA37"));
+        assert(!!strstr(all_log, "not the place of FW 9.00") == (table_at != BLE_TABLE));
+    }
+    // Each block of the search can cut the command in two
+    for (uint32_t i = 0; i < 8; i++) { fresh(); kernel(0x1100, 0x5A5000, 0x5A6B80, BLE_TABLE); uint32_t cut = BT_CODE_START + 4092 * 200 - i; cut -= 0x149; scan_at = cut & ~15u; memset(image + 0x5A5000, 0x90, 0x1A0); function(scan_at, lock_at); memset(image + scan_at + 0x149, 0x90, 5); put32(image + cut + 0x149, 0xBE, 0x200B); ask("1 start\n", 0); assert(st().state == BLE_SEARCHING); ask("1 stop\n", 0); }
+    // Several addresses of one device, or a table that cannot be one: no details
+    fresh(); kernel(0x1100, 0x5A7710, 0x5A6B80, BLE_TABLE - 0x7F0); ask("1 start\n", 0); event(0x10, LE(9), -50); event(0x10, LE(10), -50); entry(0, LE(9), "Gamepad", 0, 0); entry(17, LE(10), "Gamepad", 0, 0); run(1); assert(!st().count && st().others == 2); ask("1 stop\n", 0); assert(strstr(all_log, "not where they were expected"));
+
+    // Anything different: nothing is called
+    for (int wrong = 0; wrong < 14; wrong++) {
+        fresh(); kernel(0x1300, 0x5A7710, 0x5A6B80, BLE_TABLE); known_lock = 0x5A6B80;
+        uint8_t *c = image + scan_at;
+        switch (wrong) {
+            case 0: c[1] = 0x90; break;                                          // start
+            case 1: c[60] = 0xB9; break;                                         // size
+            case 2: c[61] = 0x27; break;
+            case 3: c[0xEB] = 0x0D; break;                                       // commands
+            case 4: c[0x110] = 0x0A; break;
+            case 5: c[0x14A] = 0x0D; break;
+            case 6: c[0x16D] = 0x0D; break;
+            case 7: put32(c + 0x160, 0xBE, 0x200C); break;                       // twice
+            case 8: jump(scan_at + 0x188, 0xE8, lock_at + 0x90); break;          // no unlock
+            case 9: known_lock = 0x5A6BB0; break;                                // another lock
+            case 10: function(0x5B7710, lock_at); break;                         // two functions
+            case 11: ctx_place = 0; break;
+            case 12: unread_at = 0x600000; break;
+            case 13: jump(scan_at + 30, 0xE8, 0x5A0000); jump(scan_at + 0x180, 0xE9, 0x5A0080); known_lock = 0; break; // two locks
+        }
+        ask("1 start\n", 0); assert(st().state == BLE_OTHER_CODE && !calls[0] && !calls[1] && !calls[2] && !opened && !there[2] && strstr(all_log, "nothing was called"));
+        ask("2 start\n", 0); assert(st().state == BLE_OTHER_CODE && !calls[0]);
+    }
     puts("OK"); return 0;
 }

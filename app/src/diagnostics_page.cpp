@@ -534,14 +534,16 @@ std::string DiagnosticsPage::update_search(uint32_t pressed, const ControllersVi
     const HidStatus& st = controllers.status;
     const uint32_t fw = firmware ? firmware : st.fw_bcd;
     SearchView& v = view.search;
+    v.untried = fw != 0x0900;
 
     if (v.page == SearchView::CLOSED) {
         v = SearchView();
+        v.untried = fw != 0x0900;
         v.page = SearchView::READY;
         v.stopped = st.ble_stopped;
         searchId = 0;
         if (health.state != HEALTH_RUNNING) not_possible(v, "OneFamily is not running", "Go back and choose the first line to see what to do.");
-        else if (fw && fw != 0x0900) not_possible(v, "Not on this PS4", "OneFamily knows how to search only on firmware 9.00 for now. This PS4 has " + firmware_name(fw) + ". Nothing was changed.");
+        else if (fw && fw < 0x0900) not_possible(v, "Not on this PS4", "The search needs firmware 9.00 or later. This PS4 has " + firmware_name(fw) + ". Nothing was changed.");
         else if (st.ble_state < 0) not_possible(v, "Not with this version", "The OneFamily that runs now cannot search. Restart the PS4 after an update.");
         return "";
     }
@@ -559,9 +561,9 @@ std::string DiagnosticsPage::update_search(uint32_t pressed, const ControllersVi
                 v.pads.push_back(pad);
             }
             if (st.ble_state == 2) v.page = SearchView::FINISHED;
-            else if (st.ble_state == 3) not_possible(v, "Not on this PS4", "OneFamily knows how to search only on firmware 9.00 for now. Nothing was changed.");
+            else if (st.ble_state == 3) not_possible(v, "Not on this PS4", "The search needs firmware 9.00 or later. Nothing was changed.");
             else if (st.ble_state == 4) not_possible(v, "Not on this PS4", "The Bluetooth chip of this PS4 says that it has no Low Energy, so it cannot find these controllers. Nothing was changed.");
-            else if (st.ble_state == 5) not_possible(v, "Not on this PS4", "The system is not as expected. Nothing was changed. Please create a report and add it to issue #154.");
+            else if (st.ble_state == 5) not_possible(v, "Not on this PS4", "OneFamily did not find what it needs in the system of this PS4. Nothing was changed. Please create a report and add it to issue #154.");
             else if (st.ble_state != 1) not_possible(v, "It did not start", "Restart the PS4 and try again. If it stays like this, create a report and add it to issue #154.");
         } else if (health.state != HEALTH_RUNNING || searchFrames > ANSWER_FRAMES) {
             not_possible(v, "No answer", "OneFamily did not answer. Go back and press Square to check it again.");

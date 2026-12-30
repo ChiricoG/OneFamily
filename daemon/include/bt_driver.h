@@ -6,6 +6,10 @@
 
 #define BT_MAX_DEVICES 4
 
+// Part of the kernel code that is read on FW 9.00 and later: the Bluetooth driver is in it
+#define BT_CODE_START 0x4E0000u
+#define BT_CODE_END   0x660000u
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -75,6 +79,16 @@ void bt_driver_send_rumble_slot(int vpad_slot, uint8_t large, uint8_t small, con
  * to all connected DualSense controllers on the fly without waiting for game rumble events.
  */
 void bt_driver_refresh_settings(void);
+
+/**
+ * Copy up to 4096 bytes of kernel code, only between BT_CODE_START and BT_CODE_END. Only for FW 9.00 and later.
+ */
+bool bt_driver_kernel_code(uint32_t offset, uint8_t *data, uint32_t size);
+
+/**
+ * Places in the kernel of this console: pointer to the context of the Bluetooth driver, and its lock. 0 = not known.
+ */
+void bt_driver_kernel_places(uint32_t *context, uint32_t *lock);
 
 #ifdef __cplusplus
 }

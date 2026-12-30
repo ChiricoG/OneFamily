@@ -1597,6 +1597,7 @@ void UI::render_search(Scene2D* scene, const DiagnosticsView& view) {
         draw_card_title(scene, no ? ICON_FAIL : ICON_BLUETOOTH, no ? v.title : format("%d seconds", (int)SearchView::SECONDS), x, y, w);
         draw_paragraph(scene, no ? v.text :
             v.stopped ? "The PS4 or OneFamily stopped during the last search. You can try again, but it may happen again." :
+            v.untried ? "Nobody has tried it on this firmware yet. If the PS4 stops, OneFamily does not search again until you ask for it." :
             "Experimental. If the PS4 stops, OneFamily does not search again until you ask for it.", fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
         if (!no) draw_paragraph(scene, "Save and close your game first.", fontValue, x + PAD, y + h - 60, w - 2 * PAD, 28, COLOR_YELLOW);
     }

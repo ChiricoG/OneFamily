@@ -152,8 +152,9 @@ struct SearchView {
     std::vector<NearbyPad> pads;
     std::string title, text;        // why it is not possible
     bool stopped;                   // the last search stopped the PS4
+    bool untried;                   // nobody has tried it on this firmware yet
 
-    SearchView() : page(CLOSED), seconds(SECONDS), others(0), stopped(false) {}
+    SearchView() : page(CLOSED), seconds(SECONDS), others(0), stopped(false), untried(false) {}
 };
 
 struct DiagnosticsView {

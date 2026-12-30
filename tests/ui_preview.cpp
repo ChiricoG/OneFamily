@@ -449,8 +449,10 @@ int main(int argc, char** argv) {
         v.search.others = 1; for (int i = 0; i < 3; i++) v.search.pads.push_back(NearbyPad{ "8BitDo Ultimate Wireless Gamepad", "Answers to this PS4", i, true }); SSHOW("search_full");
         v.search.pads.clear(); SSHOW("search_nothing"); v.search.others = 0; SSHOW("search_nobody");
         HealthReport on; ControllersView c; c.status.ble_state = 0;
+        { DiagnosticsPage p; p.view = v; p.view.search = SearchView(); p.firmware = 0x1352; on.state = HEALTH_RUNNING;
+          p.update_search(0, c, on); assert(p.view.search.page == SearchView::READY && p.view.search.untried); v.search = p.view.search; SSHOW("search_untried"); }
         for (int i = 0; i < 9; i++) {
-            DiagnosticsPage p; p.view = v; p.view.search = SearchView(); p.firmware = i == 1 ? 0x1352 : 0x0900;
+            DiagnosticsPage p; p.view = v; p.view.search = SearchView(); p.firmware = i == 1 ? 0x0852 : 0x0900;
             on.state = i == 0 ? HEALTH_STOPPED : HEALTH_RUNNING; c.status.ble_state = i == 2 ? -1 : 0; c.status.ble_id = 0;
             p.update_search(0, c, on);
             if (i > 2) { p.update_search(ORBIS_PAD_BUTTON_CROSS, c, on); c.status.ble_state = i; c.status.ble_id = i < 7 ? 1 : 0; for (int f = 0; f < 302; f++) p.update_search(0, c, on); }

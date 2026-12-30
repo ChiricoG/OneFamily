@@ -99,7 +99,7 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 ## Search for Bluetooth Low Energy controllers host test (Issue #154)
 
-`ble_search.c` runs the search with an example kernel and a simulated `/dev/bt`. It checks that nothing starts without a request, that the kernel is always asked to end the search, that nothing is called on another firmware or when the code is not the expected one, the crash guard, rest mode, and that names and addresses of other devices are never in the log. How the kernel stores the names is not known, so two layouts are tried. Build it like `bthid_context.c`, without other files, then run it alone and with `crash`. `VERBOSE=1` prints the log. It cannot tell what a real console answers.
+`ble_search.c` runs the search with an example kernel and a simulated `/dev/bt`. It checks that nothing starts without a request, that the kernel is always asked to end the search, that the function is found when it is somewhere else, as on other firmwares, and that nothing is called below 9.00 or when the code is not the expected one, the crash guard, rest mode, and that names and addresses of other devices are never in the log. How the kernel stores the names is not known, so two layouts are tried. Build it like `bthid_context.c`, without other files, then run it alone and with `crash`. `VERBOSE=1` prints the log. It cannot tell what a real console answers.
 
 ## More Bluetooth controllers host test (Issue #154)
 

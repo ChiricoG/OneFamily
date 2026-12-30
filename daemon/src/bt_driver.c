@@ -486,8 +486,8 @@ static inline bool aob_is_cmp_imm(const uint8_t* p) {
     return false;
 }
 
-#define AOB_SAFE_SCAN_START 0x004E0000UL
-#define AOB_SAFE_SCAN_END   0x00660000UL
+#define AOB_SAFE_SCAN_START ((unsigned long)BT_CODE_START)
+#define AOB_SAFE_SCAN_END   ((unsigned long)BT_CODE_END)
 
 // Place of the comparison that the table of FW 13.52 does not have, 0 = not there or nothing to change
 static uint32_t extra_product_place(const uint8_t *base, uint32_t fw_version, int restore) {
@@ -939,6 +939,24 @@ static int read_code_chunk(void* thread, struct CodeReadArgs* args) {
     return copy_code_chunk((const uint8_t*)base, args->request);
 }
 
+static struct CodeReadRequest s_window_read; // written from Ring 0: its pages must already be resident
+
+bool bt_driver_kernel_code(uint32_t offset, uint8_t *data, uint32_t size) {
+    if (offset < BT_CODE_START || size > BTHID_CHUNK || offset > BT_CODE_END - size) return false;
+    uint32_t last = BT_CODE_END - BTHID_CHUNK;
+    memset(&s_window_read, 0, sizeof(s_window_read));
+    s_window_read.offset = offset < last ? offset : last;
+    if (daemon_syscall(SYS_KEXEC, (long)read_code_chunk, (long)&s_window_read, 0) != 0) return false;
+    memcpy(data, s_window_read.data + (offset - s_window_read.offset), size);
+    return true;
+}
+
+void bt_driver_kernel_places(uint32_t *context, uint32_t *lock) {
+    uint32_t verified = verified_ctx_off(s_current_fw_bcd);
+    *context = verified ? verified : s_derived_ctx_off;
+    *lock = s_discovered_lock;
+}
+
 static void export_bthid_code(uint32_t fw_version) {
     int fd = daemon_sys_open(BTHID_REQUEST_FILE, 0 /* O_RDONLY */, 0);
     if (fd < 0) return;
@@ -1072,7 +1090,6 @@ static bool is_copyout(const uint8_t *c, uint32_t size) {
 }
 
 static struct KernelReadRequest s_kernel_read; // written from Ring 0: its pages must already be resident
-static struct CodeReadRequest   s_window_read; // the same
 static uint32_t s_search_start, s_search_end;
 
 // "size" bytes of the code, at most SEARCH_CHUNK. NULL = not readable
