@@ -369,6 +369,51 @@ static void test_extras() {
     put("/data/onefamily/onefamily.status", old); start(); tap(R1); tap(R1); frames(100);
 }
 
+// Sticks of a generic controller: two movements, a try, and the way back
+static const char GENERIC[] = "[pad]\nslot = 1\nplayer = 1\ntype = generic_hid\nname = Pad\nvid = 0x1234\npid = 0x5678\nbattery = -1\nvibration = 1\nnbuttons = 12\n"
+    "builtin = 0\naxes = x,y,z,rz\nroles = x,y,z,rz,none,none\ndefaults = cross,circle,square,triangle,l1,r1,l2,r2,create,options,l3,r3\n";
+static void push_for_app(int axis, int found) {
+    int id = 0, slot = 0, skip = -1;
+    assert(sscanf(get(LEARN).c_str(), "%d %d axis %d", &id, &slot, &skip) == 3 && slot == 1 && skip == found);
+    sceKernelUnlink(LEARN);
+    put("/data/onefamily/onefamily.learned", std::to_string(id) + " " + std::to_string(axis) + "\n"); frames(5);
+}
+static void test_sticks() {
+    const char* INI = "/data/onefamily/controllers/1234_5678.ini";
+    status(GENERIC); frames(100); assert(ui.view.cards.size() == 1);
+    tap(CROSS); assert(ui.view.page == ControllersView::BUTTONS && ui.view.profile.stick_count() == 2);
+    tap(UP); assert(ui.view.row == ACT_COUNT + 1); tap(LEFT); tap(RIGHT); assert(!ui.view.profile.edited());
+    #define STICK() do { tap(CROSS); assert(ui.view.dialog == ControllersView::STICK && ui.view.stickStep == 0); } while (0)
+    // Nothing moved, in the first step and in the second: closes, and no button is a command meanwhile
+    STICK(); for (uint32_t b : EVERY_BUTTON) tap(b); assert(ui.view.dialog == ControllersView::STICK);
+    frames(620); assert(ui.view.dialog == ControllersView::NO_DIALOG && get(INI) == "<none>" && !ui.toast.empty() && get(LEARN).find(" 0\n") != std::string::npos);
+    STICK(); push_for_app(3, 0); assert(ui.view.stickStep == 1); frames(620);
+    assert(ui.view.dialog == ControllersView::NO_DIALOG && get(INI) == "<none>" && !ui.view.profile.edited()); frames(40);
+    // Already right: nothing is written
+    STICK(); push_for_app(-6, 0); push_for_app(3, 6); assert(ui.view.dialog == ControllersView::NO_DIALOG && get(INI) == "<none>"); frames(40);
+    // Swapped and inverted. Without an answer for 15 s, and with Circle, the old setting comes back and the page stays
+    #define SWAPPED() do { STICK(); push_for_app(3, 0); push_for_app(6, 3); \
+        assert(ui.view.dialog == ControllersView::KEEP_STICK && get(INI).find("rx = rz\nry = z\n") != std::string::npos && get(INI).find("invert_ry = 1\n") != std::string::npos); } while (0)
+    SWAPPED(); frames(860); assert(ui.view.dialog == ControllersView::KEEP_STICK); frames(60);
+    assert(ui.view.dialog == ControllersView::NO_DIALOG && ui.view.page == ControllersView::BUTTONS && get(INI) == "<none>" && ui.view.profile.changes() == 0); frames(80);
+    SWAPPED(); s_pad[0].buttons = CROSS; frames(70); assert(ui.view.dialog == ControllersView::KEEP_STICK); s_pad[0].buttons = 0; frames(5); // held since before
+    tap(CIRCLE); frames(80); assert(ui.view.page == ControllersView::BUTTONS && get(INI) == "<none>" && !ui.view.profile.edited());
+    SWAPPED(); s_pad[0].connected = 0; status(""); frames(100); rest(0); assert(get(INI) == "<none>" && ui.view.page == ControllersView::LIST);
+    status(GENERIC); frames(100); tap(CROSS); tap(UP);
+    // The controller leaves in the first step: the request is taken back
+    STICK(); s_pad[0].connected = 0; status(""); frames(100); rest(0); assert(ui.view.page == ControllersView::LIST && get(LEARN).find(" 0\n") != std::string::npos);
+    status(GENERIC); frames(100); tap(CROSS); tap(UP);
+    // Kept: shown as a change, the other stick stays. Square and Triangle work for it
+    SWAPPED(); frames(70); tap(CROSS); assert(ui.view.dialog == ControllersView::NO_DIALOG && ui.view.page == ControllersView::BUTTONS && !ui.view.profile.edited());
+    assert(ui.view.profile.stick_changed(1) && !ui.view.profile.stick_changed(0) && ui.view.profile.changes() == 1);
+    tap(SQUARE); assert(ui.view.profile.changes() == 0 && ui.view.profile.edited());
+    tap(CROSS); assert(ui.view.dialog == ControllersView::NO_DIALOG && !ui.toast.empty());               // not saved yet
+    tap(TRIANGLE); assert(ui.view.profile.changes() == 1 && !ui.view.profile.edited());
+    tap(SQUARE); tap(CIRCLE); frames(80); assert(ui.view.dialog == ControllersView::KEEP && get(INI).find("rx = z\nry = rz\n") != std::string::npos);
+    tap(CROSS); frames(60); assert(ui.view.page == ControllersView::LIST && ui.view.cards[0].changes == 0);
+    sceKernelUnlink(INI); sceKernelUnlink("/user/data/onefamily/controllers/1234_5678.ini"); status(xbox(1)); frames(100);
+}
+
 int main() {
     char dir[] = "/tmp/onefamily-input-XXXXXX";
     assert(mkdtemp(dir)); g_root = dir;
@@ -543,6 +588,8 @@ int main() {
     assert(get(XBOX_INI) == "<none>" && ui.view.page == ControllersView::LIST); status(xbox(1)); frames(100);
     CHANGE_AND_SAVE(); std::string saved = get(XBOX_INI); tap(CROSS); frames(60);
     assert(ui.view.page == ControllersView::LIST && get(XBOX_INI) == saved && ui.view.cards[0].changes > 0);
+
+    test_sticks();
 
     // The payload stops while the app is open: no list from an old file
     tap(L1); tap(L1); assert(ui.tab == TAB_SETTINGS);

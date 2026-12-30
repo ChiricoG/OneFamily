@@ -62,6 +62,16 @@ static const struct { const char* key; const char* name; uint32_t bit; } EXTRAS[
     { "back_left", "Back left", 0x00200000 }, { "back_right", "Back right", 0x00400000 },
     { "fn_left", "Fn left", 0x00800000 }, { "fn_right", "Fn right", 0x01000000 }
 };
+// The names of the payload, in the order of its numbers
+static const char* const AXES[] = { "x", "y", "z", "rx", "ry", "rz", "slider", "dial", "brake", "accel" };
+static const char* const ROLE_NAMES[ButtonProfile::ROLES] = { "lx", "ly", "rx", "ry", "l2", "r2" };
+static const int AXIS_COUNT = sizeof(AXES) / sizeof(AXES[0]);
+
+static int find_axis(const std::string& name) {     // 0 = none
+    for (int i = 0; i < AXIS_COUNT; i++) if (strcasecmp(name.c_str(), AXES[i]) == 0) return i + 1;
+    return 0;
+}
+
 static const size_t EXTRA_BUTTONS = sizeof(EXTRAS) / sizeof(EXTRAS[0]);
 static const uint32_t EXTRA_BITS = 0x01E60000;
 static bool is_extra(int source) { return (EXTRA_BITS >> (source - 1) & 1) != 0; }
@@ -123,11 +133,21 @@ void notify_daemon_reload() {
     write_app_file("onefamily.reload", "1\n");
 }
 
+static void ask(const char* text) {
+    for (int i = 0; i < 2; i++) sceKernelUnlink((std::string(DATA_DIRS[i]) + "onefamily.learned").c_str());
+    write_app_file("onefamily.learn", text);
+}
+
 void ask_for_button(int id, int slot) {
     char text[32];
     snprintf(text, sizeof(text), "%d %d\n", id, slot);
-    for (int i = 0; i < 2; i++) sceKernelUnlink((std::string(DATA_DIRS[i]) + "onefamily.learned").c_str());
-    write_app_file("onefamily.learn", text);
+    ask(text);
+}
+
+void ask_for_axis(int id, int slot, int found) {
+    char text[48];
+    snprintf(text, sizeof(text), "%d %d axis %d\n", id, slot, found);
+    ask(text);
 }
 
 bool get_asked_button(int id, int& source) {
@@ -213,6 +233,8 @@ bool HidStatus::read(HidStatus& out) {
             else if (k == "axis_r2") pad->axis_r2 = n != 0;
             else if (k == "defaults") pad->defaults = v;
             else if (k == "extras") pad->extras = v;
+            else if (k == "axes") pad->axes = v;
+            else if (k == "roles") pad->roles = v;
         }
         if (!complete || format != 2) return false;
         out = st;
@@ -232,7 +254,8 @@ const PadStatus* HidStatus::first_dualsense() const {
 // Buttons
 // =============================================================================
 ButtonProfile::ButtonProfile() : generic(false), swapped(false), analog_left(-1), analog_right(-1), file_vid(0), file_pid(0),
-                                 from_template(false), cycle_action(-1) {
+                                 from_template(false), cycle_action(-1), axes(0) {
+    for (int i = 0; i < ROLES; i++) axis[i] = axis_defaults[i] = axis_loaded[i] = 0;
     for (int i = 0; i < MAX_SOURCES; i++) target[i] = defaults[i] = loaded[i] = cycle_start[i] = 0;
     backup_exists[0] = backup_exists[1] = false;
 }
@@ -338,6 +361,48 @@ void ButtonProfile::apply_buttons(const std::string& content, uint32_t* map) con
     }
 }
 
+// "rx = rz", "invert_ry = 1" or the older "invert ry". Returns 0 = something else, 1 = axis, 2 = inversion (value 0 or 1)
+int ButtonProfile::parse_axis_line(const std::string& line, int& role, int& value) const {
+    std::string s = trim(line);
+    if (s.empty() || s[0] == '#' || s[0] == ';' || s[0] == '[') return 0;
+    size_t eq = s.find('=');
+    std::string key = trim(s.substr(0, eq)), text = eq == std::string::npos ? "" : s.substr(eq + 1);
+    text = trim(text.substr(0, text.find_first_of("#;")));
+    bool older = key.compare(0, 7, "invert ") == 0 && eq == std::string::npos;
+    bool invert = older || key.compare(0, 7, "invert_") == 0 || key.compare(0, 7, "INVERT_") == 0;
+    if (invert) key = trim(key.substr(7));
+    for (role = 0; role < ROLES && strcasecmp(key.c_str(), ROLE_NAMES[role]) != 0; role++) {}
+    if (role == ROLES || (!older && text.empty())) return 0;
+    if (invert) {
+        value = older || text == "1" || strcasecmp(text.c_str(), "true") == 0 || strcasecmp(text.c_str(), "yes") == 0;
+        return 2;
+    }
+    value = find_axis(text);
+    return value || strcasecmp(text.c_str(), "none") == 0 ? 1 : 0;
+}
+
+void ButtonProfile::apply_axes(const std::string& content, int* map) const {
+    std::vector<std::string> lines = split(content, '\n');
+    bool inverted[ROLES], missing[ROLES] = { false };
+    int given[ROLES];
+    for (int i = 0; i < ROLES; i++) { inverted[i] = map[i] < 0; given[i] = map[i] = abs(map[i]); }
+    for (size_t i = 0; i < lines.size(); i++) {
+        int role, value;
+        int kind = parse_axis_line(lines[i], role, value);
+        if (kind == 2) inverted[role] = value != 0;
+        if (kind != 1) continue;
+        missing[role] = value != 0 && !(axes & (1u << (value - 1)));
+        if (!missing[role]) map[role] = value;
+    }
+    // The payload ignores an axis that is not there, and then the other half of the right stick too: load_mapping()
+    if (missing[2] || missing[3]) {
+        map[2] = given[2];
+        map[3] = given[3];
+        for (int i = 4; i < ROLES; i++) if (map[i] != 0 && (map[i] == given[2] || map[i] == given[3])) map[i] = given[i];
+    }
+    for (int i = 0; i < ROLES; i++) if (inverted[i]) map[i] = -map[i];
+}
+
 bool ButtonProfile::apply_rules(const std::string& content, uint32_t* map) const {
     uint32_t seen = 0;
     std::vector<std::string> lines = split(content, '\n');
@@ -393,17 +458,27 @@ void ButtonProfile::load(const PadStatus& pad, const HidStatus& settings) {
             uint32_t bit = 0;
             if (find_button(given[i], false, bit)) defaults[i] = swap(bit);
         }
+        std::vector<std::string> names = split(pad.axes, ','), roles = split(pad.roles, ',');
+        axes = 0;
+        for (size_t i = 0; i < names.size(); i++) if (find_axis(names[i])) axes |= 1u << (find_axis(names[i]) - 1);
+        for (int i = 0; i < ROLES; i++) axis[i] = axis_defaults[i] = i < (int)roles.size() ? find_axis(roles[i]) : 0;
         copy(target, defaults);
         const char* factory = factory_profile(profile_name(pad.vid, pad.pid).substr(strlen("controllers/")));
         if (!factory && !pad.builtin) factory = factory_profile("default.ini");
-        if (factory) apply_buttons(factory, defaults);
+        if (factory) {
+            apply_buttons(factory, defaults);
+            apply_axes(factory, axis_defaults);
+        }
 
         // The same files as the payload, in the same order
         if (!read_profile(profile_name(pad.vid, pad.pid), text) && !read_profile(profile_name(pad.vid, pad.pid, true), text) && !pad.builtin) {
             from_template = read_profile("controllers/default.ini", text);
         }
         apply_buttons(text, target);
+        apply_axes(text, axis);
+        memcpy(axis_loaded, axis, sizeof(axis));
     } else {
+        axes = 0;
         copy(target, defaults);
         read_profile(profile_name(file_vid, file_pid), text);
         // The same choice as the payload, usb_driver_apply_bt_remap()
@@ -479,11 +554,12 @@ int ButtonProfile::changes() const {
     int count = 0;
     for (int a = 0; a < ACT_COUNT; a++) count += is_changed(a) ? 1 : 0;
     for (int n = 0; n < extra_count(); n++) count += extra_changed(n) ? 1 : 0;
+    for (int n = 0; n < stick_count(); n++) count += stick_changed(n) ? 1 : 0;
     return count;
 }
 
 bool ButtonProfile::edited() const {
-    return memcmp(target, loaded, sizeof(target)) != 0;
+    return memcmp(target, loaded, sizeof(target)) != 0 || memcmp(axis, axis_loaded, sizeof(axis)) != 0;
 }
 
 void ButtonProfile::assign(int action, int source) {
@@ -561,20 +637,53 @@ bool ButtonProfile::copy_to_extra(int n, int source) {
     return true;
 }
 
+int ButtonProfile::stick_count() const {
+    int count = 0;
+    for (int i = 0; i < AXIS_COUNT; i++) count += axes >> i & 1;
+    return !generic || count < 2 ? 0 : count < 4 ? 1 : 2; // an arcade stick has only two axes
+}
+
+bool ButtonProfile::stick_changed(int stick) const {
+    return axis[2 * stick] != axis_defaults[2 * stick] || axis[2 * stick + 1] != axis_defaults[2 * stick + 1];
+}
+
+// The other stick, or the trigger, that had this axis gets the old one: the controller may have them exchanged
+void ButtonProfile::use_axis(int role, int value) {
+    int old = axis[role];
+    axis[role] = value;
+    for (int i = 0; i < ROLES; i++) {
+        if (i == role || abs(axis[i]) != abs(value)) continue;
+        axis[i] = old;
+        old = 0;
+    }
+}
+
+void ButtonProfile::set_stick(int stick, int up, int right) {
+    use_axis(2 * stick + 1, -up);   // up is the low end, like on the DualShock 4
+    use_axis(2 * stick, right);
+}
+
 void ButtonProfile::reset_defaults() {
+    memcpy(axis, axis_defaults, sizeof(axis));
     copy(target, defaults);
     cycle_action = -1;
 }
 
 void ButtonProfile::undo() {
+    memcpy(axis, axis_loaded, sizeof(axis));
     copy(target, loaded);
     cycle_action = -1;
 }
 
-// Everything else in the file stays: axes, inversion, vibration, comments
+// Everything else in the file stays: vibration, comments, axes that were not changed here
+static std::string axis_line(int role, int axis) { return std::string(ROLE_NAMES[role]) + " = " + (axis ? AXES[abs(axis) - 1] : "none") + "\n"; }
+static std::string invert_line(int role, int axis) { return std::string("invert_") + ROLE_NAMES[role] + (axis < 0 ? " = 1\n" : " = 0\n"); }
+
 std::string ButtonProfile::make_button_file() const {
     std::string out;
     uint32_t written = 0;
+    const bool moved = memcmp(axis, axis_loaded, sizeof(axis)) != 0;
+    bool axis_done[ROLES] = { false }, invert_done[ROLES] = { false };
     if (text.empty() || from_template) {
         char ids[64];
         snprintf(ids, sizeof(ids), "vendor_id = 0x%04X\nproduct_id = 0x%04X\n", file_vid, file_pid);
@@ -582,10 +691,17 @@ std::string ButtonProfile::make_button_file() const {
     }
     std::vector<std::string> lines = split(text, '\n');
     for (size_t i = 0; i < lines.size(); i++) {
-        int button;
+        int button, role, value;
         uint32_t bit;
         std::string s = trim(lines[i]);
-        if (parse_button_line(s, button, bit)) {
+        int kind = parse_axis_line(s, role, value);
+        if (kind != 0 && moved) {
+            // Every line must say what happens now, also one that had no effect until now
+            bool& done = kind == 1 ? axis_done[role] : invert_done[role];
+            bool right = kind == 1 ? value == abs(axis[role]) : (value != 0) == (axis[role] < 0);
+            if (!done) out += right ? s + "\n" : kind == 1 ? axis_line(role, axis[role]) : invert_line(role, axis[role]);
+            done = true;
+        } else if (parse_button_line(s, button, bit)) {
             if (written & (1u << (button - 1))) continue;
             written |= 1u << (button - 1);
             char line[48];
@@ -603,6 +719,13 @@ std::string ButtonProfile::make_button_file() const {
         more += line;
     }
     if (!more.empty()) out += "\n[Buttons]\n" + more;
+    std::string placed, inverted;
+    for (int i = 0; i < ROLES && moved; i++) {
+        if (!axis_done[i] && axis[i] != axis_loaded[i]) placed += axis_line(i, axis[i]);
+        if (!invert_done[i] && axis[i] < 0) inverted += invert_line(i, axis[i]);
+    }
+    if (!placed.empty()) out += "\n[Axes]\n" + placed;
+    if (!inverted.empty()) out += "\n[Invert]\n" + inverted;
     return out;
 }
 
@@ -656,6 +779,7 @@ bool ButtonProfile::save() {
     text = content;
     from_template = false;
     copy(loaded, target);
+    memcpy(axis_loaded, axis, sizeof(axis));
     cycle_action = -1;
     notify_daemon_reload();
     return true;

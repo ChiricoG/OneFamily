@@ -458,6 +458,24 @@ int main(void) {
     // Its reports are longer than one packet: the second one has the buttons
     memset(bus[0].report, 128, 4); memset(bus[0].report + 4, 0, 6); bus[0].report[8] = 2; bus[0].len = 10; run(50000);
     assert(pads[0].data.buttons == DS4_BUTTON_CROSS && !bus[0].len);
+
+    // Push the stick: the axis that leaves the middle, not a trigger, not the one already found
+    #define AXES(a, b, c, d) do { uint8_t r[10] = { a, b, c, d }; queue(0, r, 10); run(30000); } while (0)
+    assert(strstr(get_status(), "\naxes = x,y,z,rz\nroles = x,y,z,rz,none,none\ndefaults = square,"));
+    AXES(128, 128, 128, 0); ask("40 1 axis 0\n"); assert(app_link_is_muted(0));                         // RZ rests at 0, like a trigger
+    AXES(128, 128, 128, 255); AXES(128, 128, 128, 0); AXES(128, 128, 170, 0); assert(!learned[0]);      // not far enough
+    AXES(128, 128, 60, 0); assert(!strcmp(learned, "40 -3\n") && app_link_is_muted(0));                // Z goes down
+    AXES(128, 128, 60, 128); run(200000); ask("41 1 axis 3\n");                                        // still held
+    AXES(128, 128, 0, 140); AXES(128, 128, 255, 160); assert(!learned[0]); AXES(128, 128, 200, 250);
+    assert(!strcmp(learned, "41 6\n") && app_link_is_muted(0)); AXES(128, 128, 200, 130); assert(!app_link_is_muted(0));
+    ask("42 1 axis 0\n"); AXES(128, 128, 210, 130); assert(!learned[0]);                               // held since before: first back to the middle
+    AXES(128, 128, 130, 130); AXES(128, 128, 220, 130); assert(!learned[0]); AXES(128, 128, 130, 130); run(100000);
+    AXES(200, 128, 240, 130); assert(!strcmp(learned, "42 3\n")); now += 3100000; app_link_poll_learn(now); assert(!app_link_is_muted(0));
+    AXES(128, 128, 128, 128); ask("43 1 axis 0\n"); { uint8_t r[10] = { 128, 128, 128, 128, 0, 0, 0, 0, 2 }; queue(0, r, 10); run(30000); }
+    assert(!learned[0] && app_link_is_muted(0)); now += 10000000; app_link_poll_learn(now); assert(app_link_is_muted(0)); // buttons do not count
+    now += 1100000; app_link_poll_learn(now); assert(!app_link_is_muted(0));
+    ask("44 1\n"); AXES(0, 128, 128, 128); assert(!learned[0]); { uint8_t r[10] = { 128, 128, 128, 128, 0, 0, 0, 0, 4 }; queue(0, r, 10); run(30000); }
+    assert(!strcmp(learned, "44 3\n")); AXES(128, 128, 128, 128);
     bus[0].plugged = false; run(3000000); again(); desc_fail = 1000; plug(0, SMALLMPS, 27, 0x1234, 0x5679); run(60000000);
     assert(!usb_active_count() && claimed == 3); desc_fail = 0; bus[0].plugged = false; run(3000000);
 

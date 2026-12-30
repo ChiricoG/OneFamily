@@ -68,10 +68,12 @@ typedef struct {
     bool     probe;                     /* Only checking, no log */
 
     uint8_t role[ROLE_N];               /* AX_* per role */
+    uint8_t role_defaults[ROLE_N];      /* before the profile file, for the Companion App */
     uint8_t invert[ROLE_N];
     uint32_t button_map[MAX_BUTTONS];
     uint32_t button_defaults[MAX_BUTTONS]; /* before the profile file, for the Companion App */
     bool builtin_map;
+    uint8_t roles_missing;              /* Bit ROLE_*: the profile names an axis that the controller does not have */
     uint32_t guide_buttons;             /* Bit n - 1: button n is the home button and follows guide_action */
 
     /* Auto-discovered HID Output Report metadata (Main Item tag == 9) */
@@ -117,12 +119,16 @@ static struct {
     GenericPadState   state;
     int               configured;
     uint32_t          pressed;      /* bit n - 1: button n is down, before the mapping */
+    uint8_t           axes[AX_HAT]; /* position of every axis, before the mapping */
+    uint16_t          axes_seen;    /* bit AX_*: it was in a report */
 } s_instances[USB_MAX_CONTROLLERS], *s_inst = &s_instances[0];
 
 #define s_ctx        (s_inst->ctx)
 #define s_state      (s_inst->state)
 #define s_configured (s_inst->configured)
 #define s_pressed    (s_inst->pressed)
+#define s_axes       (s_inst->axes)
+#define s_axes_seen  (s_inst->axes_seen)
 
 void generic_hid_select(int device) {
     s_inst = &s_instances[(device >= 0 && device < USB_MAX_CONTROLLERS) ? device : 0];
@@ -341,6 +347,9 @@ static const struct { const char *name; uint32_t bit; } k_buttons[] = {
 static const char *const k_axes[AX_N] = {
     "x", "y", "z", "rx", "ry", "rz", "slider", "dial", "brake", "accel", "hat",
 };
+// The first four bytes of a controller that does not describe itself, from the left stick to the right one
+static const uint8_t k_plain_axes[4] = { AX_X, AX_Y, AX_Z, AX_RZ };
+static bool is_plain_axis(int axis) { return axis == AX_X || axis == AX_Y || axis == AX_Z || axis == AX_RZ; }
 
 static const char *const k_roles[ROLE_N] = { "lx", "ly", "rx", "ry", "l2", "r2" };
 
@@ -382,6 +391,11 @@ static void default_mapping(GenericHidContext *g) {
     }
     if (a[AX_BRAKE].present) g->role[ROLE_L2] = AX_BRAKE;
     if (a[AX_ACCEL].present) g->role[ROLE_R2] = AX_ACCEL;
+
+    // Controllers without a report descriptor: see read_plain_sticks()
+    if (!s_configured) {
+        for (int i = 0; i < 4; i++) if (g->role[i] == AX_NONE) g->role[i] = k_plain_axes[i];
+    }
 }
 
 static char *trim(char *s) {
@@ -468,7 +482,12 @@ static int parse_ini_line(GenericHidContext *g, char *line) {
             if (!iequals(val, k_axes[a])) continue;
             // The shipped profiles are not always right: an axis that the controller does not have
             // would leave the trigger at 0, keep the one found in the descriptor
-            if (!s_configured || g->axis[a].present) g->role[i] = (uint8_t)a;
+            if (s_configured ? (a < AX_HAT && g->axis[a].present) : (i >= ROLE_L2 || is_plain_axis((int)a))) {
+                g->role[i] = (uint8_t)a;
+                g->roles_missing &= ~(1u << i);
+            } else {
+                g->roles_missing |= 1u << i;
+            }
             return 1;
         }
         return 0;
@@ -711,8 +730,22 @@ static void load_mapping(uint16_t vid, uint16_t pid) {
     int has_builtin = builtin_map(&s_ctx, vid, pid);
     uint32_t home = ps_buttons();
     memcpy(s_ctx.button_defaults, s_ctx.button_map, sizeof(s_ctx.button_defaults));
+    memcpy(s_ctx.role_defaults, s_ctx.role, sizeof(s_ctx.role_defaults));
     s_ctx.builtin_map = has_builtin != 0;
+    s_ctx.roles_missing = 0;
     load_controller_ini(&s_ctx, vid, pid, has_builtin);
+
+    // The shipped profiles say rx = z, ry = rz, l2 = rx, r2 = ry. A controller without Rz has its right stick on Rx and Ry:
+    // half of that profile would be wrong, so the right stick stays as the controller describes it. The same in the app,
+    // ButtonProfile::apply_axes()
+    if (s_ctx.roles_missing & (1u << ROLE_RX | 1u << ROLE_RY)) {
+        const uint8_t *given = s_ctx.role_defaults;
+        s_ctx.role[ROLE_RX] = given[ROLE_RX];
+        s_ctx.role[ROLE_RY] = given[ROLE_RY];
+        for (int i = ROLE_L2; i <= ROLE_R2; i++) {
+            if (s_ctx.role[i] == given[ROLE_RX] || s_ctx.role[i] == given[ROLE_RY]) s_ctx.role[i] = given[i];
+        }
+    }
 
     // Which button is Home: the default one, or the only PS button of the profile.
     // Any other button set to PS in the profile stays PS whatever guide_action says.
@@ -891,6 +924,7 @@ int generic_hid_setup(libusb_device_handle* h, uint16_t vid, uint16_t pid, uint8
     memset(&s_state, 0, sizeof(s_state));
     s_state.lx = s_state.ly = s_state.rx = s_state.ry = 128;
     s_pressed = 0;
+    s_axes_seen = 0;
     s_configured = 0;
     s_ctx.vid = vid;
     s_ctx.pid = pid;
@@ -972,6 +1006,7 @@ void generic_hid_reset(void) {
     memset(&s_state, 0, sizeof(s_state));
     s_state.lx = s_state.ly = s_state.rx = s_state.ry = 128;
     s_pressed = 0;
+    s_axes_seen = 0;
 }
 
 bool generic_hid_is_twin(void) {
@@ -988,6 +1023,16 @@ int generic_hid_get_nbuttons(void) {
 
 uint32_t generic_hid_pressed(void) {
     return s_pressed;
+}
+
+int generic_hid_axes(uint8_t values[APP_LINK_AXES]) {
+    _Static_assert(APP_LINK_AXES == AX_HAT, "the axes of the Companion App");
+    memcpy(values, s_axes, sizeof(s_axes));
+    return s_axes_seen;
+}
+
+const char *generic_hid_axis_name(int axis) {
+    return axis >= 0 && axis < AX_HAT ? k_axes[axis] : "none";
 }
 
 const char *generic_hid_button_name(uint32_t bit) {
@@ -1008,6 +1053,9 @@ void generic_hid_describe(AppLinkPad *pad) {
     pad->builtin_map = s_ctx.builtin_map;
     pad->axis_l2 = trigger_is_axis(ROLE_L2);
     pad->axis_r2 = trigger_is_axis(ROLE_R2);
+    pad->role_defaults = s_ctx.role_defaults;
+    pad->axes = 0;
+    for (int a = 0; a < AX_HAT; a++) if (s_configured ? s_ctx.axis[a].present : is_plain_axis(a)) pad->axes |= 1u << a;
     pad->vibration = s_ctx.custom_rumble_len != 0xFF;
 }
 
@@ -1016,10 +1064,23 @@ void generic_hid_reload(uint16_t vid, uint16_t pid) {
     s_ctx.pid = pid;
     s_ctx.custom_rumble_len = 0;
     load_mapping(vid, pid);
-    // A button held now would stay pressed if nothing maps to it any more. The next report sets it again.
-    s_state.buttons = 0;
-    s_state.guide = s_state.back = false;
+    // A button held now would stay pressed if nothing maps to it any more, the same for the axes. The next report sets them again.
+    s_state = (GenericPadState){ .lx = 128, .ly = 128, .rx = 128, .ry = 128 };
     daemon_log(LOG_LEVEL_INFO, "Generic HID: reloaded mapping for 0x%04X:0x%04X", vid, pid);
+}
+
+// Controllers without a report descriptor. The profile file can say that the axes are swapped or inverted.
+static void read_plain_sticks(const uint8_t *bytes) {
+    uint8_t *out[4] = { &s_state.lx, &s_state.ly, &s_state.rx, &s_state.ry };
+    for (int i = 0; i < 4; i++) {
+        s_axes[k_plain_axes[i]] = bytes[i];
+        s_axes_seen |= 1u << k_plain_axes[i];
+    }
+    for (int i = 0; i < 4; i++) {
+        uint8_t axis = s_ctx.role[i];
+        uint8_t v = axis == AX_NONE ? 128 : is_plain_axis(axis) ? s_axes[axis] : bytes[i];
+        *out[i] = s_ctx.invert[i] ? (uint8_t)(255 - v) : v;
+    }
 }
 
 // Standard HID already reports the Y axis like the DualShock 4: 0 = up, 255 = down
@@ -1073,10 +1134,7 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
     // Dedicated deterministic parsing for Logitech DirectInput gamepads
     // (VID 0x046D: RumblePad 2 USB 0xC218, Cordless 0xC219, Dual Action / F310 0xC216, WingMan 0xC211)
     if (s_ctx.vid == 0x046D && (s_ctx.pid == 0xC218 || s_ctx.pid == 0xC219 || s_ctx.pid == 0xC216 || s_ctx.pid == 0xC211) && len >= 6) {
-        s_state.lx = rx[0];
-        s_state.ly = rx[1];
-        s_state.rx = rx[2];
-        s_state.ry = rx[3];
+        read_plain_sticks(rx);
 
         uint8_t hat = rx[4] & 0x0F;
         uint32_t b = 0;
@@ -1111,10 +1169,7 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
         // Never dynamically condition off on stick axes (e.g. rx[1]), as horizontal stick movements
         // take rx[1] towards 0 or 255 which would incorrectly toggle the report offset.
         int off = (len >= 7 && rx[0] <= 4) ? 1 : 0;
-        s_state.lx = rx[off + 0];
-        s_state.ly = rx[off + 1];
-        s_state.rx = rx[off + 2];
-        s_state.ry = rx[off + 3];
+        read_plain_sticks(rx + off);
 
         uint8_t hat = rx[off + 4] & 0x0F;
         uint32_t b = 0;
@@ -1179,11 +1234,17 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
     bool has_guide = false, guide = false; // Home can be a button, a consumer key or both
 
     // Update axes
+    for (int a = 0; a < AX_HAT; a++) {
+        const hid_field *f = &s_ctx.axis[a];
+        if (!f->present || f->rid != rid) continue;
+        s_axes[a] = to_byte(f, get_bits(d, len, f));
+        s_axes_seen |= 1u << a;
+    }
     for (int i = 0; i < ROLE_N; i++) {
-        if (s_ctx.role[i] == AX_NONE) continue;
+        if (s_ctx.role[i] >= AX_HAT) continue;
         const hid_field *f = &s_ctx.axis[s_ctx.role[i]];
         if (!f->present || f->rid != rid) continue;
-        uint8_t v = to_byte(f, get_bits(d, len, f));
+        uint8_t v = s_axes[s_ctx.role[i]];
         *out_axes[i] = s_ctx.invert[i] ? (uint8_t)(255 - v) : v;
         if (i == ROLE_L2) trig[0] = 1;
         if (i == ROLE_R2) trig[1] = 1;
@@ -1234,10 +1295,7 @@ int generic_hid_parse_report(const uint8_t* rx, int len, OrbisPadData* out, cons
         if (rx[0] <= 4 && len >= 6 && rx[1] >= 80 && rx[1] <= 180) {
             off = 1; // rx[0] is Report ID
         }
-        s_state.lx = rx[off + 0];
-        s_state.ly = rx[off + 1];
-        s_state.rx = rx[off + 2];
-        s_state.ry = rx[off + 3];
+        read_plain_sticks(rx + off);
         uint8_t hat = rx[off + 4] & 0x0F;
         mask |= DS4_BUTTON_DPAD_UP | DS4_BUTTON_DPAD_DOWN | DS4_BUTTON_DPAD_LEFT | DS4_BUTTON_DPAD_RIGHT;
         if (hat < 8) b |= dirs[hat];

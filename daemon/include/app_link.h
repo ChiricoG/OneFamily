@@ -9,8 +9,11 @@
 //   onefamily.status   written when something changes: all controllers, USB and Bluetooth
 //   onefamily.learn    request of the app: "<number> <slot>", slot 0 cancels, slot 9 = mouse and keyboard
 //   onefamily.learned  answer: "<number> <value>", the next button pressed on that controller
+// For the sticks of a generic controller the request is "<number> <slot> axis <n>", where axis n was already found
+// (0 = none). The answer is the axis that is pushed next, from 1, negative when its value goes down.
 
 #define APP_LINK_MAX_PADS 8
+#define APP_LINK_AXES     10     // x, y, z, rx, ry, rz, slider, dial, brake, accel
 
 typedef struct {
     int slot;                   // virtual pad, -1 = not used yet
@@ -28,6 +31,8 @@ typedef struct {
     int nbuttons;
     const uint32_t *button_defaults; // mapping before the profile file; NULL = not a generic controller
     bool builtin_map, axis_l2, axis_r2;
+    const uint8_t *role_defaults;    // axis of lx, ly, rx, ry, l2, r2 before the profile file
+    uint16_t axes;                   // bit n: it has axis n
 } AppLinkPad;
 
 typedef struct {
@@ -56,10 +61,13 @@ void app_link_write_status(void);
 // generic controller, or the DualShock 4 button bits of the others.
 void app_link_input(int slot, uint32_t pressed);
 
+// Before app_link_input, for generic controllers only: position of the axes, 128 = center. Bit n of "known": axis n is valid
+void app_link_axes(int slot, int known, const uint8_t values[APP_LINK_AXES]);
+
 // The key for the request "id" of the mouse and keyboard page (kbm.c)
 void app_link_answer(int id, int value);
 
-// While the app waits for a button, that controller must not control the console
+// While the app waits for a button or a stick, that controller must not control the console
 bool app_link_is_muted(int slot);
 
 #endif // APP_LINK_H

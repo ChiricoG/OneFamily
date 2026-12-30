@@ -9,7 +9,7 @@ class ControllersPage {
 public:
     ControllersView view;
 
-    ControllersPage() : missedReads(0), extraPads(0), goneReads(0), shown(false), reloadCards(true), findFrames(0), askId(0), settleFrames(0), assignPressed(0), ds4Back(ControllersView::LIST) {}
+    ControllersPage() : missedReads(0), extraPads(0), goneReads(0), shown(false), reloadCards(true), findFrames(0), askId(0), stickUp(0), settleFrames(0), assignPressed(0), ds4Back(ControllersView::LIST) {}
 
     // About 3 times per second. connectedPads = controllers that the PS4 reports, running = the payload answers
     void poll(int connectedPads, bool running);
@@ -38,6 +38,7 @@ private:
     bool shown, reloadCards;    // the profiles are only read again while the tab is shown
     int findFrames;
     int askId;
+    int stickUp;            // axis of the first movement
     int settleFrames;
     std::string pending;    // message of poll()
     uint32_t assignPressed; // DualShock 4: the payload does not see its buttons, the app reads them
@@ -50,6 +51,8 @@ private:
     std::string update_list(uint32_t pressed);
     std::string update_buttons(uint32_t pressed, PadInput& input, int& leaveFrames);
     std::string update_dialog(uint32_t pressed);
+    std::string start_stick();
+    std::string update_stick(uint32_t pressed);
     std::string update_dualsense(uint32_t pressed, ConfigManager& config);
 
     bool is_ds4_buttons() const { return view.page == ControllersView::BUTTONS && view.pad.type == "ds4"; }

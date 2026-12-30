@@ -2247,7 +2247,14 @@ static void update_deferred_share_keepalive(UsbPad *pad, uint64_t now_us) {
 
 static void send_pad_input(UsbPad *pad, const OrbisPadData* ds4) {
     OrbisPadData out_ds4 = *ds4;
-    app_link_input(pad->slot, g_usb_state.type == CONTROLLER_GENERIC_HID ? generic_hid_pressed() : (ds4->buttons & ~DS4_DPAD_MASK));
+    if (g_usb_state.type == CONTROLLER_GENERIC_HID) {
+        uint8_t axes[APP_LINK_AXES];
+        int known = generic_hid_axes(axes);
+        app_link_axes(pad->slot, known, axes);
+        app_link_input(pad->slot, generic_hid_pressed());
+    } else {
+        app_link_input(pad->slot, ds4->buttons & ~DS4_DPAD_MASK);
+    }
     apply_remap_rules(s_remap_rules, s_remap_rule_count, &out_ds4);
     apply_universal_shortcuts(pad, &out_ds4);
 

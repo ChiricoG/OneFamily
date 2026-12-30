@@ -477,18 +477,18 @@ void UI::render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int sele
         render_tester(scene, cfg, padData, tester);
     } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::BUTTONS) {
         render_buttons(scene, controllers, padData, tester.leaveFrames);
-        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers);
+        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers, padData);
     } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::DUALSENSE) {
         render_dualsense(scene, cfg, controllers.dsCard, controllers.status);
     } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::DUALSHOCK) {
         render_dualshock(scene, controllers);
-        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers);
+        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers, padData);
     } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::KBM) {
         render_kbm(scene, controllers, tester.leaveFrames);
-        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers);
+        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers, padData);
     } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::KEYS) {
         render_keys(scene, controllers, padData, tester.leaveFrames);
-        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers);
+        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers, padData);
     } else if (currentTabId == TAB_DIAGNOSTICS && diagnostics.log) {
         render_log(scene, diagnostics);
     } else if (currentTabId == TAB_DIAGNOSTICS) {
@@ -743,6 +743,12 @@ static std::string player_name(const PadStatus& pad) {
     return pad.user.empty() || pad.user.compare(0, 5, "User ") == 0 || pad.user == player ? player : player + " (" + pad.user + ")";
 }
 
+// The sticks of a generic controller can be changed too
+static std::string buttons_changed(int changes, bool sticks) {
+    if (changes == 0) return sticks ? "Default settings" : "Default buttons";
+    return format(sticks ? (changes == 1 ? "%d change" : "%d changes") : changes == 1 ? "%d button changed" : "%d buttons changed", changes);
+}
+
 static std::string changes_text(int changes) {
     return changes == 0 ? std::string("Default") : changes == 1 ? std::string("1 changed") : format("%d changed", changes);
 }
@@ -792,7 +798,7 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
             draw_text_right(scene, battery_text(pad), fontCardDesc, right, y + 94, 260, COLOR_TEXT);
             draw_bar(scene, right - 220, y + 116, 220, 10, pad.battery, battery_color(pad.battery));
         } else if (card.changes > 0) {
-            draw_text_right(scene, card.changes == 1 ? std::string("1 button changed") : format("%d buttons changed", card.changes),
+            draw_text_right(scene, buttons_changed(card.changes, card.pad.is_generic()),
                             fontCardDesc, right, y + 108, 260, COLOR_BLUE_BRIGHT);
         }
     }
@@ -963,15 +969,15 @@ void UI::render_buttons(Scene2D* scene, const ControllersView& view, const Orbis
     draw_card(scene, CONTENT_X, CONTENT_Y, CONTENT_W, 52);
     draw_icon(scene, view.pad.type == "ds4" ? ICON_TESTER : view.pad.bluetooth ? ICON_BLUETOOTH : ICON_USB, CONTENT_X + PAD + 16, cy, COLOR_BLUE_BRIGHT);
     draw_text(scene, view.pad.name + "   \xE2\x80\xA2   " + (view.pad.type == "ds4" ? view.ds4_user_name() : player_name(view.pad)), fontValue, CONTENT_X + PAD + 48, cy, 900, COLOR_WHITE);
-    draw_text_right(scene, changes == 0 ? std::string("Default buttons") : changes == 1 ? std::string("1 button changed") : format("%d buttons changed", changes),
+    draw_text_right(scene, buttons_changed(changes, view.pad.is_generic()),
                     fontCardDesc, CONTENT_X + CONTENT_W - PAD, cy, 360, changes ? COLOR_BLUE_BRIGHT : COLOR_TEXT_DIM);
 
     static const ButtonId rowButtons[ACT_COUNT] = {
         BTN_CROSS, BTN_CIRCLE, BTN_SQUARE, BTN_TRIANGLE, BTN_L1, BTN_R1, BTN_L2, BTN_R2, BTN_SHARE, BTN_OPTIONS,
         BTN_PS, BTN_TOUCHPAD, BTN_L3, BTN_R3
     };
-    const int extras = profile.extra_count(), extraRows = (extras + 2) / 3, headH = extras ? 40 : 0;
-    const int rows = ACT_COUNT / 2, colW = (CONTENT_W - GAP) / 2, rowGap = extras ? 8 : 10, valueW = 260;
+    const int extras = profile.extra_count(), sticks = profile.stick_count(), extraRows = sticks ? 1 : (extras + 2) / 3, headH = extraRows ? 40 : 0;
+    const int rows = ACT_COUNT / 2, colW = (CONTENT_W - GAP) / 2, rowGap = extraRows ? 8 : 10, valueW = 260;
     const int gridY = CONTENT_Y + 52 + GAP;
     const int rowH = (CONTENT_Y + CONTENT_H - gridY - headH - (rows + extraRows - 1) * rowGap) / (rows + extraRows);
     for (int i = 0; i < ACT_COUNT; i++) {
@@ -1015,6 +1021,23 @@ void UI::render_buttons(Scene2D* scene, const ControllersView& view, const Orbis
         if (profile.extra_changed(i)) draw_circle(scene, vx - 16, vy + 24, 6, COLOR_BLUE_BRIGHT);
     }
 
+    // Generic controllers: the sticks can be on other axes, or the other way round
+    if (sticks) {
+        draw_text(scene, "Sticks", fontCardTitle, CONTENT_X + 4, extraY + headH / 2 - 4, 200, COLOR_WHITE);
+        draw_text_right(scene, "For a stick that moves the wrong way.", fontCardDesc, CONTENT_X + CONTENT_W - 4, extraY + headH / 2 - 4, 700, COLOR_TEXT_DIM);
+    }
+    for (int i = 0; i < sticks; i++) {
+        int x = CONTENT_X + i * (colW + GAP), y = extraY + headH;
+        bool selected = !testMode && view.row == ACT_COUNT + i;
+        draw_card(scene, x, y, colW, rowH, selected);
+        draw_icon(scene, ICON_DEADZONE, x + PAD + 41, y + rowH / 2, COLOR_BLUE_BRIGHT);
+        draw_text(scene, i ? "Right Stick" : "Left Stick", fontCardTitle, x + PAD + 104, y + rowH / 2, 240, COLOR_WHITE);
+        SettingRow value = { ICON_REMAP, "", "", profile.stick_changed(i) ? "Changed" : "Default", false, false, NULL, -1 };
+        int vx = x + colW - PAD - valueW, vy = y + (rowH - 48) / 2;
+        draw_stepper(scene, vx, vy, valueW, 48, value, false);
+        if (profile.stick_changed(i)) draw_circle(scene, vx - 20, vy + 24, 6, COLOR_BLUE_BRIGHT);
+    }
+
     if (testMode) {
         const Hint hints[] = { { BTN_R3, BTN_NONE, "Hold to leave test mode", true } };
         draw_footer(scene, ICON_REMAP, "Test mode", "Press the buttons of the controller to see what they do", COLOR_GREEN, hints, 1);
@@ -1024,16 +1047,60 @@ void UI::render_buttons(Scene2D* scene, const ControllersView& view, const Orbis
         { BTN_CROSS, BTN_NONE, "Assign", true }, { BTN_ARROWS, BTN_NONE, "Change", false }, { BTN_SQUARE, BTN_NONE, "Defaults", false },
         { BTN_TRIANGLE, BTN_NONE, "Undo", false }, { BTN_CIRCLE, BTN_NONE, profile.edited() ? "Save and go back" : "Back", true }
     };
+    if (sticks && view.row >= ACT_COUNT) {
+        const Hint stick[] = { { BTN_CROSS, BTN_NONE, "Set the stick", true }, { BTN_SQUARE, BTN_NONE, "Defaults", false },
+            { BTN_TRIANGLE, BTN_NONE, "Undo", false }, { BTN_CIRCLE, BTN_NONE, profile.edited() ? "Save and go back" : "Back", true } };
+        draw_footer(scene, ICON_DEADZONE, "Press Cross to set it", "Then push the stick two times", COLOR_TEXT_DIM, stick, 4);
+        return;
+    }
     bool extra = view.row >= ACT_COUNT;
     draw_footer(scene, ICON_REMAP, extra ? "Left and right to choose" : "Press Cross to assign", extra ? "Or Cross, then the button to copy" : "Then press the button you want", COLOR_TEXT_DIM, hints, 5);
 }
 
-void UI::render_dialog(Scene2D* scene, const ControllersView& view) {
+void UI::render_dialog(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData) {
     // Darken the page. Blending every pixel would be too slow for 60 frames per second
     uint32_t* px = scene->GetActiveFrameBuffer();
     if (px) for (int i = 0; i < 1920 * 1080; i++) px[i] = 0x80000000 | ((px[i] >> 2) & 0x003F3F3F);
     int w = 820, h = 400, cx = 960, x = cx - w / 2, y = 540 - h / 2;
     int percent = view.dialogFrames * 100 / view.dialogTotal, seconds = (view.dialogFrames + 59) / 60;
+    if (view.dialog == ControllersView::STICK || view.dialog == ControllersView::KEEP_STICK) {
+        const bool keep = view.dialog == ControllersView::KEEP_STICK;
+        const bool left = view.row == ACT_COUNT;
+        const std::string name = left ? "left stick" : "right stick";
+        h = keep ? 560 : 520; y = 540 - h / 2;
+        draw_panel(scene, x, y, w, h, 18, COLOR_CARD, COLOR_BLUE_BRIGHT, 2);
+        draw_text_centered(scene, keep ? "Try the " + name : view.stickStep ? "Now push it to the right" : "Push the " + name + " up", fontTitle, cx, y + 60, w - 60, COLOR_WHITE);
+        draw_text_centered(scene, keep ? std::string("The dot must follow your finger.") : format("Step %d of 2. All the way, then let it go.", view.stickStep + 1), fontCardDesc, cx, y + 106, w - 60, COLOR_TEXT);
+        const int sy = y + 242, r = 100;
+        int px = cx, py = sy;
+        if (keep) {
+            px += ((left ? padData.leftStick.x : padData.rightStick.x) - 128) * (r - 14) / 128;
+            py += ((left ? padData.leftStick.y : padData.rightStick.y) - 128) * (r - 14) / 128;
+        }
+        else if (view.stickStep) px += r - 14;
+        else py -= r - 14;
+        draw_circle(scene, cx, sy, r, COLOR_WELL);
+        draw_ring(scene, cx, sy, r, 2, COLOR_BLUE_BRIGHT);
+        scene->DrawRectangle(cx - r + 8, sy, 2 * r - 16, 1, COLOR_OFF);
+        scene->DrawRectangle(cx, sy - r + 8, 1, 2 * r - 16, COLOR_OFF);
+        if (!keep) {        // the way to go, as a trail of dots
+            for (int i = 1; i < 4; i++) draw_circle(scene, cx + (px - cx) * i / 5, sy + (py - sy) * i / 5, 5 + i, COLOR_BLUE);
+        }
+        draw_circle(scene, px, py, 16, COLOR_WHITE);
+        draw_circle(scene, px, py, 12, COLOR_BLUE);
+        draw_bar(scene, x + 120, y + 380, w - 240, 10, percent, COLOR_BLUE_BRIGHT);
+        draw_text_centered(scene, format(keep ? (seconds == 1 ? "Old setting in %d second" : "Old setting in %d seconds") :
+                                  seconds == 1 ? "Closes in %d second, nothing changes" : "Closes in %d seconds, nothing changes", seconds), fontFooter, cx, y + 418, w - 80, COLOR_TEXT_DIM);
+        if (keep) {
+            draw_button(scene, BTN_CROSS, cx - 160, y + 492);
+            draw_text(scene, "Keep", fontValue, cx - 132, y + 492, 100, COLOR_WHITE);
+            draw_button(scene, BTN_CIRCLE, cx + 40, y + 492);
+            draw_text(scene, "Old setting", fontValue, cx + 68, y + 492, 160, COLOR_WHITE);
+        } else {
+            draw_text_centered(scene, format("Use the controller of Player %d. It does not control the app now.", view.pad.player), fontCardDesc, cx, y + 470, w - 60, COLOR_TEXT);
+        }
+        return;
+    }
     draw_panel(scene, x, y, w, h, 18, COLOR_CARD, COLOR_BLUE_BRIGHT, 2);
     if (view.dialog == ControllersView::ASSIGN && view.page == ControllersView::KEYS) {
         char now[24];

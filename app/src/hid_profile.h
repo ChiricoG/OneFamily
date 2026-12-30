@@ -22,6 +22,8 @@ struct PadStatus {
     bool model_unknown;       // DualSense in Safe mode: it may be an Edge
     std::string extras;       // buttons that a DualShock 4 does not have: "mute,back_left,back_right,..."
     std::string defaults;     // mapping before the profile file: "cross,circle,none,..."
+    std::string axes;         // the ones it has: "x,y,z,rz"
+    std::string roles;        // axis of lx, ly, rx, ry, l2, r2 before the profile file: "x,y,z,rz,none,none"
 
     PadStatus() : slot(0), player(0), vid(0), pid(0), bluetooth(false), battery(-1), charging(false), extended(false),
                   capacity_unsupported(false), silent(0), wait_cross(false), motion(false), vibration(false), nbuttons(0),
@@ -94,6 +96,8 @@ struct Ds4ActionMeta {
 // The buttons of the controller are numbered from 1. Generic controllers: "button5 = l1". The others already have
 // a DualShock 4 button each, and the file only has the differences: "l3 = touchpad". Their number is the position
 // of the DualShock 4 bit plus 1. These are also the numbers the payload answers when the app asks for a button.
+//
+// Generic controllers have the axes of the sticks there too: "rx = rz", "invert_ry = 1".
 class ButtonProfile {
 public:
     static const Ds4ActionMeta ACTIONS[ACT_COUNT];
@@ -121,6 +125,12 @@ public:
     void cycle_extra(int n, int dir);
     bool copy_to_extra(int n, int source);          // does the same as this button. False = not possible
 
+    // Sticks of generic controllers, 0 = left, 1 = right. An axis is its number from 1, negative when it is inverted
+    int  stick_count() const;
+    bool stick_changed(int stick) const;            // not the default one
+    void set_stick(int stick, int up, int right);   // the axes that the payload found for the two movements
+    static const int ROLES = 6;                     // lx, ly, rx, ry, l2, r2
+
     bool has_source(int source) const { return source >= 1 && source <= MAX_SOURCES && !names[source - 1].empty(); }
     void assign(int action, int source);            // source 0 = None. The action that loses the button gets the old one
     void cycle(int action, int dir);
@@ -137,6 +147,8 @@ private:
     uint32_t target[MAX_SOURCES], defaults[MAX_SOURCES], loaded[MAX_SOURCES];
     uint32_t cycle_start[MAX_SOURCES];
     int cycle_action;
+    int axis[ROLES], axis_defaults[ROLES], axis_loaded[ROLES];
+    uint32_t axes;                                  // bit n - 1: the controller has axis n
     std::string backup[2];
     bool backup_exists[2];
 
@@ -147,6 +159,9 @@ private:
     void set_names(const PadStatus& pad, const HidStatus& settings);
     bool parse_button_line(const std::string& line, int& button, uint32_t& bit) const;
     bool parse_rule_line(const std::string& line, int& source, uint32_t& bit) const;
+    int  parse_axis_line(const std::string& line, int& role, int& value) const;
+    void apply_axes(const std::string& content, int* map) const;
+    void use_axis(int role, int value);
     void apply_buttons(const std::string& content, uint32_t* map) const;
     bool apply_rules(const std::string& content, uint32_t* map) const;
     std::string make_button_file() const;
@@ -160,3 +175,7 @@ void notify_daemon_reload();
 // "Press the button you want": the payload answers with the number of the button. Slot 0 cancels the request.
 void ask_for_button(int id, int slot);
 bool get_asked_button(int id, int& source);
+
+// "Push the stick": the answer is the axis that moved, from 1, negative when its value goes down. The axis "found"
+// is not looked at, 0 = none.
+void ask_for_axis(int id, int slot, int found);

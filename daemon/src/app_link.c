@@ -90,7 +90,11 @@ void app_link_write_status(void) {
             if (p->button_defaults) {
                 add(&now, "nbuttons = %d\nbuiltin = %d\naxis_l2 = %d\naxis_r2 = %d\n",
                     p->nbuttons, p->builtin_map, p->axis_l2, p->axis_r2);
-                add(&now, "defaults = ");
+                add(&now, "axes = ");
+                for (int a = 0, n = 0; a < APP_LINK_AXES; a++) if (p->axes & (1u << a)) add(&now, n++ ? ",%s" : "%s", generic_hid_axis_name(a));
+                add(&now, "\nroles = ");
+                for (int r = 0; r < 6; r++) add(&now, r ? ",%s" : "%s", generic_hid_axis_name(p->role_defaults[r]));
+                add(&now, "\ndefaults = ");
                 for (int b = 0; b < p->nbuttons; b++) add(&now, b ? ",%s" : "%s", generic_hid_button_name(p->button_defaults[b]));
                 add(&now, "\n");
             }
@@ -102,9 +106,10 @@ void app_link_write_status(void) {
     if (write_file("onefamily.status", now.text, now.len)) last = now;
 }
 
-/* ---- Press the button you want ---- */
+/* ---- Press the button you want, push the stick ---- */
 
 #define LEARN_TIMEOUT_US  6000000ULL // the app gives up after 5 s
+#define STICK_TIMEOUT_US 11000000ULL // the same for a stick: 10 s
 #define RELEASE_LIMIT_US  3000000ULL // a button that never comes up must not block the controller
 
 static enum { LEARN_OFF, LEARN_WAIT, LEARN_RELEASE } s_learn;
@@ -112,6 +117,19 @@ static int s_learn_slot, s_learn_id;
 static uint64_t s_learn_until_us;
 static uint32_t s_learn_ignored;            // already down when the app asked
 static uint32_t s_pressed[VPAD_MAX_SLOTS];  // last known state
+
+// A stick rests in the middle. A trigger rests at one end and only passes through the middle, so an axis counts when it
+// was there for a moment before it moves away.
+#define AXIS_CENTER       40                // from the middle: at rest
+#define AXIS_PUSHED       64                // half of the way
+#define AXIS_REST_US      80000ULL
+static struct { int known; uint8_t value[APP_LINK_AXES]; } s_axes[VPAD_MAX_SLOTS];
+static int s_learn_axis;                    // -1 = the app wants a button, 0 = any axis, others = not this one
+static int s_axis_found;
+static uint32_t s_axis_ready;               // was at rest
+static uint64_t s_axis_rest_us[APP_LINK_AXES];
+
+static int from_center(uint8_t v) { return v > 128 ? v - 128 : 128 - v; }
 
 void app_link_answer(int id, int value) {
     char text[32];
@@ -123,6 +141,7 @@ void app_link_input(int slot, uint32_t pressed) {
     if (slot < 0 || slot >= VPAD_MAX_SLOTS) return;
     s_pressed[slot] = pressed;
     if (s_learn == LEARN_OFF || slot != s_learn_slot) return;
+    if (s_learn_axis >= 0) return;
     s_learn_ignored &= pressed;
     uint32_t fresh = pressed & ~s_learn_ignored;
     if (s_learn == LEARN_RELEASE) {
@@ -137,6 +156,41 @@ void app_link_input(int slot, uint32_t pressed) {
     daemon_log(LOG_LEVEL_INFO, "Companion App: button %d pressed on virtual pad %d", button, slot + 1);
     s_learn = LEARN_RELEASE;
     s_learn_until_us = daemon_sys_time_us() + RELEASE_LIMIT_US;
+}
+
+void app_link_axes(int slot, int known, const uint8_t values[APP_LINK_AXES]) {
+    if (slot < 0 || slot >= VPAD_MAX_SLOTS) return;
+    uint8_t old[APP_LINK_AXES];
+    memcpy(old, s_axes[slot].value, sizeof(old));
+    s_axes[slot].known = known;
+    memcpy(s_axes[slot].value, values, sizeof(old));
+    if (s_learn == LEARN_OFF || slot != s_learn_slot || s_learn_axis < 0) return;
+    if (s_learn == LEARN_RELEASE) {
+        if (from_center(values[s_axis_found - 1]) <= AXIS_CENTER) s_learn = LEARN_OFF;
+        return;
+    }
+
+    uint64_t now_us = daemon_sys_time_us();
+    int best = -1;
+    for (int a = 0; a < APP_LINK_AXES; a++) {
+        if (!(known & (1 << a)) || a == s_learn_axis - 1) continue;
+        bool was = from_center(old[a]) <= AXIS_CENTER, is = from_center(values[a]) <= AXIS_CENTER;
+        if (was && now_us - s_axis_rest_us[a] >= AXIS_REST_US) s_axis_ready |= 1u << a;
+        if (is && !was) {
+            s_axis_ready &= ~(1u << a);
+            s_axis_rest_us[a] = now_us;
+        }
+        if (!(s_axis_ready & (1u << a)) || from_center(values[a]) < AXIS_PUSHED) continue;
+        if (best < 0 || from_center(values[a]) > from_center(values[best])) best = a;
+    }
+    if (best < 0) return;
+
+    s_axis_found = best + 1;
+    bool down = values[best] < 128;
+    app_link_answer(s_learn_id, down ? -s_axis_found : s_axis_found);
+    daemon_log(LOG_LEVEL_INFO, "Companion App: axis %s goes %s on virtual pad %d", generic_hid_axis_name(best), down ? "down" : "up", slot + 1);
+    s_learn = LEARN_RELEASE;
+    s_learn_until_us = now_us + RELEASE_LIMIT_US;
 }
 
 bool app_link_is_muted(int slot) {
@@ -162,7 +216,8 @@ void app_link_poll_learn(uint64_t now_us) {
     }
 
     char *next = NULL;
-    int id = (int)strtol(text, &next, 10), slot = (int)strtol(next, NULL, 10) - 1;
+    int id = (int)strtol(text, &next, 10), slot = (int)strtol(next, &next, 10) - 1;
+    const char *axis = strstr(next, "axis ");
     s_learn = LEARN_OFF;
     kbm_learn_cancel();
     if (slot == OF_KBM_LEARN_SLOT - 1) kbm_learn(id);
@@ -171,5 +226,12 @@ void app_link_poll_learn(uint64_t now_us) {
     s_learn_id = id;
     s_learn_slot = slot;
     s_learn_ignored = s_pressed[slot];
-    s_learn_until_us = now_us + LEARN_TIMEOUT_US;
+    s_learn_until_us = now_us + (axis ? STICK_TIMEOUT_US : LEARN_TIMEOUT_US);
+    s_learn_axis = axis ? (int)strtol(axis + 5, NULL, 10) : -1;
+    if (s_learn_axis < -1) s_learn_axis = 0;
+    s_axis_ready = 0;
+    for (int a = 0; a < APP_LINK_AXES; a++) {
+        s_axis_rest_us[a] = now_us;
+        if (from_center(s_axes[slot].value[a]) <= AXIS_CENTER) s_axis_ready |= 1u << a; // not moving when the app asks
+    }
 }

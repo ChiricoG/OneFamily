@@ -23,7 +23,7 @@ The shortcut tests cover both PS release orders and independent direction input.
 
 ## Generic controllers host test
 
-`generic_hid.c` runs the real driver and HID parser with simulated controllers. Build it like `multi_usb.c` below, with `-lm`. It checks that the controllers in the built-in list are read from their own descriptor, that the fragile chipsets are never asked for it, the settings for Home, Back / View, triggers and bumpers, the Switch vibration values, and the change to generic mode for a controller of a PS4 brand that does not send PS4 reports. On a console, check a controller of the built-in list, the vibration of a Switch Pro Controller, and that a real PS4 controller of one of those brands still works.
+`generic_hid.c` runs the real driver and HID parser with simulated controllers. Build it like `multi_usb.c` below, with `-lm`. It checks that the controllers in the built-in list are read from their own descriptor, that the fragile chipsets are never asked for it, the settings for Home, Back / View, triggers and bumpers, the Switch vibration values, the axes of the profile file (also on the controllers with a fixed layout, and on one without an Rz axis), and the change to generic mode for a controller of a PS4 brand that does not send PS4 reports. On a console, check a controller of the built-in list, the vibration of a Switch Pro Controller, and that a real PS4 controller of one of those brands still works.
 
 ## Multiple USB controllers host test
 
@@ -42,7 +42,7 @@ It also runs the real link with the Companion App (`daemon/src/app_link.c`): the
 
 On a console, check Share on an Xbox Series controller, and Mute, back and Fn buttons on a DualSense and a DualSense Edge in Extended mode: each does nothing at first, then only what was chosen.
 
-It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder and the `multi_usb = 0` setting. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.
+It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder, the button and the stick that the Companion App asks for, and the `multi_usb = 0` setting. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.
 
 ## Mouse and keyboard host tests
 
@@ -109,7 +109,7 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 `config_test.c` checks the INI parser of the daemon (an empty file while the app is writing, limits, comments) and the stick deadzone for every setting. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`.
 
-`app_config.cpp` checks the settings and controller profiles written by the Companion App: swapped buttons, defaults, names of the buttons for every type of controller, lines that must stay in the file and the way back to the old buttons. It needs no SDK: `tests/host` replaces the console functions.
+`app_config.cpp` checks the settings and controller profiles written by the Companion App: swapped buttons, defaults, names of the buttons for every type of controller, axes of the sticks, lines that must stay in the file and the way back to the old buttons. It needs no SDK: `tests/host` replaces the console functions.
 
 ```sh
 g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src -Iinclude tests/app_config.cpp -o /tmp/onefamily-app
@@ -118,7 +118,7 @@ g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src -Iinclu
 
 ## Companion App buttons
 
-`app_input.cpp` runs the real main loop of the app with simulated controllers. It checks that no button controls the app in Test Mode, that tests do not disturb each other and that pages do not change by themselves. It also goes through the Controllers and Buttons pages, with a controller that disappears, a held button and no answer in every dialog. The Diagnostics page is tested with real files: the checks, a long log, a report that cannot be saved, and that no name of a PS4 user and no Bluetooth address gets into the report.
+`app_input.cpp` runs the real main loop of the app with simulated controllers. It checks that no button controls the app in Test Mode, that tests do not disturb each other and that pages do not change by themselves. It also goes through the Controllers and Buttons pages and the sticks of a generic gamepad, with a controller that disappears, a held button and no answer in every dialog. The Diagnostics page is tested with real files: the checks, a long log, a report that cannot be saved, and that no name of a PS4 user and no Bluetooth address gets into the report.
 
 On a console, check that Square makes the right controller vibrate with two controllers connected, that "press the button you want" does not open a PS4 menu with the PS button, and that the old buttons come back without an answer.
 

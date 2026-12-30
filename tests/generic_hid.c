@@ -15,6 +15,7 @@ static const char *ini;       // controller profile, NULL = no file
 
 void daemon_log(int level, const char *fmt, ...) {}
 void app_link_input(int slot, uint32_t pressed) {}
+void app_link_axes(int slot, int known, const uint8_t values[APP_LINK_AXES]) {}
 void daemon_notify(const char *fmt, ...) {}
 uint64_t daemon_sys_time_us(void) { return now; }
 uint64_t sceKernelGetProcessTime(void) { return now; }
@@ -70,6 +71,46 @@ static OrbisPadData report(const uint8_t *r, int n) {
 static int setup(uint16_t vid, uint16_t pid, const uint8_t *d, int n) {
     desc = d; desc_len = n; asked = 0;
     return generic_hid_setup((libusb_device_handle *)1, vid, pid, 0, control);
+}
+
+// The axes of the profile file: with a descriptor, and on the controllers with a fixed layout
+static void test_axes(void) {
+    static const struct { uint16_t vid, pid; const uint8_t *d; int n, id; } t[] = {
+        { 0x1111, 0x2222, pc_pad, sizeof pc_pad, 0 }, { 0x046D, 0xC218, NULL, 0, 0 }, { 0x046D, 0xC216, NULL, 0, 0 },
+        { 0x2563, 0x0575, NULL, 0, 1 }, { 0x20BC, 0x5500, NULL, 0, 1 }, { 0x20BC, 0x5501, NULL, 0, 1 }, { 0x2DC8, 0x3012, NULL, 0, 0 } };
+    for (int i = 0; i < 7; i++) {
+        #define STICKS(a, b, c, d) report((uint8_t[]){ 1, a, b, c, d, 0x08, 0, 0 } + !t[i].id, 7 + t[i].id)
+        #define IS(p, a, b, c, d) (p.leftStick.x == a && p.leftStick.y == b && p.rightStick.x == c && p.rightStick.y == d)
+        ini = NULL; assert(setup(t[i].vid, t[i].pid, t[i].d, t[i].n));
+        assert(IS(STICKS(0, 255, 0, 255), 0, 255, 0, 255) && IS(STICKS(128, 128, 255, 128), 128, 128, 255, 128));
+        AppLinkPad p; uint8_t raw[APP_LINK_AXES];
+        generic_hid_describe(&p); assert(p.axes == (1 << 0 | 1 << 1 | 1 << 2 | 1 << 5) && !memcmp(p.role_defaults, "\x00\x01\x02\x05", 4));
+        assert(generic_hid_axes(raw) == p.axes && raw[2] == 255 && raw[5] == 128);
+        // The right stick is swapped, and one side inverted. The defaults for the app stay
+        ini = "[Axes]\nrx = rz\nry = z\n[Invert]\ninvert_ry = 1\n"; generic_hid_reload(t[i].vid, t[i].pid);
+        assert(IS(STICKS(255, 128, 255, 128), 255, 128, 128, 0) && IS(STICKS(128, 255, 128, 0), 128, 255, 0, 128));
+        generic_hid_describe(&p); assert(!memcmp(p.role_defaults, "\x00\x01\x02\x05", 4)); generic_hid_axes(raw); assert(raw[2] == 128 && raw[5] == 0);
+        // An axis that the controller does not have changes nothing, "none" turns it off
+        ini = "rx = slider\nry = hat\nly = none\n"; generic_hid_reload(t[i].vid, t[i].pid);
+        assert(IS(STICKS(0, 0, 255, 0), 0, 128, 255, 0));
+        ini = NULL; generic_hid_reload(t[i].vid, t[i].pid); assert(IS(STICKS(0, 255, 0, 255), 0, 255, 0, 255));
+        generic_hid_reset(); assert(generic_hid_axes(raw) == 0);
+    }
+    // X Y Z Rx Ry, no Rz: Z is a trigger and the right stick is on Rx and Ry, also with the shipped profile, which says otherwise
+    static const uint8_t xy_rxry[] = { 0x05,0x01, 0x09,0x05, 0xA1,0x01, 0x15,0x00, 0x26,0xFF,0x00, 0x75,0x08, 0x95,0x05, 0x09,0x30, 0x09,0x31, 0x09,0x32, 0x09,0x33, 0x09,0x34,
+        0x81,0x02, 0x05,0x09, 0x19,0x01, 0x29,0x08, 0x25,0x01, 0x75,0x01, 0x95,0x08, 0x81,0x02, 0xC0 };
+    static const char *profiles[] = { NULL, "rx = z\nry = rz\nl2 = rx\nr2 = ry\n", "rx = z\nry = rz\n", "l2 = rx\nr2 = ry\nry = rz\n" };
+    for (int i = 0; i < 4; i++) {
+        ini = profiles[i]; assert(setup(0x1111, 0x3333, xy_rxry, sizeof xy_rxry));
+        OrbisPadData o = report((uint8_t[]){ 128, 128, 0, 255, 0, 0 }, 6);
+        assert(o.rightStick.x == 255 && o.rightStick.y == 0 && o.analogButtons.l2 == 0 && o.analogButtons.r2 == 0 && !o.buttons);
+        o = report((uint8_t[]){ 128, 128, 200, 128, 128, 0 }, 6); assert(o.rightStick.x == 128 && o.analogButtons.l2 == 200 && o.buttons == DS4_BUTTON_L2);
+    }
+    ini = "rx = ry\nry = rx\n"; generic_hid_reload(0x1111, 0x3333); assert(IS(report((uint8_t[]){ 128, 128, 0, 255, 128, 0 }, 6), 128, 128, 128, 255)); ini = NULL;
+    // The triggers of this one are Accelerator and Brake
+    assert(setup(0x1111, 0x2222, android_pad, sizeof android_pad)); ANDROID(0, 0, 128, 200, 7);
+    uint8_t raw[APP_LINK_AXES]; assert(generic_hid_axes(raw) == 0x327 && raw[9] == 200 && raw[8] == 7 && raw[0] == 128);
+    AppLinkPad p; generic_hid_describe(&p); assert(p.axes == 0x327 && p.role_defaults[4] == 8 && p.role_defaults[5] == 9);
 }
 
 static void test_known_controllers(void) {
@@ -222,6 +263,7 @@ int main(void) {
     translator_init(&s_trans_cfg); s_trans_cfg.stick_deadzone = 15; s_trans_cfg.trigger_threshold = 30;
     g_daemon_config.trigger_threshold = 30; g_daemon_config.stick_deadzone = 15;
     test_known_controllers();
+    test_axes();
     test_settings();
     test_held_buttons();
     test_switch_rumble();

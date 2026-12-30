@@ -101,6 +101,7 @@ It has two parts:
 - **Input Tester:** sticks, triggers and all buttons, vibration test, and a 3 second drift check that suggests the deadzone. Press R3 for Test Mode, where no button controls the app. Hold R3 for 1 second to leave.
 - **Controllers:** all connected controllers with their player, connection and battery. Press Square to make one vibrate and find it. A DualSense also has its own settings here, which apply to every connected DualSense.
 - **Buttons:** open it from Controllers, for any controller that OneFamily uses. Select an action, press Cross, then press the button you want. The choice applies to every controller of the same model. After saving, confirm within 10 seconds, or the old buttons come back.
+- **Sticks:** for generic gamepads, at the bottom of their Buttons page. If a stick moves the wrong way, select it, press Cross, push it up and then to the right. Try it, then keep it within 15 seconds, or the old setting comes back.
 - **Original DualShock 4 (optional, only in games):** buttons, deadzones and vibration for each PS4 user. See [Original DualShock 4](#original-dualshock-4).
 - **Diagnostics:** what works, what does not and what to do, and one report file for a bug report. See [Reporting Bugs](#reporting-bugs).
 - **Mouse and keyboard (optional, by USB):** together they are one player, in games and in the PS4 menus. See [Mouse and Keyboard](#mouse-and-keyboard).
@@ -267,6 +268,16 @@ The app writes its settings to `/data/onefamily/onefamily.ini`. These are only i
 | `dualsense_pairing_fix` | `1` (default) for a DualSense that works right after pairing, on firmware 9.00 and 14.02. `0` turns the fix off |
 
 Every controller can also have its own file, `/data/onefamily/controllers/<VID>_<PID>.ini`. The Buttons page of the app writes it. For controllers that are not generic it has one line per changed button, for example `l3 = touchpad` or `share = none`.
+
+For generic gamepads the file has every button by number, for example `button3 = square`, and it can have the axes of the sticks. This right stick has its two axes swapped, and up and down inverted:
+
+```ini
+[Axes]
+rx = rz
+ry = z
+[Invert]
+invert_ry = 1
+```
 
 ---
 

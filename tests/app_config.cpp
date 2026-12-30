@@ -79,6 +79,43 @@ int main() {
     assert(has(h, "\nrumble_gain = 150\n") && has(h, "\nrumble = logitech\n") && has(h, "\nbutton1 = circle\n") && has(h, "\nbutton5 = up\n"));
     assert(has(h, "\nbutton11 = l3\n") && h.find("button11") == h.rfind("button11") && h.find("name = ") == h.rfind("name = "));
 
+    // Sticks: what the user wrote by hand is what the app writes, and the page shows it
+    assert(p.stick_count() == 0);                                   // an older payload does not say which axes there are
+    PadStatus sp = pad; sp.axes = "x,y,z,rx,ry,rz"; sp.roles = "x,y,z,rz,rx,ry";
+    p.load(sp, st); assert(p.stick_count() == 2 && p.axis[0] == 3 && p.stick_changed(0) && p.stick_changed(1));
+    put(INI, "# mine\n[Axes]\nrx = rz\nry = z\n[Invert]\ninvert_ry = 1\n"); p.load(sp, st);
+    assert(p.axis[2] == 6 && p.axis[3] == -3 && p.stick_changed(1) && !p.stick_changed(0) && !p.edited());
+    p.set_stick(1, 3, 6); assert(!p.edited());                      // the same movements: nothing to save
+    p.assign(ACT_L3, 0); assert(p.save()); h = get(INI);
+    assert(has(h, "# mine\n[Axes]\nrx = rz\nry = z\n[Invert]\ninvert_ry = 1\n") && h.find("rx = ") == h.rfind("rx = "));
+    p.set_stick(1, -6, 3); assert(!p.stick_changed(1) && p.edited() && p.save()); h = get(INI);          // back to normal by hand
+    assert(has(h, "\nrx = z\nry = rz\n") && has(h, "\ninvert_ry = 0\n") && !has(h, "invert_rx"));
+    p.load(sp, st); p.reset_defaults(); assert(p.save() && p.changes() == 0);
+    sceKernelUnlink(INI); sceKernelUnlink("/user/data/onefamily/controllers/1234_ABCD.ini"); p.load(sp, st); const int plain = p.changes();
+    p.set_stick(1, 3, 6); assert(p.save()); h = get(INI);           // no file: the lines of the README
+    assert(has(h, "\n[Axes]\nrx = rz\nry = z\n") && has(h, "\n[Invert]\ninvert_ry = 1\n") && !has(h, "lx = ") && !has(h, "l2 = "));
+    p.restore(); p.load(sp, st); assert(get(INI) == "<none>" && p.changes() == plain);
+    p.set_stick(1, -5, 4); assert(p.axis[2] == 4 && p.axis[3] == 5 && p.axis[4] == 3 && p.axis[5] == 6);  // triggers and stick exchanged
+    p.undo(); assert(!p.edited() && p.axis[4] == 4);
+    p.set_stick(0, -6, 3); assert(p.axis[0] == 3 && p.axis[1] == 6 && p.axis[2] == 1 && p.axis[3] == 2);  // the two sticks exchanged
+    assert(p.changes() == plain + 2 && p.save() && has(get(INI), "\nlx = z\nly = rz\nrx = x\nry = y\n") && !has(get(INI), "[Invert]"));
+    // An axis that is not there is ignored, as in the payload. Older inversion, comments, capital letters, a line twice
+    put(INI, "lx = X ; same\nLY = slider\nrx = z\nry = RY\ninvert ly\ninvert_ry = yes # up\nl2 = none\nry = z\n"); p.load(sp, st);
+    assert(p.axis[0] == 1 && p.axis[1] == -2 && p.axis[2] == 3 && p.axis[3] == -3 && p.axis[4] == 0);
+    p.set_stick(0, -2, 1); p.set_stick(1, -6, 3); assert(p.save()); h = get(INI);
+    assert(has(h, "lx = X ; same\nly = y\nrx = z\nry = rz\ninvert_ly = 0\ninvert_ry = 0\nl2 = none\n") && !has(h, "ry = z") && !has(h, "invert ly"));
+    p.load(sp, st); assert(p.axis[2] == 3 && p.axis[3] == 6 && p.axis[1] == 2 && !p.stick_changed(0) && !p.stick_changed(1));
+    // No Rz: the shipped lines have no effect in the payload. When the stick is changed, they must not come alive
+    PadStatus five = sp; five.axes = "x,y,z,rx,ry"; five.roles = "x,y,rx,ry,z,none";
+    put(INI, "lx = x\nly = y\nrx = z\nry = rz\nl2 = rx\nr2 = ry\ninvert_ry = 0\n"); p.load(five, st);
+    assert(p.axis[2] == 4 && p.axis[3] == 5 && p.axis[4] == 3 && p.axis[5] == 0 && !p.stick_changed(1));
+    p.set_stick(1, 4, 5); assert(p.save()); h = get(INI);
+    assert(has(h, "rx = ry\nry = rx\nl2 = z\nr2 = none\ninvert_ry = 1\n")); p.load(five, st); assert(p.axis[2] == 5 && p.axis[3] == -4 && p.axis[4] == 3 && p.axis[5] == 0);
+    h = get(INI);
+    sp.axes = "x,y"; sp.roles = "x,y,none,none,none,none"; p.load(sp, st); assert(p.stick_count() == 1);
+    put(INI, h.c_str()); ask_for_axis(7, 2, 3); assert(get("/data/onefamily/onefamily.learn") == "7 2 axis 3\n");
+    put(INI, MINE); p.load(pad, st); p.assign(ACT_L3, 11); assert(p.save());
+
     // Trying buttons with the arrows: only the final choice counts
     p.load(pad, st); uint32_t before[ButtonProfile::MAX_SOURCES]; memcpy(before, p.target, sizeof before);
     for (int i = 0; i < 5; i++) p.cycle(ACT_R1, 1);

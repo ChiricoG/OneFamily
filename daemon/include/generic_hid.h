@@ -79,6 +79,12 @@ int generic_hid_get_nbuttons(void);
 /* Buttons that are down, before the mapping: bit n - 1 is button n. */
 uint32_t generic_hid_pressed(void);
 
+/* Position of every axis (0 - 255) before the mapping. Returns which ones are known: bit n is axis n. */
+int generic_hid_axes(uint8_t values[APP_LINK_AXES]);
+
+/* Name used in the profile files, "none" when there is no such axis. */
+const char *generic_hid_axis_name(int axis);
+
 /* Name used in the profile files, "none" when the bit is not a single button. */
 const char *generic_hid_button_name(uint32_t bit);
 

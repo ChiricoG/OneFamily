@@ -31,6 +31,7 @@ static const char *profile =
 static uint8_t packet[5];
 
 void app_link_input(int slot, uint32_t pressed) {}
+void app_link_axes(int slot, int known, const uint8_t values[APP_LINK_AXES]) {}
 bool kbm_in_use(void) { return false; }
 bool kbm_uses_device(libusb_device *dev) { return false; }
 void daemon_notify(const char *fmt, ...) {}

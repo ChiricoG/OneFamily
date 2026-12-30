@@ -3,12 +3,15 @@
 #include "ds4_config.h"
 
 #include <fcntl.h>
+#include <stdlib.h>
 #include <string.h>
 #include <orbis/UserService.h>
 #include <orbis/libkernel.h>
 
 static const int ASSIGN_FRAMES = 300;   // 5 s
 static const int KEEP_FRAMES = 600;     // 10 s
+static const int STICK_FRAMES = 600;    // for each of the two movements
+static const int KEEP_STICK_FRAMES = 900;
 static const int FIND_FRAMES = 40;
 static const int SETTLE_FRAMES = 60;    // the payload needs up to half a second to use a new profile
 
@@ -67,9 +70,9 @@ void ControllersPage::poll(int connectedPads, bool running) {
     goneReads = found ? 0 : goneReads + 1;
     if (goneReads < 3) return;
     if (view.page == ControllersView::BUTTONS) {
-        if (view.dialog == ControllersView::KEEP) {
+        if (view.dialog == ControllersView::KEEP || view.dialog == ControllersView::KEEP_STICK) {
             view.profile.restore();
-            pending = "Controller disconnected, the old buttons are back";
+            pending = view.dialog == ControllersView::KEEP ? "Controller disconnected, the old buttons are back" : "Controller disconnected, the old setting is back";
         } else {
             pending = view.profile.edited() ? "Controller disconnected, changes not saved" : "Controller disconnected";
         }
@@ -120,7 +123,7 @@ void ControllersPage::rebuild_cards(int nativePads) {
 }
 
 void ControllersPage::close_page() {
-    if (view.dialog == ControllersView::ASSIGN && !is_ds4_buttons()) ask_for_button(askId, 0);
+    if ((view.dialog == ControllersView::ASSIGN || view.dialog == ControllersView::STICK) && !is_ds4_buttons()) ask_for_button(askId, 0);
     view.dialog = ControllersView::NO_DIALOG;
     view.page = ControllersView::LIST;
     view.testMode = false;
@@ -141,8 +144,8 @@ void ControllersPage::stop() {
 }
 
 void ControllersPage::filter(PadInput& input) {
-    // While the app waits for a button, nothing is a command
-    if (settleFrames <= 0 && view.dialog != ControllersView::ASSIGN) return;
+    // While the app waits for a button or a stick, nothing is a command
+    if (settleFrames <= 0 && view.dialog != ControllersView::ASSIGN && view.dialog != ControllersView::STICK) return;
     if (settleFrames <= 0 && is_ds4_buttons()) {
         assignPressed |= input.pressed;
         input.pressed = input.nav = input.held = 0;
@@ -169,6 +172,7 @@ std::string ControllersPage::update(uint32_t pressed, PadInput& input, int& leav
     else if (is_kbm()) result = view.dialog != ControllersView::NO_DIALOG ? update_kbm_dialog(pressed) : update_kbm(pressed, input, leaveFrames);
     else if (view.page == ControllersView::DUALSENSE) result = update_dualsense(pressed, config);
     else if (view.page == ControllersView::DUALSHOCK) result = view.dialog != ControllersView::NO_DIALOG ? update_ds4_dialog(pressed) : update_dualshock(pressed);
+    else if (view.dialog == ControllersView::STICK || view.dialog == ControllersView::KEEP_STICK) result = update_stick(pressed);
     else if (view.dialog != ControllersView::NO_DIALOG) result = update_dialog(pressed);
     else result = update_buttons(pressed, input, leaveFrames);
     return result.empty() ? message : result;
@@ -232,11 +236,13 @@ std::string ControllersPage::update_buttons(uint32_t pressed, PadInput& input, i
     }
     int move = ((pressed & ORBIS_PAD_BUTTON_DOWN) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_UP) ? 1 : 0);
     if (move != 0) {
-        int rows = ACT_COUNT + view.profile.extra_count();
+        int rows = ACT_COUNT + view.profile.extra_count() + view.profile.stick_count();
         do view.row = (view.row + rows + move) % rows;
         while (is_ds4_buttons() && (view.row == ACT_PS || view.row == ACT_SHARE)); // the PS4 keeps these two
     }
     int step = ((pressed & ORBIS_PAD_BUTTON_RIGHT) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_LEFT) ? 1 : 0);
+    const bool stick = view.row >= ACT_COUNT + view.profile.extra_count();
+    if (stick) step = 0;
     if (step != 0 && view.row >= ACT_COUNT) view.profile.cycle_extra(view.row - ACT_COUNT, step);
     else if (step != 0) view.profile.cycle(view.row, step);
 
@@ -252,13 +258,14 @@ std::string ControllersPage::update_buttons(uint32_t pressed, PadInput& input, i
         settleFrames = SETTLE_FRAMES;
     } else if (pressed & ORBIS_PAD_BUTTON_CROSS) {
         if (view.pad.slot == 0 && !is_ds4_buttons()) return "This controller is not used by a player yet";
+        if (stick) return start_stick();
         view.dialog = ControllersView::ASSIGN;
         view.dialogFrames = view.dialogTotal = ASSIGN_FRAMES;
         assignPressed = 0;
         if (!is_ds4_buttons()) ask_for_button(++askId, view.pad.slot);
     } else if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
         view.profile.reset_defaults();
-        return "Default buttons. Go back to save them";
+        return view.profile.stick_count() ? "Default buttons and sticks. Go back to save them" : "Default buttons. Go back to save them";
     } else if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
         view.profile.undo();
         return "Changes undone";
@@ -292,6 +299,58 @@ std::string ControllersPage::update_dialog(uint32_t pressed) {
     close_page();
     if (!keep) settleFrames = SETTLE_FRAMES;
     return keep ? "New buttons saved" : "The old buttons are back";
+}
+
+// Sticks of a generic controller: push up, push right, then try it
+std::string ControllersPage::start_stick() {
+    // The new setting is saved to be tried, and buttons that nobody confirmed must not be saved with it
+    if (view.profile.edited()) return "Save first: go back with Circle, then set the stick";
+    view.dialog = ControllersView::STICK;
+    view.stickStep = 0;
+    view.dialogFrames = view.dialogTotal = STICK_FRAMES;
+    ask_for_axis(++askId, view.pad.slot, 0);
+    return "";
+}
+
+std::string ControllersPage::update_stick(uint32_t pressed) {
+    view.dialogFrames--;
+    if (view.dialog == ControllersView::STICK) {
+        int found = 0;
+        bool answered = view.dialogFrames % 3 == 0 && get_asked_button(askId, found) && found != 0;
+        if (!answered && view.dialogFrames > 0) return "";
+        if (answered && view.stickStep == 0) {
+            stickUp = found;
+            view.stickStep = 1;
+            view.dialogFrames = STICK_FRAMES;
+            ask_for_axis(++askId, view.pad.slot, abs(stickUp));
+            return "";
+        }
+        view.dialog = ControllersView::NO_DIALOG;
+        settleFrames = SETTLE_FRAMES / 4;
+        if (!answered) {
+            ask_for_button(askId, 0);
+            return "The stick was not moved, nothing changed";
+        }
+        view.profile.set_stick(view.row - ACT_COUNT, stickUp, found);
+        if (!view.profile.edited()) return "This stick is already set like that";
+        if (!view.profile.save()) {
+            view.profile.undo();
+            return "The setting could not be saved";
+        }
+        view.dialog = ControllersView::KEEP_STICK;
+        view.dialogFrames = view.dialogTotal = KEEP_STICK_FRAMES;
+        settleFrames = SETTLE_FRAMES;
+        return "";
+    }
+
+    bool keep = (pressed & ORBIS_PAD_BUTTON_CROSS) != 0;
+    if (!keep && !(pressed & ORBIS_PAD_BUTTON_CIRCLE) && view.dialogFrames > 0) return "";
+    view.dialog = ControllersView::NO_DIALOG;
+    if (keep) return "Stick saved";
+    view.profile.restore();
+    view.profile.load(view.pad, view.status);
+    settleFrames = SETTLE_FRAMES;
+    return "The old setting is back";
 }
 
 std::string ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& config) {

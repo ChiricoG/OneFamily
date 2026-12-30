@@ -89,7 +89,7 @@ struct KbmView {
 
 struct ControllersView {
     enum Page { LIST, BUTTONS, DUALSENSE, DUALSHOCK, KBM, KEYS };
-    enum Dialog { NO_DIALOG, ASSIGN, KEEP, TURN_ON };
+    enum Dialog { NO_DIALOG, ASSIGN, KEEP, TURN_ON, STICK, KEEP_STICK };
 
     HidStatus status;
     std::vector<PadCard> cards;
@@ -102,6 +102,7 @@ struct ControllersView {
     bool testMode;
     Dialog dialog;
     int dialogFrames, dialogTotal;  // countdown
+    int stickStep;              // 0 = up, 1 = right
     // DualSense settings
     int dsCard;
     // Settings of the original DualShock 4
@@ -114,7 +115,7 @@ struct ControllersView {
     bool kbmSelected;
     KbmView kbm;
 
-    ControllersView() : selected(0), page(LIST), row(0), testMode(false), dialog(NO_DIALOG), dialogFrames(0), dialogTotal(1), dsCard(0),
+    ControllersView() : selected(0), page(LIST), row(0), testMode(false), dialog(NO_DIALOG), dialogFrames(0), dialogTotal(1), stickStep(0), dsCard(0),
                         ds4User(0), ds4Conflict(false), ds4Card(0), kbmSelected(false) { memset(&ds4, 0, sizeof(ds4)); of_ds4_defaults(&ds4.s[0], 0); ds4.count = 1; }
     const OfDs4Settings* ds4_own() const { return ds4User > 0 ? of_ds4_own(&ds4, ds4Users[ds4User].id) : NULL; }
     const OfDs4Settings& ds4_settings() const { return ds4_own() ? *ds4_own() : ds4.s[0]; }
@@ -252,7 +253,7 @@ private:
     void render_keys(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData, int leaveFrames);
     void render_silent_help(Scene2D* scene, int x, int y, int w, bool certain);
     void render_buttons(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData, int leaveFrames);
-    void render_dialog(Scene2D* scene, const ControllersView& view);
+    void render_dialog(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData);
     void render_dualshock(Scene2D* scene, const ControllersView& view);
     void render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard, const HidStatus& status);
     void render_diagnostics(Scene2D* scene, const DiagnosticsView& view);

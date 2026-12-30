@@ -54,7 +54,8 @@ static void finish(Scene2D* scene, const char* name) {
         size_t title = 0;
         while (title < s_boxes.size() && s_boxes[title].text.compare(0, 9, "Press the") != 0 && s_boxes[title].text.compare(0, 8, "Keep the") != 0 &&
                s_boxes[title].text.compare(0, 8, "Turn on ") != 0 &&
-               s_boxes[title].text.compare(0, 9, "Which but") != 0) title++;
+               s_boxes[title].text.compare(0, 9, "Which but") != 0 && s_boxes[title].text.compare(0, 9, "Push the ") != 0 &&
+               s_boxes[title].text.compare(0, 8, "Now push") != 0 && s_boxes[title].text.compare(0, 8, "Try the ") != 0) title++;
         assert(title < s_boxes.size());
         s_boxes.erase(s_boxes.begin(), s_boxes.begin() + title);
     }
@@ -119,7 +120,7 @@ int main(int argc, char** argv) {
     // Controllers: long names, four pads, a DualSense that sends nothing
     PadStatus twin;
     twin.slot = twin.player = 1; twin.user = "Player_Name_16ch"; twin.type = "generic_hid"; twin.vid = 0x0810; twin.pid = 0x0001;
-    twin.name = "Twin USB Joystick (PS2 dual adapter)"; twin.vibration = true; twin.nbuttons = 16;
+    twin.name = "Twin USB Joystick (PS2 dual adapter)"; twin.vibration = true; twin.nbuttons = 16; twin.axes = "x,y,z,rz"; twin.roles = "x,y,z,rz,none,none";
     twin.defaults = "triangle,circle,cross,square,l2,r2,l1,r1,create,options,l3,r3,none,none,none,none";
     PadStatus ds;
     ds.slot = ds.player = 2; ds.user = "User 2"; ds.type = "dualsense"; ds.vid = 0x054C; ds.pid = 0x0CE6; ds.name = "DualSense";
@@ -182,6 +183,19 @@ int main(int argc, char** argv) {
     view.page = ControllersView::BUTTONS; view.pad = twin; view.row = 4;
     view.profile.load(twin, view.status);
     SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, view, "buttons_generic");
+    {   // Sticks of a generic controller: the row, the two movements, the try and the result
+        ControllersView v = view;
+        v.row = ACT_COUNT + 1; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, v, "sticks");
+        v.dialog = ControllersView::STICK; v.dialogFrames = 430; v.dialogTotal = 600; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, v, "dialog_stick_up");
+        v.row = ACT_COUNT; v.dialogFrames = 40; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, v, "dialog_stick_left"); v.row++;
+        v.stickStep = 1; v.dialogFrames = 500; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, v, "dialog_stick_right");
+        const int before = v.profile.changes(); v.profile.set_stick(1, 3, -6); assert(v.profile.stick_changed(1) && !v.profile.stick_changed(0) && v.profile.changes() == before + 1);
+        OrbisPadData live = none; live.leftStick.x = 0; live.rightStick.x = 70; live.rightStick.y = 60;
+        v.dialog = ControllersView::KEEP_STICK; v.dialogFrames = 800; v.dialogTotal = 900; SHOW(TAB_CONTROLLERS, 0, 0, live, NULL, v, "dialog_stick_try");
+        v.dialog = ControllersView::NO_DIALOG; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, v, "sticks_changed");
+        PadStatus arcade = twin; arcade.axes = "x,y"; arcade.roles = "x,y,none,none,none,none"; v.profile.load(arcade, v.status); v.row = ACT_COUNT;
+        assert(v.profile.stick_count() == 1); SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, v, "sticks_arcade");
+    }
     view.testMode = true; tester.leaveFrames = 30; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "buttons_testmode"); view.testMode = false; tester.leaveFrames = 0;
     view.pad = xbox; view.profile.load(xbox, view.status); view.profile.assign(ACT_TOUCHPAD, 2);
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "buttons_xbox");

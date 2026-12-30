@@ -4,7 +4,7 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [v1.3.2-beta1] - Pre-release (2026-12-30)
 
-> Settings for the original DualShock 4, mouse and keyboard, extra buttons, the Switch Pro Controller by Bluetooth, the DualSense below firmware 9.00, and a Diagnostics page. Not tested on a console yet: please report how it works, with your firmware and the name of the game.
+> Settings for the original DualShock 4, mouse and keyboard, extra buttons, sticks of generic gamepads, the Switch Pro Controller by Bluetooth, the DualSense below firmware 9.00, and a Diagnostics page. Not tested on a console yet: please report how it works, with your firmware and the name of the game.
 
 ### Added
 - **Original DualShock 4, Only in Games**: Until now OneFamily left this controller to the PS4. A new GoldHEN plugin, `onefamily_dualshock4.prx`, changes what games get from it. **Off by default**: Companion App > Controllers > DualShock 4 > Triangle > Changes in Games, with plugins on in the GoldHEN settings, then restart the game.
@@ -22,6 +22,10 @@ All notable changes to the OneFamily project are documented in this file.
   - **Xbox Series**: The Share button, by USB. Also on licensed controllers that have one.
   - **DualSense in Extended mode**: Mute. The setting "Mute Button" of the DualSense page still works, and a choice in Buttons comes first.
   - **Files**: In `/data/onefamily/controllers/`, for example `mute = cross`. Names: `xbox_share`, `mute`.
+- **Sticks of Generic Gamepads**: For a stick that moves the wrong way, for example right and left when you push it up: Companion App > Controllers > Cross > Sticks.
+  - **Two movements**: Push the stick up, then to the right. OneFamily finds the axes, also when they are inverted, exchanged with the other stick or with the triggers.
+  - **Try it**: The app shows the stick. Without an answer in 15 seconds the old setting comes back.
+  - **Files**: The same lines as before in `/data/onefamily/controllers/`, for example `rx = rz` and `invert_ry = 1`. Files that you already changed by hand stay valid.
 - **Diagnostics Page**: A new tab of the Companion App for when something does not work.
   - **Checks**: The payload, the automatic start, the firmware, the DualSense, the controllers, the game plugins and the last problem in the log, each with what to do.
   - **Report**: Cross writes `/data/onefamily/report.txt`, one file to attach to an issue: checks, settings, changed buttons and logs. The names of the PS4 users and the Bluetooth addresses are hidden.
@@ -43,6 +47,8 @@ All notable changes to the OneFamily project are documented in this file.
 - **Motion Sensors Without Drift**: When a controller lies still for 2 seconds, OneFamily measures the error of its gyroscope and removes it, so the aim no longer moves by itself. For the DualSense in Extended mode, the Switch Pro Controller and third-party PS4 controllers. A line with `motion drift corrected` in the log shows the values.
 
 ### Fixed
+- **ShanWan, Betop and Logitech Gamepads**: The lines for the axes in the file of the controller (`rx = rz`, `invert_ry = 1`) had no effect on these controllers (IDs that start with 2563 or 20BC, and four Logitech models).
+- **Generic Gamepads Without an Rz Axis**: The profiles that come with the app put half of the right stick on a trigger, and L2 and R2 on the stick. Now such a controller keeps the sticks and triggers that it describes.
 - **Switch Capture Button**: It clicks the touchpad also on controllers that send short reports, as on the Switch Pro. The Buttons page now shows it, so you can move it.
 - **Windows Build**: `build_app.ps1` did not compile `health.cpp`, so the Companion App could not be linked.
 
