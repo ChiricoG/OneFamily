@@ -14,6 +14,7 @@
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
+  <a href="https://paypal.me/chiricogdev"><img src="https://img.shields.io/badge/Donate-PayPal-0070BA?style=for-the-badge&logo=paypal" alt="Donate with PayPal"/></a>
 </p>
 
 ---
@@ -29,6 +30,7 @@
 - [Troubleshooting](#troubleshooting)
 - [Bug Reports & Requesting New Controllers](#bug-reports--requesting-new-controllers)
 - [Building from Source](#building-from-source)
+- [Support the Project](#support-the-project)
 - [Credits & Acknowledgements](#credits--acknowledgements)
 - [License](#license)
 
@@ -308,6 +310,16 @@ sudo apt-get install clang lld python3 curl dotnet-runtime-8.0
 The compiled binaries will be output to:
 - `bin/onefamily.bin` (Daemon payload)
 - `bin/onefamily_companion.pkg` (PS4 Companion Package)
+
+---
+
+## Support the Project
+
+OneFamily is free and open source, and it will stay that way. If it is useful to you, you can support its development with a donation:
+
+**[Donate with PayPal](https://paypal.me/chiricogdev)**
+
+Donations are optional and go to the maintainer, [ChiricoG](https://github.com/ChiricoG). They do not unlock features, early versions or priority support. Testing pre-releases and sending logs in the [issues](https://github.com/ChiricoG/OneFamily/issues) helps just as much.
 
 ---
 
