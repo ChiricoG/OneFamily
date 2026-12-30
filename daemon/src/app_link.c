@@ -64,9 +64,9 @@ void app_link_write_status(void) {
 
     now.len = 0;
     add(&now, "format = 2\nfw_bcd = 0x%04X\nextended_state = %d\n"
-              "bluetooth_ready = %d\nbluetooth_search = %d\nmore_bluetooth = %d\npairing_fix = %d\n"
+              "bluetooth_ready = %d\nbluetooth_search = %d\nmore_bluetooth = %d\ndualsense_edge = %d\npairing_fix = %d\n"
               "guide_action = %d\nback_action = %d\nswap_triggers = %d\nswitch_positional = %d\nmute_touchpad = %d\n",
-        bt.fw_bcd, bt.extended, bt.bluetooth, bt.search, bt.more, bt.pairing_fix, (int)g_daemon_config.guide_action, (int)g_daemon_config.back_button_action,
+        bt.fw_bcd, bt.extended, bt.bluetooth, bt.search, bt.more, bt.edge, bt.pairing_fix, (int)g_daemon_config.guide_action, (int)g_daemon_config.back_button_action,
         g_daemon_config.swap_triggers_bumpers ? 1 : 0, g_daemon_config.switch_positional ? 1 : 0,
         g_daemon_config.dualsense_mute_action == 1);
     add(&now, "kbm_keyboard = %d\nkbm_mouse = %d\nkbm_ready = %d\nkbm_failed = %d\nkbm_slot = %d\nkbm_player = %d\nkbm_paused = %d\nkbm_driving = %d\n",

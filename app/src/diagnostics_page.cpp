@@ -226,6 +226,7 @@ static std::string explain(const std::string& text) {
         { "initialize USB", "the USB part did not start." },
         { "Bluetooth search: OneFamily or", "the PS4 or OneFamily stopped during the search for newer Xbox controllers." },
         { "Bluetooth search", "the search for newer Xbox controllers had a problem." },
+        { "DualSense Edge:", "the DualSense Edge could not be turned on. The DualSense works as before." },
         { "/dev/bt", "the Bluetooth part had to stop or to start again." },
         { "allowlist patch failed", "a DualSense cannot connect on this firmware." },
         { "DualSense search", "Bluetooth is off for the DualSense on this firmware. See PS4 firmware on this page." },
@@ -306,7 +307,7 @@ static DiagItem check_firmware(uint32_t fw, const HidStatus& st, bool running) {
     return item(T, DIAG_OK, name, "USB controllers work. Extended mode for a DualSense by Bluetooth is new on this firmware. If no buttons arrive, Safe Mode is used.");
 }
 
-static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool running) {
+static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool edge, bool running) {
     static const char* const T = "DualSense";
     if (!running) return item(T, DIAG_OFF, "Not known", "OneFamily must run to check it.");
     int count = 0, silent = 0, waiting = 0, safe = 0;
@@ -323,6 +324,20 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
                             st.pairing_fix == 2 ? "The pairing fix is off in onefamily.ini (dualsense_pairing_fix)." :
                             st.pairing_fix == 3 ? "The pairing fix is off until the next restart: the console stopped while it was starting." :
                             st.pairing_fix == 4 ? "The pairing fix could not be turned on." : "";
+    // The Edge is off until the user turns it on: only then its state matters
+    const int edgeState = edge && st.bluetooth_ready == 1 ? st.edge_state : -1;
+    const std::string noEdge = (count ? number(count) + " connected, " : std::string()) + "no Edge";
+    if (edgeState >= 0 && edgeState != 1 && !silent && !waiting) {
+        if (edgeState == 2) return item(T, DIAG_NOTE, noEdge, "This PS4 does not have what the DualSense Edge needs for Bluetooth. Nothing was changed: the DualSense works as before.",
+                                        "Turn off DualSense Edge in Settings. Please create a report.");
+        if (edgeState == 3) return item(T, DIAG_NOTE, noEdge, "The DualSense Edge is off, because the PS4 stopped after the last try. The DualSense works as before.",
+                                        "Create a report. To try again, turn DualSense Edge off and on in Settings.");
+        return item(T, DIAG_NOTE, noEdge, "The DualSense Edge could not be turned on. The DualSense works as before.", "Restart the PS4. If it stays like this, create a report.");
+    }
+    if (count == 0 && edgeState == 1) {
+        return item(T, DIAG_OFF, "None by Bluetooth", "The DualSense Edge is ready to connect, and so is the DualSense.",
+                    "To pair it, hold Create and PS until the light blinks, then choose it in the PS4: Settings > Devices > Bluetooth Devices.");
+    }
     if (count == 0) {
         return item(T, DIAG_OFF, "None by Bluetooth", "A DualSense without a cable is checked here." + (fix.empty() ? fix : " " + fix));
     }
@@ -395,7 +410,7 @@ void DiagnosticsPage::build(const ControllersView& controllers, const AppConfig&
              "Write this line below [AutoRun]: /data/payloads/onefamily.bin = 1"));
 
     view.items.push_back(check_firmware(fw, st, running));
-    view.items.push_back(check_dualsense(fw, st, cfg.ds_bt_mode, running));
+    view.items.push_back(check_dualsense(fw, st, cfg.ds_bt_mode, cfg.dualsense_edge != 0, running));
     view.items.push_back(check_controllers(controllers, cfg.more_bluetooth, running));
 
     static const char* const PLUGINS = "Game plugins";
@@ -497,7 +512,7 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const Hea
         add_section(out, std::string("GoldHEN ") + GOLDHEN[i], text);
     }
 
-    static const char* const MARKERS[] = { "extended.off", "pairing.pending", "ble_search.pending",
+    static const char* const MARKERS[] = { "extended.off", "bt_edge.pending", "bt_edge.blocked", "pairing.pending", "ble_search.pending",
                                             "bt_nintendo.blocked", "bt_xbox.blocked", "bt_xbox_le.pending", "bt_xbox_le.blocked" };
     std::string markers;
     for (size_t i = 0; i < sizeof(MARKERS) / sizeof(MARKERS[0]); i++) if (read_data(MARKERS[i], text, 1)) markers += std::string(MARKERS[i]) + "\n";

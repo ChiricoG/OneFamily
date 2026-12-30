@@ -44,14 +44,14 @@ int main() {
     // The list of controllers that the payload writes. A half-written file, or the one of an old payload, changes nothing
     mkdir("/data/onefamily/controllers", 0777); mkdir("/user/data/onefamily/controllers", 0777);
     const char* STATUS = "/data/onefamily/onefamily.status";
-    std::string list = "format = 2\nfw_bcd = 0x0900\nextended_state = 1\nguide_action = 2\nback_action = 0\nswap_triggers = 0\nswitch_positional = 1\n"
+    std::string list = "format = 2\nfw_bcd = 0x0900\nextended_state = 1\ndualsense_edge = 3\nguide_action = 2\nback_action = 0\nswap_triggers = 0\nswitch_positional = 1\n"
         "[pad]\nslot = 2\nplayer = 3\nuser = Anna = B\ntype = generic_hid\nname = Pad\nvid = 0x1234\npid = 0xABCD\nbluetooth = 0\nbattery = -1\nsilent = 0\n"
         "vibration = 1\nnbuttons = 12\nbuiltin = 0\naxis_l2 = 1\naxis_r2 = 0\ndefaults = square,cross,circle,triangle,l1,r1,none,r2,create,options,l3,r3\n"
         "[pad]\nslot = 0\nplayer = 0\nuser = \ntype = dualsense\nname = DualSense\nvid = 0x054C\npid = 0x0CE6\nbluetooth = 1\nbattery = 70\ncharging = 1\nextended = 1\nsilent = 1\n";
     HidStatus st;
     put(STATUS, list.c_str()); assert(!HidStatus::read(st) && st.pads.empty());
     put(STATUS, "connected=1\ntype=generic_hid\nvid=0810\nend = 1\n"); assert(!HidStatus::read(st));
-    put(STATUS, (list + "end = 1\n").c_str()); assert(HidStatus::read(st) && st.pads.size() == 2 && st.fw_bcd == 0x900 && st.extended_state == 1);
+    put(STATUS, (list + "end = 1\n").c_str()); assert(HidStatus::read(st) && st.pads.size() == 2 && st.fw_bcd == 0x900 && st.extended_state == 1 && st.edge_state == 3);
     PadStatus pad = st.pads[0];
     assert(pad.slot == 2 && pad.player == 3 && pad.user == "Anna = B" && pad.vid == 0x1234 && pad.pid == 0xABCD && pad.battery == -1 && pad.nbuttons == 12);
     assert(st.pads[1].silent == 1 && st.pads[1].battery == 70 && st.pads[1].charging && st.first_dualsense() == &st.pads[1]);

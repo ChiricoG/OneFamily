@@ -108,7 +108,7 @@ It has two parts:
 **Companion App**
 - **Setup:** installs the daemon and adds it to the GoldHEN AutoRun list. After an update it replaces the old daemon and keeps your settings.
 - **Running check:** when OneFamily is not running, the app tells what was checked and what to do.
-- **Settings:** stick deadzone (0 to 25%), trigger sensitivity, swapped bumpers and triggers, vibration, Switch button layout, notifications, Back / View button, shortcut button, More Bluetooth Controllers. Changes apply at once.
+- **Settings:** stick deadzone (0 to 25%), trigger sensitivity, swapped bumpers and triggers, vibration, Switch button layout, notifications, Back / View button, shortcut button, More Bluetooth Controllers, DualSense Edge. Changes apply at once.
 - **Input Tester:** sticks, triggers and all buttons, vibration test, and a 3 second drift check that suggests the deadzone. Press R3 for Test Mode, where no button controls the app. Hold R3 for 1 second to leave.
 - **Connect by Bluetooth (New):** finds the Xbox controllers nearby and connects the one you choose. On the Controllers page.
 - **Controllers:** all connected controllers with their player, connection and battery. Press Square to make one vibrate and find it. A DualSense also has its own settings here, which apply to every connected DualSense.
@@ -141,12 +141,12 @@ It has two parts:
 | **PS2 adapter for two controllers** | USB | Yes | — | `0810:0001`, see below |
 | **Mouse and keyboard** | USB | — | — | New. Off by default, see [below](#mouse-and-keyboard) |
 | **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later. Below 9.00: New, buttons only |
+| **DualSense Edge** | Bluetooth | Extended mode | Extended mode | New. Off by default, see [below](#dualsense-edge) |
 
 The original DualShock 4 is left to the PS4, which already supports it. Its buttons, deadzones and vibration can be changed in games, see [Original DualShock 4](#original-dualshock-4).
 
 **Not supported today**
-- DualSense over USB: the cable only charges it.
-- DualSense Edge: the PS4 refuses it over Bluetooth (`0x802F3701` in the log). Earlier versions of this page said that it worked, which was wrong.
+- DualSense and DualSense Edge over USB: the cable only charges them.
 - Other controllers over Bluetooth, and Xbox controllers over Bluetooth below firmware 9.00: use a cable.
 - Mice and keyboards over Bluetooth.
 - Joy-Con 2 and the Switch 2 Pro Controller.
@@ -179,6 +179,7 @@ OneFamily changes the Bluetooth of the PS4 only if it finds everything it needs 
 | :--- | :--- |
 | Xbox Series X\|S, and licensed controllers with a Share button | Share |
 | DualSense, Extended mode | Mute |
+| DualSense Edge, Extended mode | Mute, the two back buttons, the two Fn buttons |
 
 They do nothing until you choose: in the Companion App open **Controllers**, choose the controller, press **Cross** and go down to **Extra buttons**. They work in addition to the other buttons, so with Cross on the Share button of an Xbox controller, Cross still works too.
 
@@ -338,6 +339,18 @@ If it stays in Safe Mode on firmware 9.00 or later, please open an issue with th
 The PS4 may stop, as it did with an early version on 5.05, so **do not start OneFamily while a game is open**. If it stops, turn it on again: OneFamily starts without Bluetooth, and tries once more at the next restart. After a second time it stays off. To turn the search off yourself, add `dualsense_search = 0` to `/data/onefamily/onefamily.ini`.
 
 If the DualSense is found but does not work, open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs).
+
+### DualSense Edge
+
+**New in v1.3.2.** The PS4 accepts only the normal DualSense, so this model has its own setting. It works together with a DualSense and with the brand chosen in More Bluetooth Controllers.
+
+1. In the Companion App set **Settings > DualSense Edge** to **On**.
+2. With the controller off, hold **Create** and **PS** until the light blinks quickly.
+3. On the PS4 open **Settings > Devices > Bluetooth Devices** and choose it.
+
+It works like a DualSense, and you can give the back and Fn buttons a [function](#extra-buttons).
+
+**If it does not work,** open Diagnostics and look at **DualSense**. If this PS4 does not have what the Edge needs, nothing is changed and the DualSense works as before. If the PS4 stopped, the setting stays off: turn it off and on to try again.
 
 ### Xbox Controllers by Bluetooth
 

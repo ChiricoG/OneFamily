@@ -89,7 +89,7 @@ static int count(const char *t) { int n = 0; for (const char *p = all_log; (p = 
 static void restart(void) {
     bt_driver_shutdown(); assert(!fd_open && !registered && !slots_open);
     all_log[0] = 0; opens = slot_opens = slot_closes = 0; open_rc = 0;
-    assert(bt_driver_init() == 0 && registered == 5);
+    assert(bt_driver_init() == 0 && registered == 4);
 }
 
 // Extended mode: the drift of the motion sensors is corrected after 2 seconds on a table, and kept after a reconnect
@@ -218,7 +218,7 @@ int main(void) {
     restart(); connect_pad(PAD_A); run(0.05); event(0x1A, PAD_A); run(6);
     assert(s_devices[0].silent && count("no input for 3 s (reports=2, last_ev=0x1A") == 1 && count("event 0x1A") == 2);
     event(0x19, PAD_A); int before = sent; run(374);
-    assert(opens == 1 && registered == 5 && slots_open == 1 && sent > before + 10000); // the virtual pad is held and fed
+    assert(opens == 1 && registered == 4 && slots_open == 1 && sent > before + 10000); // the virtual pad is held and fed
     connect_pad(PAD_A); input(PAD_A, 127, 0x20); run(0.01);
     assert(slot_opens == 1 && s_devices[0].vpad_slot == 0 && last_pad.buttons == DS4_BUTTON_CROSS);
     // Also when the driver had already given up (30 s). The held pad is released after ten minutes.

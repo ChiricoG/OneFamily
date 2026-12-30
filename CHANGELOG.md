@@ -49,6 +49,10 @@ All notable changes to the OneFamily project are documented in this file.
   - **Safer from 9.00 on**: The kernel is changed only if all five places, each with its product, are where they are expected. Before, the nearest one was taken. OneFamily no longer calls two functions of the kernel at an estimated address, which is wrong on 9.00.
   - **Crash guard**: If the PS4 stops in the first 30 seconds, the next start is without Bluetooth, and the one after tries once more. After a second time it stays off for this version. Only for the first start of each version.
   - **Turn it off**: `dualsense_search = 0` in `/data/onefamily/onefamily.ini`. Firmwares with a table (9.00, 11.00, 12.50, 13.02, 13.50, 13.52, 14.00, 14.02) do not use the search.
+- **DualSense Edge by Bluetooth**: Off by default, turn it on in **Settings > DualSense Edge**, then pair it in the PS4 settings. It works like a DualSense, also next to one and next to another brand. Not tried on a console yet.
+  - **How**: The PS4 refused every product but the DualSense (`0x802F3701` in the log). OneFamily changes one byte in each of the five checks, only if all five are as expected, and puts them back when it is turned off. For the DualShock 4 and the other PS4 controllers nothing changes. The README and earlier notes said that the Edge worked, which was wrong.
+  - **Back and Fn buttons**: They can get a function in Extended mode, as the other extra buttons.
+  - **Crash guard**: If the PS4 stops, the Edge stays off until the setting is turned off and on.
 - **DualSense in Extended Mode From Firmware 9.00 On**: Vibration, motion sensors, touchpad, lights and adaptive triggers, no longer only on six firmwares ([#107](https://github.com/ChiricoG/OneFamily/issues/107), [#117](https://github.com/ChiricoG/OneFamily/issues/117), [#128](https://github.com/ChiricoG/OneFamily/issues/128), [#149](https://github.com/ChiricoG/OneFamily/issues/149)).
   - **How**: The PS4 already allows the larger messages of a DualSense. OneFamily asks for them with the normal command of the Bluetooth driver, and no longer changes the kernel for this. If the PS4 does not accept them, the controller stays in Safe Mode.
   - **If no buttons arrive**: On a firmware where nobody used it yet, OneFamily goes back to Safe Mode after two such connections, until you select Safe Mode and then Extended.
@@ -65,7 +69,6 @@ All notable changes to the OneFamily project are documented in this file.
 
 ### Known Limits
 - **Bluetooth**: One brand at a time next to the DualSense. Xbox controllers need firmware 9.00 or later. One Joy-Con sideways has no D-pad, right stick, Share, touchpad and R3.
-- **DualSense Edge**: The PS4 still refuses it over Bluetooth (`0x802F3701` in the log), so it does not work. The README and earlier notes said that it did, which was wrong. Its back and Fn buttons are ready for when it can connect.
 - **DualShock 4 in games only**: On the home screen, in the PS4 menus and in the Companion App the controller stays as it is.
 - **Extra buttons**: Not in Safe mode of the DualSense, where the controller does not send them. The paddles of the Xbox Elite controllers are not supported.
 - **Typing with the keyboard**: While mouse and keyboard are used as a controller, the PS4 cannot use them. Turn it off, then plug them in again.

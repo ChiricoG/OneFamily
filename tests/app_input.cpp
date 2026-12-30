@@ -600,9 +600,10 @@ int main() {
     for (int i = 0; i < 4; i++) tap(DOWN); assert(ui.card == 5 && ui.cfg.more_bluetooth == 0); tap(LEFT); assert(ui.cfg.more_bluetooth == 0);
     tap(RIGHT); assert(ui.cfg.more_bluetooth == 1 && get(INI_FILE_PATH).find("more_bluetooth = 1\n") != std::string::npos);
     for (int i = 0; i < 5; i++) tap(RIGHT); assert(ui.cfg.more_bluetooth == 4 && get(INI_FILE_PATH).find("more_bluetooth = 4\n") != std::string::npos); for (int i = 0; i < 4; i++) tap(LEFT); assert(ui.cfg.more_bluetooth == 0 && ui.cfg.switch_index == 0);
+    tap(DOWN); tap(RIGHT); assert(ui.cfg.dualsense_edge == 1 && get(INI_FILE_PATH).find("dualsense_edge = 1\n") != std::string::npos); tap(LEFT); assert(ui.cfg.dualsense_edge == 0);
     tap(DOWN); tap(RIGHT); assert(ui.cfg.notifications_index == 1); tap(LEFT); assert(ui.cfg.notifications_index == 0);
     tap(DOWN); tap(RIGHT); assert(ui.cfg.back_button_index == 1); tap(LEFT);
-    tap(DOWN); tap(RIGHT); assert(ui.card == 8 && ui.cfg.combo_modifier_index == 1); tap(LEFT); tap(DOWN); assert(ui.card == 0); tap(DOWN);
+    tap(DOWN); tap(RIGHT); assert(ui.card == 9 && ui.cfg.combo_modifier_index == 1); tap(LEFT); tap(DOWN); assert(ui.card == 0); tap(DOWN);
 
     // A PS4 menu that closes with CIRCLE does not close the app too
     s_pad[0].buttons = PAD_INTERCEPTED | CIRCLE; frames(5); s_pad[0].buttons = CIRCLE; frames(5); s_pad[0].buttons = 0; frames(3);

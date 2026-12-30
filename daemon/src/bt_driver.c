@@ -47,6 +47,7 @@ static uint32_t s_discovered_lock = 0;
 static uint32_t s_discovered_unlock = 0;
 static uint32_t s_allow_sites[6];         // allowlist checks changed by OneFamily: place of the vendor ID
 static uint32_t s_allow_site_count = 0;
+static uint32_t s_product_sites[5];       // where the same five checks compare the product of the DualSense
 static uint32_t s_derived_ctx_off = 0;   // bthid context found by resolve_bthid_context(), 0 = not found
 static bool     s_ext_off = false;       // in Extended mode nothing arrived on this firmware: Safe Mode
 
@@ -57,6 +58,7 @@ static bool     s_ext_off = false;       // in Extended mode nothing arrived on 
 #define MORE_CRASHED   3  // the console stopped with it
 #define MORE_FAILED    4  // refused by the kernel, or no crash guard
 static int s_more_state = MORE_OFF;
+static int s_edge_state = MORE_OFF; // DualSense Edge, the same values
 #define BRAND_NINTENDO  1
 #define BRAND_XBOX      2
 #define BRAND_XBOX_LE   3 // Bluetooth Low Energy: Xbox Series, and Xbox One with newer software
@@ -215,6 +217,7 @@ static bool switch_can_vibrate(const BtDevice *dev) {
 static void more_poll(uint64_t now_us);
 static void more_stop(void);
 static void more_guard_connect(uint64_t address);
+static void edge_guard_connect(uint64_t address);
 static void more_guard_end(void);
 static uint64_t s_more_guard_us = 0;       // the crash guard was written at this time, 0 = it is not there
 static uint64_t s_more_guard_address = 0;  // for this controller, 0 = for the change of the kernel
@@ -1389,6 +1392,12 @@ static int apply_kernel_allowlist_patch(int restore, uint32_t fw_version) {
         if (fw_version >= 0x0900) resolve_bthid_context(req.discovered_offsets, req.pair_count, fw_version);
         s_allow_site_count = req.pair_count < 6 ? req.pair_count : 6;
         for (uint32_t i = 0; i < s_allow_site_count; ++i) s_allow_sites[i] = req.discovered_offsets[2 * i];
+        // The table of FW 13.52 has the products in another order, and one is missing: they are at the usual distances
+        static const uint32_t distance[5] = { 0x30, 0x33, 0xBF2, 0x4E1, 0x4F3 };
+        for (uint32_t i = 0; i < 5 && s_allow_site_count >= 5; ++i) {
+            uint32_t at = s_allow_site_count - 5 + i;
+            s_product_sites[i] = fw_version == 0x1352 ? s_allow_sites[at] + distance[i] : req.discovered_offsets[2 * at + 1];
+        }
     }
 
     return (int)ret;
@@ -1823,6 +1832,7 @@ void bt_driver_app_state(AppLinkBluetooth *state) {
     state->bluetooth = s_bt_fd >= 0;
     state->search = s_search_state;
     state->more = s_more_state;
+    state->edge = s_edge_state;
     state->pairing_fix = s_refresh.active ? 1 : !pairing_fix_firmware() ? 0 : !g_daemon_config.dualsense_pairing_fix ? 2 :
                          s_refresh.skip ? 3 : s_refresh.tried ? 4 : 1;
 }
@@ -3199,6 +3209,7 @@ void bt_driver_poll_step(void) {
                 if (ev_type == 0x18) {
                     bt_link_event(address, buffer + pos);
                     more_guard_connect(address);
+                    edge_guard_connect(address);
                 }
                 if (ev_type == 0x18 || ev_type == 0x19) {
                     daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): kernel %s event (ev_type=0x%02X)",
@@ -3608,7 +3619,218 @@ static void more_stop(void) {
     more_guard_end();
 }
 
+// -------------------------------------------------------------
+// DualSense Edge
+// -------------------------------------------------------------
+// The five checks accept one product, the DualSense (0CE6), and refuse the others:
+//     cmp pid, 0x0CE6 / jne refuse
+// With "jb" instead of "jne" they refuse only the products below it. The Edge (0DF2) is above, as the other controllers
+// of the PS5. Every Sony controller that a PS4 uses is below (DualShock 4 05C4 and 09CC, PS Move 03D5 and 0C5E), so for
+// them nothing changes. It is one byte in each place, changed only if all five are this code. The second vendor stays
+// free for another brand.
+#define EDGE_PLACES  5
+#define EDGE_ENTRIES 2 // two of them at the same time
+#define EDGE_PENDING_FILE "/data/onefamily/bt_edge.pending"
+#define EDGE_BLOCKED_FILE "/data/onefamily/bt_edge.blocked"
+#define EDGE_PROVEN_FILE  "/data/onefamily/bt_edge.ok"
+
+struct EdgeRequest {
+    uint32_t on;                        // 1 = accept the Edge, 0 = as it was
+    uint32_t lock_off, unlock_off;
+    uint32_t start, end;                // the code that may be read
+    uint32_t product[EDGE_PLACES];      // product of the DualSense
+    uint32_t jump[EDGE_PLACES];         // Output: the byte to change
+    uint32_t wrong;                     // Output: 1 + place that is not as expected
+};
+
+struct EdgeArgs {
+    void* function;
+    struct EdgeRequest* request;
+};
+
+static int s_edge_setting = 0;            // the setting that was applied last
+static uint64_t s_edge_guard_us = 0;      // as s_more_guard_us
+static uint64_t s_edge_guard_address = 0;
+
+// The jump after the comparison with the DualSense: distance of the byte that tells jne from jb, 0 = other code.
+// The compiler may put "mov" between them, which does not change the result of the comparison.
+static uint32_t edge_jump_at(const uint8_t *product) {
+    if (code_u32(product) != SONY_DUALSENSE_PID || !aob_is_cmp_imm(product)) return 0;
+    uint32_t at = 4;
+    for (int i = 0; i < 6; ++i) {
+        const uint8_t *code = product + at;
+        if (code[0] == 0x75 || code[0] == 0x72) return at;
+        if (code[0] == 0x0F && (code[1] == 0x85 || code[1] == 0x82)) return at + 1;
+        uint32_t op = code[0] == 0x66 ? 1 : 0;
+        if ((code[op] & 0xF0) == 0x40) ++op;
+        if (code[op] != 0x89 && code[op] != 0x8B) return 0;
+        uint8_t form = code[op + 1] & 0xC7;
+        if (form >= 0xC0) at += op + 2;        // a register
+        else if (form == 0x45) at += op + 3;   // the stack, near
+        else if (form == 0x85) at += op + 6;   // the stack
+        else return 0;
+    }
+    return 0;
+}
+
+// Only reads. All five must be there, in the same state
+static int find_edge_places(const uint8_t *base, struct EdgeRequest *r) {
+    uint32_t changed = 0;
+    for (uint32_t i = 0; i < EDGE_PLACES; ++i) {
+        r->wrong = i + 1;
+        uint32_t product = r->product[i];
+        if (product < r->start + 4 || r->end < 0x100 || product > r->end - 0x100) return 2;
+        uint32_t jump = edge_jump_at(base + product);
+        if (!jump) return 2;
+        r->jump[i] = product + jump;
+        changed += (base[product + jump] & 0x0F) == 2;
+    }
+    r->wrong = 0;
+    return changed == 0 || changed == EDGE_PLACES ? 0 : 3;
+}
+
+static void write_edge_places(uint8_t *base, const struct EdgeRequest *r) {
+    for (uint32_t i = 0; i < EDGE_PLACES; ++i) {
+        volatile uint8_t *jump = base + r->jump[i];
+        *jump = (uint8_t)((*jump & 0xF0) | (r->on ? 2 : 5)); // 72 and 82 = jb, 75 and 85 = jne
+    }
+}
+
+static int patch_edge(void* thread, struct EdgeArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct EdgeRequest *r = args->request;
+    int (*lock)(void) = r->lock_off ? (void*)(base + r->lock_off) : NULL;
+    int (*unlock)(int) = r->unlock_off ? (void*)(base + r->unlock_off) : NULL;
+    if (lock) {
+        int rc = lock();
+        if (rc) return rc;
+    }
+    int rc = find_edge_places((const uint8_t*)base, r);
+    if (rc == 0) {
+        uint64_t flags, cr0;
+        __asm__ volatile("pushfq; popq %0; cli; mov %%cr0, %1" : "=r"(flags), "=r"(cr0) :: "memory");
+        uint64_t writable = cr0 & ~(1UL << 16);
+        __asm__ volatile("mov %0, %%cr0" :: "r"(writable) : "memory");
+        write_edge_places((uint8_t*)base, r);
+        __asm__ volatile("mov %0, %%cr0; pushq %1; popfq" :: "r"(cr0), "r"(flags) : "memory", "cc");
+    }
+    if (unlock) unlock(0);
+    return rc;
+}
+
+static long edge_change_kernel(bool on) {
+    static struct EdgeRequest req; // written from Ring 0: its pages must already be resident
+    memset(&req, 0, sizeof(req));
+    if (s_allow_site_count < EDGE_PLACES) return 2;
+    req.on = on;
+    req.lock_off = s_discovered_lock;
+    req.unlock_off = s_discovered_unlock;
+    bool searched = s_current_fw_bcd < 0x0900;
+    req.start = searched ? s_search_start : (uint32_t)AOB_SAFE_SCAN_START;
+    req.end = searched ? s_search_end : (uint32_t)AOB_SAFE_SCAN_END;
+    memcpy(req.product, s_product_sites, sizeof(req.product));
+    long rc = daemon_syscall(SYS_KEXEC, (long)patch_edge, (long)&req, 0);
+    daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "DualSense Edge: kernel (%s) = %ld (place %u not as expected, 0 = none), "
+               "at 0x%X 0x%X 0x%X 0x%X 0x%X", on ? "on" : "off", rc, req.wrong, req.jump[0], req.jump[1], req.jump[2], req.jump[3], req.jump[4]);
+    return rc;
+}
+
+// Crash guard: as for the other brands, after the change of the kernel and after each connection of an Edge
+static bool edge_guard_arm(uint64_t address) {
+    const char *tag = search_tag(s_current_fw_bcd);
+    if (marker_is(EDGE_PROVEN_FILE, tag)) return true;
+    if (!s_edge_guard_us && !write_marker(EDGE_PENDING_FILE, tag)) {
+        daemon_sys_unlink(EDGE_PENDING_FILE);
+        return false;
+    }
+    s_edge_guard_us = daemon_sys_time_us();
+    s_edge_guard_address = address;
+    return true;
+}
+
+static void edge_guard_end(void) {
+    if (s_edge_guard_us) daemon_sys_unlink(EDGE_PENDING_FILE);
+    s_edge_guard_us = 0;
+}
+
+static void edge_guard_connect(uint64_t address) {
+    if (s_edge_state != MORE_ON) return;
+    for (unsigned i = 0; i < 8; ++i) {
+        if (s_links[i].address == address && s_links[i].vid == SONY_VID && s_links[i].pid == SONY_DUALSENSE_EDGE_PID) edge_guard_arm(address);
+    }
+}
+
+static void edge_guard_poll(uint64_t now_us) {
+    if (!s_edge_guard_us || now_us - s_edge_guard_us < MORE_GUARD_US) return;
+    const BtDevice *dev = bt_dev_find(s_edge_guard_address);
+    if (dev && dev->connected && dev->pid == SONY_DUALSENSE_EDGE_PID) write_marker(EDGE_PROVEN_FILE, search_tag(s_current_fw_bcd));
+    edge_guard_end();
+}
+
+static void edge_start(void) {
+    static bool s_checked = false;
+    const char *tag = search_tag(s_current_fw_bcd);
+    s_edge_setting = g_daemon_config.dualsense_edge;
+    s_edge_state = MORE_OFF;
+    if (!s_checked && ext_marker_exists(EDGE_PENDING_FILE)) {
+        write_marker(EDGE_BLOCKED_FILE, tag);
+        daemon_sys_unlink(EDGE_PENDING_FILE);
+        daemon_log(LOG_LEVEL_WARN, "DualSense Edge: OneFamily or the console stopped with it, it stays off");
+        if (s_edge_setting) daemon_notify("OneFamily: DualSense Edge is off after a crash");
+    }
+    s_checked = true;
+    if (!s_edge_setting) {
+        if (ext_marker_exists(EDGE_BLOCKED_FILE)) daemon_sys_unlink(EDGE_BLOCKED_FILE);
+        return;
+    }
+    if (marker_is(EDGE_BLOCKED_FILE, tag)) {
+        s_edge_state = MORE_CRASHED;
+        daemon_log(LOG_LEVEL_WARN, "DualSense Edge: off after a crash. Turn dualsense_edge off and on to try again");
+        return;
+    }
+    s_edge_state = MORE_FAILED;
+    if (!edge_guard_arm(0)) {
+        daemon_log(LOG_LEVEL_WARN, "DualSense Edge: the crash guard cannot be written, it stays off");
+        return;
+    }
+    long rc = edge_change_kernel(true);
+    if (rc != 0) {
+        if (rc == 2 || rc == 3) s_edge_state = MORE_MISSING; // nothing was changed
+        edge_guard_end();
+        return;
+    }
+    // The driver asks one of the five checks: an answer of 0 means that the Edge is accepted now
+    while (s_bt_edge_reg_count < EDGE_ENTRIES && bt_register_pair(SONY_VID, SONY_DUALSENSE_EDGE_PID, "dualsense_edge") == 0) ++s_bt_edge_reg_count;
+    if (!s_bt_edge_reg_count) {
+        edge_change_kernel(false);
+        edge_guard_end();
+        return;
+    }
+    s_edge_state = MORE_ON;
+    daemon_log(LOG_LEVEL_INFO, "DualSense Edge: ready (%d entries)", s_bt_edge_reg_count);
+}
+
+static void edge_stop(void) {
+    if (s_edge_state == MORE_ON) {
+        for (int i = 0; i < BT_MAX_DEVICES; ++i) {
+            if (s_devices[i].kind == KIND_DUALSENSE && s_devices[i].pid == SONY_DUALSENSE_EDGE_PID) bt_dev_release(&s_devices[i]);
+        }
+        while (s_bt_edge_reg_count > 0) {
+            bt_unregister_pair(SONY_VID, SONY_DUALSENSE_EDGE_PID);
+            --s_bt_edge_reg_count;
+        }
+        edge_change_kernel(false);
+    }
+    s_edge_state = MORE_OFF;
+    edge_guard_end();
+}
+
 static void more_poll(uint64_t now_us) {
+    edge_guard_poll(now_us);
     if (s_more_guard_us && now_us - s_more_guard_us >= MORE_GUARD_US) {
         const BtDevice *dev = bt_dev_find(s_more_guard_address);
         if (dev && dev->kind != KIND_DUALSENSE && dev->connected) write_marker(s_brands[s_more_brand].proven, search_tag(s_current_fw_bcd));
@@ -3741,9 +3963,7 @@ static int bt_driver_start(void) {
     }
 
     s_bt_edge_reg_count = 0;
-    if (bt_register_pair(SONY_VID, SONY_DUALSENSE_EDGE_PID, "dualsense_edge") == 0) {
-        s_bt_edge_reg_count = 1;
-    }
+    edge_start();
 
     // Remaining DualSense entries come after the Edge one, so a full table can never lock the Edge out.
     while (s_bt_reg_count > 0 && s_bt_reg_count < BT_MAX_DEVICES) {
@@ -3803,11 +4023,8 @@ void bt_driver_shutdown(void) {
         for (int i = 0; i < s_bt_reg_count; ++i) {
             bt_unregister_pair(SONY_VID, SONY_DUALSENSE_PID);
         }
-        for (int i = 0; i < s_bt_edge_reg_count; ++i) {
-            bt_unregister_pair(SONY_VID, SONY_DUALSENSE_EDGE_PID);
-        }
+        edge_stop();
         s_bt_reg_count = 0;
-        s_bt_edge_reg_count = 0;
         s_bt_registered = false;
     }
 
@@ -5263,6 +5480,11 @@ void bt_driver_refresh_settings(void) {
             if (s_more_brand) daemon_sys_unlink(s_brands[s_more_brand].blocked);
             more_start();
         }
+    }
+    if (s_bt_running && s_bt_fd >= 0 && g_daemon_config.dualsense_edge != s_edge_setting) {
+        edge_stop();
+        daemon_sys_unlink(EDGE_BLOCKED_FILE);
+        edge_start();
     }
     uint8_t default_color[3] = { 0, 112, 209 };
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {

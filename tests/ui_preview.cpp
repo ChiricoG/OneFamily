@@ -142,9 +142,10 @@ int main(int argc, char** argv) {
 
     // Settings
     for (int option = 4; option >= 0; option--) { cfg.more_bluetooth = option; SHOW(TAB_SETTINGS, 5, 0, pad, NULL, empty, ("settings_bluetooth" + std::to_string(option)).c_str()); }
+    for (int on = 1; on >= 0; on--) { cfg.dualsense_edge = on; SHOW(TAB_SETTINGS, 6, 0, pad, NULL, empty, on ? "settings_edge" : "settings_edge_off"); }
     SHOW(TAB_SETTINGS, 0, 0, pad, NULL, empty, "settings_top");
     cfg.back_button_index = 1; up.m_state = UPDATER_UPDATE_AVAILABLE;
-    SHOW(TAB_SETTINGS, 8, 100, pad, "Settings saved & active!", empty, "settings_bottom_toast_update");
+    SHOW(TAB_SETTINGS, 9, 100, pad, "Settings saved & active!", empty, "settings_bottom_toast_update");
     up.m_state = UPDATER_IDLE;
 
     // Tester
@@ -402,7 +403,7 @@ int main(int argc, char** argv) {
     #define ALL_ROWS() do { page.build(pads, cfg, hr); for (page.view.row = 0; page.view.row < DiagnosticsView::CHECKS; page.view.row++) DSHOW("diagnostics_texts"); page.view.row = 0; } while (0)
     static const char* const MESSAGES[] = { "DualSense BT (0x1): no input for 3 s", "Pairing fix: the console stopped right after", "Pairing fix not started", "DualSense BT: no reports in Extended mode, Safe Mode", "Safe Mode, the kernel does not take 78-byte reports",
         "EP_IN error", "interrupt transfer returned", "entered 15s cooldown", "0 buttons and 0 axes", "report descriptor", "recognized but", "detached during", "no virtual pad slot",
-        "libSceUsbd", "Failed to initialize USB Driver", "/dev/bt", "Bluetooth search: OneFamily or the console", "Bluetooth search: failed", "allowlist patch failed", "DualSense search: the five places were not found", "DualSense audio",
+        "libSceUsbd", "Failed to initialize USB Driver", "DualSense Edge: OneFamily or the console stopped with it", "/dev/bt", "Bluetooth search: OneFamily or the console", "Bluetooth search: failed", "allowlist patch failed", "DualSense search: the five places were not found", "DualSense audio",
         "An unknown message that is much longer than the box of the page and has to be cut somewhere, because five lines are all the space there is" };
     for (const char* text : MESSAGES) {
         s_uptime = 59 * 60;
@@ -440,6 +441,14 @@ int main(int argc, char** argv) {
         if (state == 1 || state == 3 || state == 7 || state == 11) { page.view.row = 4; DSHOW(state == 1 ? "diagnostics_nintendo_ready" : state == 3 ? "diagnostics_nintendo_crash" : state == 7 ? "diagnostics_xbox_missing" : "diagnostics_series_ready"); page.view.row = 0; }
     }
     cfg.more_bluetooth = 0;
+    cfg.dualsense_edge = 1;
+    for (int state = -1; state <= 4; state++) {
+        pads.status.edge_state = state;
+        PADS(ds, ds, ds, ds); ALL_ROWS();
+        pads.cards.clear(); pads.status.pads.clear(); ALL_ROWS();
+        if (state == 1 || state == 3) { page.view.row = 3; DSHOW(state == 1 ? "diagnostics_edge_ready" : "diagnostics_edge_crash"); page.view.row = 0; }
+    }
+    cfg.dualsense_edge = 0;
     // Connect by Bluetooth: every text of the page logic has to fit
     {
         ControllersView v; SearchView& s = v.search;

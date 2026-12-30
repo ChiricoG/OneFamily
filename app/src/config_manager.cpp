@@ -40,6 +40,10 @@ const std::vector<std::string> ConfigManager::MORE_BT_OPTIONS = {
     "Off", "Nintendo", "Nintendo, Simple", "Xbox One", "Xbox Series"
 };
 
+const std::vector<std::string> ConfigManager::EDGE_OPTIONS = {
+    "Off", "On"
+};
+
 const std::vector<std::string> ConfigManager::NOTIFICATIONS_OPTIONS = {
     "Enabled", "Disabled"
 };
@@ -197,6 +201,8 @@ bool ConfigManager::load() {
                 } else if (strcasecmp(key.c_str(), "more_bluetooth") == 0) {
                     int v = atoi(val.c_str());
                     config.more_bluetooth = v >= 0 && v < (int)MORE_BT_OPTIONS.size() ? v : 0;
+                } else if (strcasecmp(key.c_str(), "dualsense_edge") == 0) {
+                    config.dualsense_edge = atoi(val.c_str()) != 0 ? 1 : 0;
                 } else if (strcasecmp(key.c_str(), "enable_notifications") == 0 || strcasecmp(key.c_str(), "notifications") == 0) {
                     int v = atoi(val.c_str());
                     config.notifications_index = (v != 0) ? 0 : 1; // 0=Enabled (1), 1=Disabled (0)
@@ -303,6 +309,7 @@ bool ConfigManager::save() {
         "disable_speaker = %d\n"
         "multi_usb = %d\n"
         "more_bluetooth = %d\n"
+        "dualsense_edge = %d\n"
         "\n"
         "[Remap]\n"
         "swap_triggers_bumpers = %d\n"
@@ -329,6 +336,7 @@ bool ConfigManager::save() {
         config.disable_speaker ? 1 : 0,
         config.multi_usb ? 1 : 0,
         config.more_bluetooth,
+        config.dualsense_edge ? 1 : 0,
         swap_val,
         switch_val,
         config.combo_modifier_index,

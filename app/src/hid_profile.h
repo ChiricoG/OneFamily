@@ -57,6 +57,7 @@ struct HidStatus {
     int bluetooth_search;        // firmwares without a table: 1 = found, 2 = not found, 3 = off in the INI file, 4 = off after a crash,
                                  // 5 = the kernel cannot be read, 6 = no crash guard. 0 = not used
     int more_bluetooth;        // Another brand over Bluetooth: 0 = off, 1 = on, 2 = place not found, 3 = off after a crash, 4 = failed
+    int edge_state;            // DualSense Edge, the same values
     // Search for Bluetooth Low Energy controllers. ble_state: BLE_* in daemon/include/ble_search.h, -1 = older payload
     int ble_state, ble_id, ble_seconds, ble_others;
     bool ble_stopped;
@@ -67,7 +68,7 @@ struct HidStatus {
     int pairing_fix;             // 0 = not used on this firmware, 1 = on, 2 = off in the INI file, 3 = off after a crash, 4 = failed
 
     HidStatus() : fw_bcd(0), guide_action(2), back_touchpad(false), swap_triggers(false), switch_positional(true), mute_touchpad(false),
-                  bluetooth_ready(-1), extended_state(-1), bluetooth_search(-1), more_bluetooth(-1), ble_state(-1), ble_id(0), ble_seconds(0), ble_others(0), ble_stopped(false), ble_link(0), ble_link_error(0), ble_player(0), ble_unsaved(false), pairing_fix(-1) {}
+                  bluetooth_ready(-1), extended_state(-1), bluetooth_search(-1), more_bluetooth(-1), edge_state(-1), ble_state(-1), ble_id(0), ble_seconds(0), ble_others(0), ble_stopped(false), ble_link(0), ble_link_error(0), ble_player(0), ble_unsaved(false), pairing_fix(-1) {}
 
     // False when the file is missing, of an older payload or still being written: "out" does not change
     static bool read(HidStatus& out);

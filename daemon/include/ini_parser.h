@@ -85,6 +85,7 @@ typedef struct {
     int                 dualsense_search;         // 1 = on firmwares without a table, search the places that accept the DualSense (default), 0 = off
 
     int                 more_bluetooth;           // One more brand over Bluetooth, next to the DualSense: 1 = Nintendo, 2 = Nintendo, buttons and sticks only, 3 = Xbox One, 4 = Xbox Series. Default 0 = off
+    int                 dualsense_edge;           // 1 = the DualSense Edge can connect by Bluetooth. Default 0 = off
 } PluginConfig;
 
 // Global configuration instance

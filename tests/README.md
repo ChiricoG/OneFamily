@@ -106,6 +106,7 @@ Build it like `bthid_context.c`, without other files, then run it alone and with
 
 `more_bluetooth.c` runs the whole Bluetooth driver with a simulated `/dev/bt`, a Switch Pro Controller, Joy-Con, an Xbox One S controller, a DualSense and the real bytes of FW 9.00 around the second vendor. It checks:
 - **Kernel:** nothing changes while the function is off, only the products of the chosen brand are accepted, nothing is changed when one place is not as expected, the change of brand without a restart, rest mode, the crash guard, and the extra comparison of FW 13.52.
+- **DualSense Edge:** off, nothing is changed and the driver is not asked. On, only Sony products from the DualSense up are accepted, for every product number. A DualSense and another brand at the same time, on and off without a restart, other code in any of the five places, the crash guard.
 - **Nintendo:** a DualSense at the same time, the change to full reports and the way back when the kernel drops them, buttons that stay held without new reports, vibration.
 - **Joy-Con:** no virtual pad before the choice, L + R and SL + SR, one half that goes away and comes back, the buttons, stick and motion sensors of each way.
 - **Xbox One S:** both report formats, the Xbox button, the battery and vibration.

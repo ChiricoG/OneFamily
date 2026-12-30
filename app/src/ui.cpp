@@ -521,11 +521,13 @@ void UI::render_settings(Scene2D* scene, const AppConfig& cfg, int selectedCard)
             cfg.more_bluetooth == 2 ? "Buttons and sticks only. Choose it if a controller stops answering." :
             cfg.more_bluetooth == 1 ? "Switch Pro and Joy-Con. Hold the sync button, then pair it in the PS4 settings." :
             "One brand at a time, together with the DualSense.", STEPS(MORE_BT_OPTIONS, cfg.more_bluetooth) },
+        { ICON_DUALSENSE, "DualSense Edge", cfg.dualsense_edge ? "Pair it in the PS4 settings: Devices > Bluetooth Devices. It works like a DualSense." :
+            "Turn it on to connect this model by Bluetooth. Other controllers do not change.", TOGGLE(EDGE_OPTIONS, cfg.dualsense_edge) },
         { ICON_BELL, "System Notifications", "Pop-up messages when a controller connects or disconnects.", TOGGLE(NOTIFICATIONS_OPTIONS, cfg.notifications_index) },
         { ICON_BACK, "Back / View Button", "What the Xbox View / Back or the Switch Minus button does.", TOGGLE(BACK_BUTTON_OPTIONS, cfg.back_button_index) },
         { ICON_TOUCHPAD, "Touchpad Combo Button", "Hold it with a direction for touchpad clicks. With Deferred, Share alone still works.", STEPS(COMBO_MODIFIER_OPTIONS, cfg.combo_modifier_index) }
     };
-    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), selectedCard, CONTENT_X, CONTENT_W, 74, 340);
+    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), selectedCard, CONTENT_X, CONTENT_W, 68, 340);
 
     const Hint hints[] = {
         { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Change", true },

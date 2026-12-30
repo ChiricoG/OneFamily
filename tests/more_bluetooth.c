@@ -10,6 +10,7 @@ DaemonConfig g_daemon_config;
 PluginConfig g_config;
 #define DUALSENSE 0xC27569F3D05ULL
 #define SWITCH    0x98B6E9112233ULL
+#define EDGE      0xC27569F3D06ULL
 #define LEFT      0x98B6E9000001ULL
 #define RIGHT     0x98B6E9000002ULL
 #define XBOX      0x5CBA37000003ULL
@@ -33,10 +34,10 @@ static bool full_mode, link_short, no_answers;
 static int commands[256];
 
 // Files of the crash guard
-static struct { char name[64], text[64]; } files[8];
+static struct { char name[64], text[64]; } files[12];
 static int file_index(const char *p, bool create) {
-    for (int i = 0; i < 8; i++) if (!strcmp(files[i].name, p)) return i;
-    for (int i = 0; create && i < 8; i++) if (!files[i].name[0]) { strcpy(files[i].name, p); files[i].text[0] = 0; return i; }
+    for (int i = 0; i < 12; i++) if (!strcmp(files[i].name, p)) return i;
+    for (int i = 0; create && i < 12; i++) if (!files[i].name[0]) { strcpy(files[i].name, p); files[i].text[0] = 0; return i; }
     return -1;
 }
 static bool has_file(const char *p) { return file_index(p, false) >= 0; }
@@ -51,7 +52,7 @@ uint64_t sceKernelGetProcessTime(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
 int daemon_sys_open(const char *p, int flags, int mode) {
     if (!strcmp(p, "/dev/bt")) { assert(!fd_open); fd_open = 1; event_count = report_count = 0; return 3; }
-    int i = strstr(p, "bt_nintendo.") || strstr(p, "bt_xbox") || strstr(p, "bluetooth.") ? file_index(p, flags != 0) : -1;
+    int i = strstr(p, "bt_nintendo.") || strstr(p, "bt_xbox") || strstr(p, "bt_edge") || strstr(p, "bluetooth.") ? file_index(p, flags != 0) : -1;
     if (i >= 0 && flags) files[i].text[0] = 0;
     return i < 0 ? -1 : 100 + i;
 }
@@ -84,7 +85,7 @@ void vpad_slot_close(int s) { assert(slots_open >> s & 1); slots_open &= ~(1 << 
 static bool no_ids;                     // a console that does not tell which controller it is
 static uint32_t xbox_id = 0x045E02FD, series_id = 0x045E0B13;
 static uint32_t identity(uint64_t a) {
-    return a == DUALSENSE ? 0x054C0CE6 : a == SWITCH ? 0x057E2009 : a == LEFT ? 0x057E2006 : a == RIGHT ? 0x057E2007 : a == XBOX ? xbox_id : a == SERIES ? series_id : 0;
+    return a == DUALSENSE ? 0x054C0CE6 : a == EDGE ? 0x054C0DF2 : a == SWITCH ? 0x057E2009 : a == LEFT ? 0x057E2006 : a == RIGHT ? 0x057E2007 : a == XBOX ? xbox_id : a == SERIES ? series_id : 0;
 }
 static void event(int type, uint64_t a) { uint8_t *e = events[event_count++]; memset(e, 0, 16); e[0] = type; memcpy(e + 8, &a, 8); if ((type == 0x18 || type == 0x19) && !no_ids) { uint32_t id = identity(a); e[4] = id; e[5] = id >> 8; e[6] = id >> 16; e[7] = id >> 24; } }
 static void input(uint64_t a, const uint8_t *hid, int size) {
@@ -161,12 +162,24 @@ static void install_save(uint32_t at) {
     memcpy(kernel + at - 1, code, sizeof code); kernel[at + 0x33] = 0xBA; put32(at + 0x34, 0x802F3401); kernel[at + 0x56] = 0xBA; put32(at + 0x57, 0x802F3403);
 }
 static bool saves(uint16_t vid, uint16_t pid) { return vid == get32(SAVE) && (uint16_t)(pid + get32(SAVE + 11)) < kernel[SAVE + 18]; }
+// After the product of the DualSense: the jump that refuses the others. The fourth place has "mov" before it
+static const uint8_t jump_900[5][14] = { { 0x0F, 0x85, 0x62, 0x01 }, { 0x75, 0x11 }, { 0x0F, 0x85, 0x8B, 0xFB, 0xFF, 0xFF },
+    { 0x66, 0x89, 0x75, 0xC0, 0x48, 0x89, 0x55, 0xB8, 0x89, 0x45, 0xA8, 0x89, 0x4D, 0xB0 }, { 0x0F, 0x85, 0x5F, 0xF4, 0xFF, 0xFF } };
+static const uint32_t jump_at[5] = { 0x5A5E8B, 0x5A66FD, 0x5AB08F, 0x5AAD41, 0x5AADC3 }; // the byte that changes
+static bool edge_original(void) { static const uint8_t v[5] = { 0x85, 0x75, 0x85, 0x85, 0x85 }; for (int i = 0; i < 5; i++) if (kernel[jump_at[i]] != v[i]) return false; return true; }
+static bool sony(uint16_t pid) { // what the code does with a Sony product, at all five places
+    for (int i = 0; i < 5; i++) { uint8_t j = kernel[jump_at[i]]; if ((j & 15) == 5 ? pid != get32(place[2 * i + 1]) : pid < get32(place[2 * i + 1])) return false; }
+    return true;
+}
 static void install(void) {
     memset(kernel, 0xCC, sizeof kernel);
     install_save(SAVE);
     for (int i = 0; i < 5; i++) {
         for (int k = 0; k < 48; k++) { unsigned x; sscanf(code_900[i] + 2 * k, "%2x", &x); kernel[layout_900[i][2] - 3 + k] = x; }
         place[2 * i] = layout_900[i][0]; place[2 * i + 1] = layout_900[i][1];
+        uint32_t p = layout_900[i][1];
+        if (i == 3) { kernel[p - 2] = 0x81; kernel[p - 1] = 0xF9; } else if (i > 1) kernel[p - 1] = 0x3D;
+        put32(p, 0x0CE6); memcpy(kernel + p + 4, jump_900[i], 14); if (i == 3) memcpy(kernel + p + 18, "\x0F\x85\xE1\xF4\xFF\xFF", 6);
         assert(get32(layout_900[i][2]) == 0x06F8 && get32(layout_900[i][3]) == 0x1FAF);
     }
 }
@@ -177,7 +190,7 @@ static bool accepts(uint16_t vid, uint16_t pid) { // what the changed code does,
     return true;
 }
 
-static int code_reads, code_rc;
+static int code_reads, code_rc, edge_entries, edge_rc, edge_kexecs;
 static uint16_t registered[16]; static int register_max = 16;
 long daemon_syscall(long n, ...) {
     va_list v; va_start(v, n); long a = va_arg(v, long), b = va_arg(v, long), c = va_arg(v, long); va_end(v);
@@ -198,6 +211,12 @@ long daemon_syscall(long n, ...) {
             if (rc == 0) write_second_vendor(kernel, r);
             return rc;
         }
+        if (a == (long)patch_edge) {
+            struct EdgeRequest *r = (void *)b; edge_kexecs++;
+            int rc = find_edge_places(kernel, r);
+            if (rc == 0) write_edge_places(kernel, r);
+            return rc;
+        }
         return a == (long)controller_capacity ? 1 : 0;
     }
     if (n != SYS_IOCTL) return 0;
@@ -205,12 +224,15 @@ long daemon_syscall(long n, ...) {
     uint16_t *id = (void *)c;
     if (b == 0x8004622BL && id[0] != 0x054C) { assert(accepts(id[0], id[1])); if (register_rc || sw_entries >= register_max) return 2; registered[sw_entries++] = id[1]; return 0; }
     if (b == 0x8004622CL && id[0] != 0x054C) { assert(sw_entries && registered[sw_entries - 1] == id[1]); sw_entries--; return 0; }
-    if (b == 0x8004622BL) { ds_entries++; return 0; }
-    if (b == 0x8004622CL) { ds_entries--; return 0; }
+    if (b == 0x8004622BL && !sony(id[1])) return 0x802F3701L;
+    if (b == 0x8004622CL) assert(sony(id[1]));
+    int *entries = id[1] == 0x0DF2 ? &edge_entries : &ds_entries;
+    if (b == 0x8004622BL) { if (id[1] == 0x0DF2 && edge_rc) return edge_rc; ++*entries; return 0; }
+    if (b == 0x8004622CL) { --*entries; return 0; }
     if (b == 0x80206232L) {
         struct { uint64_t address; uint8_t *d; uint64_t size, id; } *r = (void *)c;
         assert(r->id == r->d[0]);
-        if (r->address == DUALSENSE) return 0;
+        if (r->address == DUALSENSE || r->address == EDGE) return 0;
         if (output_rc) return output_rc;
         if (r->address == XBOX || r->address == SERIES) { assert(r->size == 9 && r->d[0] == 3); memcpy(xbox_out, r->d, 9); xbox_count++; return 0; }
         if (r->address != SWITCH) { joy_output(r->address == RIGHT, r->d, (int)r->size); return 0; }
@@ -238,13 +260,13 @@ static void run(double s) {
 }
 static void stop(void) {
     bt_driver_shutdown();
-    assert(!fd_open && !ds_entries && !sw_entries && !slots_open && original() && !has_file(PENDING));
+    assert(!fd_open && !ds_entries && !sw_entries && !edge_entries && edge_original() && !slots_open && original() && !has_file(EDGE_PENDING_FILE) && !has_file(PENDING));
 }
 static void start(void) {
     if (fd_open) stop();
     all_log[0] = 0; full_mode = link_short = no_answers = false; out_count = 0; output_rc = 0; held0 = held1 = held2 = 0; stick_x = 2048; event_count = report_count = 0; xbox_count = 0; memset(joy, 0, sizeof joy);
     memset(commands, 0, sizeof commands);
-    int rc = bt_driver_init(); assert(rc == 0 && ds_entries == 5);
+    int rc = bt_driver_init(); assert(rc == 0 && ds_entries == 4);
 }
 static AppLinkPad app[4];
 static int app_pads(void) { return bt_driver_app_pads(app, 0, 4); }
@@ -389,6 +411,63 @@ static void test_xbox(void) {
     // Below 9.00 nothing is sent
     g_daemon_config.touchpad_combo_modifier = 2; stop(); firmware = 0x0505; s_search_end = 0xA00000; start(); connect(XBOX); xbox_report("0100800080008000800000000000010000"); run(0.05); xbox_count = 0; bt_driver_send_rumble_slot(0, 255, 255, NULL);
     assert(state() == MORE_ON && last_pad[0].buttons == DS4_BUTTON_CROSS && !xbox_count && app_pads() == 1 && !app[0].vibration); stop(); firmware = 0x0900;
+}
+
+// DualSense Edge: one byte in each of the five checks. The DualSense and the other brands stay as they are
+static int edge(void) { AppLinkBluetooth b = { 0 }; bt_driver_app_state(&b); return b.edge; }
+static void test_edge(void) {
+    uint8_t ds[10] = { 0x01, 200, 128, 128, 128, 0x28 };
+    memset(files, 0, sizeof files); g_daemon_config.more_bluetooth = 0;
+    // Off: nothing is changed and the driver is not asked
+    start(); assert(edge() == MORE_OFF && !edge_kexecs && !edge_entries && edge_original() && !logged("0DF2")); stop();
+
+    // On: only the products of the PS5 are accepted, not the other controllers of the PS4 (DualShock 3 and 4, PS Move, Aim)
+    g_daemon_config.dualsense_edge = 1; start();
+    assert(edge() == MORE_ON && edge_entries == 2 && ds_entries == 4 && has_file(EDGE_PENDING_FILE) && original());
+    for (int pid = 0; pid < 0x10000; pid++) assert(sony(pid) == (pid >= 0x0CE6));
+    static const uint16_t PS4[] = { 0x05C4, 0x09CC, 0x0BA0, 0x0268, 0x03D5, 0x0C5E, 0x0BB2 }; for (int i = 0; i < 7; i++) assert(!sony(PS4[i]));
+    event(0x18, EDGE); input(EDGE, ds, 10); run(0.05);
+    assert(slots_open == 1 && last_pad[0].buttons == DS4_BUTTON_CROSS && last_pid == 0x0DF2 && app_pads() == 1 && !strcmp(app[0].name, "DualSense Edge") && app[0].pid == 0x0DF2);
+    event(0x18, DUALSENSE); input(DUALSENSE, ds, 10); run(0.05); assert(slots_open == 3 && app_pads() == 2 && app[1].pid == 0x0CE6);
+    run(29); assert(!has_file(EDGE_PROVEN_FILE)); input(EDGE, ds, 10); run(2); assert(has_file(EDGE_PROVEN_FILE) && !has_file(EDGE_PENDING_FILE)); // it worked for 30 s
+    // Turned off while both play: only the Edge goes away. On again without a restart, and no crash guard any more
+    g_daemon_config.dualsense_edge = 0; bt_driver_refresh_settings(); assert(edge() == MORE_OFF && !edge_entries && edge_original() && ds_entries == 4 && slots_open == 2 && app_pads() == 1 && app[0].pid == 0x0CE6);
+    g_daemon_config.dualsense_edge = 1; bt_driver_refresh_settings(); assert(edge() == MORE_ON && edge_entries == 2 && !has_file(EDGE_PENDING_FILE)); stop();
+
+    // Together with another brand, in any order
+    g_daemon_config.more_bluetooth = 1; start(); assert(edge() == MORE_ON && state() == MORE_ON && accepts(0x057E, 0x2009) && sony(0x0DF2));
+    g_daemon_config.dualsense_edge = 0; bt_driver_refresh_settings(); assert(state() == MORE_ON && accepts(0x057E, 0x2009) && edge_original());
+    g_daemon_config.dualsense_edge = 1; bt_driver_refresh_settings(); g_daemon_config.more_bluetooth = 0; bt_driver_refresh_settings(); assert(edge() == MORE_ON && original() && sony(0x0DF2)); stop();
+
+    // Any other code: nothing is changed, and the DualSense works
+    memset(files, 0, sizeof files);
+    for (int i = 0; i < 5; i++) for (int part = 0; part < 4; part++) {
+        install();
+        if (part == 0) kernel[jump_at[i]] = 0x84;                    // je
+        else if (part == 1) kernel[place[2 * i + 1] + 4] = 0x3D;     // another comparison before the jump
+        else if (part == 2) kernel[place[2 * i + 1] - (i == 3 || i < 2 ? 2 : 1)] = 0xB8; // not a comparison
+        else kernel[jump_at[i]] = i == 1 ? 0x72 : 0x82;              // only one is changed
+        uint8_t before[0x10000]; memcpy(before, kernel + 0x5A5000, sizeof before);
+        all_log[0] = 0; assert(bt_driver_init() == 0 && ds_entries == 4 && !edge_entries && edge() == MORE_MISSING && !memcmp(before, kernel + 0x5A5000, sizeof before) && !has_file(EDGE_PENDING_FILE));
+        install(); stop();
+    }
+    // The driver still refuses it: put back. Left changed by a OneFamily that was killed: it works
+    edge_rc = 5; start(); assert(edge() == MORE_FAILED && edge_original()); edge_rc = 0; stop();
+    for (int i = 0; i < 5; i++) kernel[jump_at[i]] = i == 1 ? 0x72 : 0x82;
+    start(); assert(edge() == MORE_ON); stop();
+
+    // FW 13.52: the products are at the usual distances, not in the table. Below 9.00: only inside the code that was read
+    firmware = 0x1352; start(); assert(edge() == MORE_ON); for (int i = 0; i < 5; i++) { static const uint32_t far[5] = { 0x30, 0x33, 0xBF2, 0x4E1, 0x4F3 }; assert(s_product_sites[i] == s_allow_sites[i + 1] + far[i]); } stop();
+    firmware = 0x0505; s_search_start = 0; s_search_end = 0xA00000; start(); assert(edge() == MORE_ON); stop();
+    s_search_end = 0x5A8000; start(); assert(edge() == MORE_MISSING && edge_original()); stop(); s_search_end = 0xA00000; firmware = 0x0900;
+
+    // Crash guard: armed again when an Edge connects, not for a DualSense. Off after a crash until it is turned off and on
+    memset(files, 0, sizeof files); start(); run(31); assert(!has_file(EDGE_PENDING_FILE) && !has_file(EDGE_PROVEN_FILE));
+    event(0x18, DUALSENSE); run(0.01); assert(!has_file(EDGE_PENDING_FILE)); event(0x18, EDGE); run(0.01); assert(has_file(EDGE_PENDING_FILE)); stop();
+    write_marker(EDGE_BLOCKED_FILE, search_tag(0x0900)); start(); assert(edge() == MORE_CRASHED && edge_original()); bt_driver_refresh_settings(); assert(edge() == MORE_CRASHED);
+    g_daemon_config.dualsense_edge = 0; bt_driver_refresh_settings(); assert(edge() == MORE_OFF && !has_file(EDGE_BLOCKED_FILE));
+    g_daemon_config.dualsense_edge = 1; bt_driver_refresh_settings(); assert(edge() == MORE_ON); stop();
+    g_daemon_config.dualsense_edge = 0;
 }
 
 static void test_low_energy(void) {
@@ -564,7 +643,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 5; i++) for (int part = 2; part < 4; part++) {
         install(); put32(layout_900[i][part], 0x1234);
         uint8_t before[0x10000]; memcpy(before, kernel + 0x5A5000, sizeof before);
-        all_log[0] = 0; assert(bt_driver_init() == 0 && ds_entries == 5 && !sw_entries && state() == MORE_MISSING && !memcmp(before, kernel + 0x5A5000, sizeof before));
+        all_log[0] = 0; assert(bt_driver_init() == 0 && ds_entries == 4 && !sw_entries && state() == MORE_MISSING && !memcmp(before, kernel + 0x5A5000, sizeof before));
         install(); stop(); assert(state() == MORE_OFF);
     }
     // Refused by the kernel or by the driver
@@ -601,7 +680,7 @@ int main(int argc, char **argv) {
     kernel[0x5B683A - 1] = 0x3D; put32(0x5B683A, 0x1000);
     assert(extra_product_place(kernel, 0x1352, 0) == 0x5B683A && !extra_product_place(kernel, 0x1352, 1) && !extra_product_place(kernel, 0x1350, 0));
     put32(0x5B683A, 0x0CE6); assert(extra_product_place(kernel, 0x1352, 1) == 0x5B683A && !extra_product_place(kernel, 0x1352, 0));
-    test_joycon(); test_xbox(); test_brands(); test_low_energy();
+    test_joycon(); test_xbox(); test_brands(); test_low_energy(); test_edge();
     puts("more_bluetooth: OK");
     return 0;
 }

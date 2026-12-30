@@ -310,7 +310,7 @@ int main() {
         }
 
         if (currentTabId == TAB_SETTINGS) {
-            const int TOTAL_CARDS = 9;
+            const int TOTAL_CARDS = 10;
 
             // Navigate Cards in Settings
             if (justPressed & ORBIS_PAD_BUTTON_UP) {
@@ -336,10 +336,12 @@ int main() {
                 } else if (selectedCard == 5) {
                     if (cfg.more_bluetooth > 0) { cfg.more_bluetooth--; changed = true; }
                 } else if (selectedCard == 6) {
-                    cfg.notifications_index ^= 1; changed = true;
+                    cfg.dualsense_edge ^= 1; changed = true;
                 } else if (selectedCard == 7) {
-                    cfg.back_button_index ^= 1; changed = true;
+                    cfg.notifications_index ^= 1; changed = true;
                 } else if (selectedCard == 8) {
+                    cfg.back_button_index ^= 1; changed = true;
+                } else if (selectedCard == 9) {
                     if (cfg.combo_modifier_index > 0) { cfg.combo_modifier_index--; changed = true; }
                 }
                 if (changed) {
@@ -370,10 +372,12 @@ int main() {
                         cfg.more_bluetooth++; changed = true;
                     }
                 } else if (selectedCard == 6) {
-                    cfg.notifications_index ^= 1; changed = true;
+                    cfg.dualsense_edge ^= 1; changed = true;
                 } else if (selectedCard == 7) {
-                    cfg.back_button_index ^= 1; changed = true;
+                    cfg.notifications_index ^= 1; changed = true;
                 } else if (selectedCard == 8) {
+                    cfg.back_button_index ^= 1; changed = true;
+                } else if (selectedCard == 9) {
                     if (cfg.combo_modifier_index < (int)ConfigManager::COMBO_MODIFIER_OPTIONS.size() - 1) {
                         cfg.combo_modifier_index++; changed = true;
                     }

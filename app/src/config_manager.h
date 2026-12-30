@@ -22,10 +22,11 @@ struct AppConfig {
     int combo_modifier_index;// 0 = Share (Deferred), 1 = L3 Click, 2 = Disabled
     int disable_speaker;     // 0 = Enabled, 1 = Mute USB DS4 Speaker (INI-only)
     int more_bluetooth;    // Another brand over Bluetooth: 0 = Off, 1 = Nintendo, 2 = Nintendo, buttons and sticks only, 3 = Xbox One, 4 = Xbox Series
+    int dualsense_edge;    // 1 = the DualSense Edge can connect by Bluetooth
     int multi_usb;           // 1 = Up to 4 USB controllers, 0 = First one only (INI-only)
 
     // [DualSense]
-    int ds_bt_mode;         // 0=Safe Mode (10-byte Report 0x01), 1=Extended Mode (78-byte Report 0x31), 2=Extended on unverified firmwares
+    int ds_bt_mode;         // 0=Safe Mode (10-byte Report 0x01), 1=Extended Mode (78-byte Report 0x31)
     int ds_lightbar_mode;   // 0=Game Sync, 1=Static Color, 2=Battery, 3=Off
     int ds_lightbar_color;  // 0=PlayStation Blue, 1=Red, 2=Green, 3=Purple, 4=Cyan, 5=White
     int ds_brightness;      // 0=High, 1=Medium, 2=Low
@@ -56,6 +57,7 @@ struct AppConfig {
         combo_modifier_index = 0;// Share (Deferred)
         disable_speaker = 0;     // Enabled
         more_bluetooth = 0;    // Off
+        dualsense_edge = 0;    // Off
         multi_usb = 1;           // Enabled
         ds_bt_mode = 1;          // Extended Mode (78-byte Report 0x31)
         ds_lightbar_mode = 0;
@@ -82,6 +84,7 @@ public:
     static const std::vector<std::string> RUMBLE_OPTIONS;
     static const std::vector<std::string> SWITCH_OPTIONS;
     static const std::vector<std::string> MORE_BT_OPTIONS;
+    static const std::vector<std::string> EDGE_OPTIONS;
     static const std::vector<std::string> NOTIFICATIONS_OPTIONS;
     static const std::vector<std::string> BACK_BUTTON_OPTIONS;
     static const std::vector<std::string> COMBO_MODIFIER_OPTIONS;
