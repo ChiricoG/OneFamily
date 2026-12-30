@@ -489,6 +489,8 @@ void UI::render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int sele
     } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::KEYS) {
         render_keys(scene, controllers, padData, tester.leaveFrames);
         if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers, padData);
+    } else if (currentTabId == TAB_DIAGNOSTICS && diagnostics.search.page != SearchView::CLOSED) {
+        render_search(scene, diagnostics);
     } else if (currentTabId == TAB_DIAGNOSTICS && diagnostics.log) {
         render_log(scene, diagnostics);
     } else if (currentTabId == TAB_DIAGNOSTICS) {
@@ -1514,9 +1516,16 @@ void UI::render_diagnostics(Scene2D* scene, const DiagnosticsView& view) {
         draw_paragraph(scene, it.todo, fontCardDesc, x + PAD, y + 306, w - 2 * PAD, 30, COLOR_TEXT);
     }
 
-    // The report
+    // The report, or the search for controllers
     y += h + GAP; h = CONTENT_Y + CONTENT_H - y;
-    if (view.reportKb) {
+    if (view.row == DiagnosticsView::CONTROLLERS) {
+        draw_card(scene, x, y, w, h);
+        draw_card_title(scene, ICON_BLUETOOTH, "Newer Xbox controllers", x, y, w);
+        draw_paragraph(scene, "They use Bluetooth Low Energy. See if this PS4 can find one nearby.", fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_paragraph(scene, "Only a search: nothing is connected.", fontFooter, x + PAD, y + 166, w - 2 * PAD, 28, COLOR_TEXT_DIM);
+        draw_button(scene, BTN_CROSS, x + PAD + 16, y + h - 44);
+        draw_text(scene, "Open the search", fontValue, x + PAD + 48, y + h - 44, w - 2 * PAD - 48, COLOR_WHITE);
+    } else if (view.reportKb) {
         draw_panel(scene, x, y, w, h, 14, COLOR_GREEN_CARD, COLOR_GREEN, 2);
         draw_card_title(scene, ICON_OK, format("Report ready, %d KB", view.reportKb), x, y, w);
         draw_text(scene, view.reportPath, fontValue, x + PAD, y + 88, w - 2 * PAD, COLOR_WHITE);
@@ -1531,11 +1540,72 @@ void UI::render_diagnostics(Scene2D* scene, const DiagnosticsView& view) {
         draw_text(scene, "Create the report", fontValue, x + PAD + 48, y + h - 44, w - 2 * PAD - 48, COLOR_WHITE);
     }
     const Hint hints[] = {
-        { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Choose", true }, { BTN_CROSS, BTN_NONE, "Report", true },
+        { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Choose", true }, { BTN_CROSS, BTN_NONE, view.row == DiagnosticsView::CONTROLLERS ? "Search" : "Report", true },
         { BTN_TRIANGLE, BTN_NONE, "Log", true }, { BTN_SQUARE, BTN_NONE, "Check again", false }, { BTN_OPTIONS, BTN_NONE, "Exit", false }
     };
     draw_footer(scene, problems ? ICON_INFO : ICON_OK, problems ? format(problems == 1 ? "%d thing to look at" : "%d things to look at", problems) : std::string("No problems found"),
                 problems ? "Choose it to see what to do" : "OneFamily works as it should", problems ? COLOR_YELLOW : COLOR_GREEN, hints, 6);
+}
+
+void UI::render_search(Scene2D* scene, const DiagnosticsView& view) {
+    const SearchView& v = view.search;
+    const bool searching = v.page == SearchView::SEARCHING, finished = v.page == SearchView::FINISHED, no = v.page == SearchView::NOT_POSSIBLE;
+    draw_page_title(scene, "Bluetooth Search", "Finds controllers that use Bluetooth Low Energy, such as the Xbox Series. Nothing is connected.", CONTENT_W);
+    const int listW = 860, rows = 5, rowH = (CONTENT_H - (rows - 1) * GAP) / rows;
+    for (int i = 0; i < rows; i++) {
+        int y = CONTENT_Y + i * (rowH + GAP), cy = y + rowH / 2, tx = CONTENT_X + PAD + 88, right = CONTENT_X + listW - PAD;
+        bool found = i < (int)v.pads.size();
+        draw_card(scene, CONTENT_X, y, listW, rowH, false);
+        draw_circle(scene, CONTENT_X + PAD + 32, cy, 32, found ? COLOR_BLUE : COLOR_WELL);
+        draw_icon(scene, ICON_TESTER, CONTENT_X + PAD + 32, cy, found ? COLOR_WHITE : COLOR_OFF);
+        if (!found) {
+            draw_text(scene, i ? "" : searching ? "Searching" : finished ? "No controller found" : "Nothing searched yet", fontCardTitle, tx, cy, 500, COLOR_TEXT_DIM);
+            continue;
+        }
+        const NearbyPad& p = v.pads[i];
+        draw_text(scene, p.name, fontCardTitle, tx, cy - 20, 500, COLOR_WHITE);
+        draw_text(scene, p.note, fontCardDesc, tx, cy + 18, 520, p.known ? COLOR_GREEN : COLOR_TEXT_DIM);
+        if (!p.signal) continue;
+        draw_text_right(scene, p.signal > 2 ? "Strong signal" : p.signal > 1 ? "Good signal" : "Weak signal", fontCardDesc, right, cy - 20, 200, COLOR_TEXT);
+        for (int b = 0; b < 3; b++) draw_bar(scene, right - 220 + b * 76, cy + 14, 68, 10, b < p.signal ? 100 : 0, p.signal > 1 ? COLOR_GREEN : COLOR_YELLOW);
+    }
+    int x = CONTENT_X + listW + GAP, w = CONTENT_X + CONTENT_W - x, y = CONTENT_Y, h = 400;
+    draw_card(scene, x, y, w, h);
+    draw_card_title(scene, ICON_INFO, "Before you start", x, y, w);
+    static const char* const steps[3] = { "Update the controller with the Xbox Accessories app on a PC.", "Turn the controller on.",
+                                          "Hold the small button at the top until the Xbox logo blinks fast." };
+    for (int i = 0; i < 3; i++) {
+        int cy = y + 116 + i * 96;
+        draw_circle(scene, x + PAD + 20, cy, 20, COLOR_SELECTED);
+        draw_text_centered(scene, format("%d", i + 1), fontValue, x + PAD + 20, cy, 30, COLOR_WHITE);
+        draw_paragraph(scene, steps[i], fontCardDesc, x + PAD + 60, cy - 14, w - 2 * PAD - 60, 30, COLOR_TEXT);
+    }
+    y += h + GAP; h = CONTENT_Y + CONTENT_H - y;
+    int found = (int)v.pads.size();
+    if (finished) draw_panel(scene, x, y, w, h, 14, found ? COLOR_GREEN_CARD : COLOR_CARD, found ? COLOR_GREEN : COLOR_CARD_BORDER, 2); else draw_card(scene, x, y, w, h);
+    if (searching) {
+        draw_card_title(scene, ICON_BLUETOOTH, format("Searching, %d seconds left", v.seconds), x, y, w);
+        draw_bar(scene, x + PAD, y + 92, w - 2 * PAD, 12, (SearchView::SECONDS - v.seconds) * 100 / SearchView::SECONDS, COLOR_BLUE_BRIGHT);
+        draw_paragraph(scene, "Press some buttons on the other controllers meanwhile: they must keep working.", fontCardDesc, x + PAD, y + 144, w - 2 * PAD, 30, COLOR_TEXT);
+    } else if (finished) {
+        draw_card_title(scene, found ? ICON_OK : ICON_INFO, found ? "This PS4 can find them" : "Nothing found", x, y, w);
+        draw_paragraph(scene, found ? "They cannot be connected yet. Please create a report and add it to issue #154: it helps to add them." :
+            v.others ? "The search works, but no controller answered. Make it blink fast and try again." :
+            "No device at all answered. Please create a report and add it to issue #154.", fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+        if (v.others) draw_paragraph(scene, format(v.others == 1 ? "%d other device nearby, not shown here and not in the report." : "%d other devices nearby, not shown here and not in the report.", v.others), fontFooter, x + PAD, y + h - 76, w - 2 * PAD, 28, COLOR_TEXT_DIM);
+    } else {
+        draw_card_title(scene, no ? ICON_FAIL : ICON_BLUETOOTH, no ? v.title : format("%d seconds", (int)SearchView::SECONDS), x, y, w);
+        draw_paragraph(scene, no ? v.text :
+            v.stopped ? "The PS4 or OneFamily stopped during the last search. You can try again, but it may happen again." :
+            "Experimental. If the PS4 stops, OneFamily does not search again until you ask for it.", fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+        if (!no) draw_paragraph(scene, "Save and close your game first.", fontValue, x + PAD, y + h - 60, w - 2 * PAD, 28, COLOR_YELLOW);
+    }
+    Hint hints[3]; int n = 0;
+    if (!no) hints[n++] = Hint{ BTN_CROSS, BTN_NONE, searching ? "Stop" : finished ? "Search again" : "Search", true };
+    if (finished) hints[n++] = Hint{ BTN_SQUARE, BTN_NONE, "Report", true };
+    hints[n++] = Hint{ BTN_CIRCLE, BTN_NONE, "Back", true };
+    draw_footer(scene, ICON_BLUETOOTH, searching ? std::string("Searching") : found ? format(found == 1 ? "%d controller found" : "%d controllers found", found) : std::string("Bluetooth Low Energy"),
+                "Only a search, nothing is connected", COLOR_TEXT_DIM, hints, n);
 }
 
 void UI::render_log(Scene2D* scene, const DiagnosticsView& view) {

@@ -278,6 +278,47 @@ static void test_kbm() {
     put("/data/onefamily/onefamily.status", old == "<none>" ? "" : old); frames(80);
 }
 
+// Search for newer Xbox controllers, from the line of the controllers. The payload answers in its status file
+static const char SEARCH[] = "/data/onefamily/onefamily.blesearch";
+static void ble(const char* fields) { put("/data/onefamily/onefamily.status", std::string("format = 2\nfw_bcd = 0x0900\nble_stopped = 0\n") + fields + xbox(1) + "end = 1\n"); frames(25); }
+static void test_search() {
+    const std::string old = get("/data/onefamily/onefamily.status");
+    const SearchView& v = ui.diag.search;
+    sceKernelUnlink(SEARCH);
+    while (ui.diag.row != DiagnosticsView::CONTROLLERS) tap(DOWN);
+    // An older payload does not know it
+    tap(CROSS); assert(v.page == SearchView::NOT_POSSIBLE && v.title == "Not with this version"); tap(CROSS); tap(SQUARE); assert(v.page == SearchView::NOT_POSSIBLE && get(SEARCH) == "<none>");
+    tap(OPTIONS); tap(R1); tap(L1); assert(!s_exited && ui.tab == TAB_DIAGNOSTICS); tap(CIRCLE); assert(v.page == SearchView::CLOSED && !s_exited && ui.diag.row == 4);
+
+    // Nothing is asked until Cross. Circle leaves
+    ble("ble_state = 0\nble_id = 0\n"); tap(CROSS); assert(v.page == SearchView::READY && !v.stopped && get(SEARCH) == "<none>");
+    tap(TRIANGLE); tap(SQUARE); tap(DOWN); assert(v.page == SearchView::READY && !ui.diag.log && get(SEARCH) == "<none>"); tap(CIRCLE); assert(v.page == SearchView::CLOSED && get(SEARCH) == "<none>");
+
+    tap(CROSS); tap(CROSS); assert(v.page == SearchView::SEARCHING && get(SEARCH) == "1 start\n" && v.seconds == 30); sceKernelUnlink(SEARCH);
+    ble("ble_state = 1\nble_id = 1\nble_seconds = 18\nble_others = 6\nble_pad = 3 Xbox Wireless Controller\nble_pad = 0\nble_pad = 1 Gamepad = X\n");
+    assert(v.page == SearchView::SEARCHING && v.seconds == 18 && v.pads.size() == 3 && v.pads[0].name == "Xbox Wireless Controller" && v.pads[0].signal == 3 && has(v.pads[0].note, "Xbox"));
+    assert(v.pads[1].name == "Unknown controller" && !v.pads[1].known && v.pads[1].signal == 0 && v.pads[2].name == "Gamepad = X" && v.others == 6);
+    tap(CROSS); assert(get(SEARCH) == "1 stop\n" && v.page == SearchView::SEARCHING);
+    ble("ble_state = 2\nble_id = 1\nble_seconds = 0\nble_others = 1\nble_pad = 3 Xbox Wireless Controller\n");
+    assert(v.page == SearchView::FINISHED && v.pads.size() == 1 && v.others == 1);
+    frames(400); assert(v.page == SearchView::FINISHED);
+    tap(SQUARE); assert(has(ui.toast, "Report ready") && has(report(), "ble_pad = 3 Xbox Wireless Controller")); assert(v.page == SearchView::FINISHED);
+
+    // Again: the old result does not count. Circle also stops it
+    sceKernelUnlink(SEARCH); tap(CROSS); assert(v.page == SearchView::SEARCHING && v.pads.empty() && get(SEARCH) == "2 start\n"); frames(30); assert(v.page == SearchView::SEARCHING);
+    tap(CROSS); assert(v.page == SearchView::READY && get(SEARCH) == "2 stop\n"); tap(CROSS); assert(get(SEARCH) == "2 start\n");
+    ble("ble_state = 1\nble_id = 2\nble_seconds = 29\n"); tap(CIRCLE); assert(v.page == SearchView::CLOSED && get(SEARCH) == "2 stop\n");
+
+    // Every other answer
+    for (int state = 3; state <= 6; state++) {
+        ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); tap(CROSS); assert(get(SEARCH) == "6 start\n");
+        ble(("ble_state = " + std::to_string(state) + "\nble_id = 6\n").c_str()); assert(v.page == SearchView::NOT_POSSIBLE && !v.title.empty() && !v.text.empty()); tap(CIRCLE);
+    }
+    ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); tap(CROSS); frames(320); assert(v.page == SearchView::NOT_POSSIBLE && v.title == "No answer"); tap(CIRCLE);
+    ble("ble_state = 0\nble_id = 0\nble_stopped = 1\n"); tap(CROSS); assert(v.page == SearchView::READY && v.stopped); tap(CIRCLE);
+    sceKernelUnlink(SEARCH); put("/data/onefamily/onefamily.status", old); frames(40);
+}
+
 static void test_diagnostics() {
     static const char LOG[] = "/data/onefamily/onefamily.log";
     const std::string old = get("/data/onefamily/onefamily.status");
@@ -319,6 +360,9 @@ static void test_diagnostics() {
     s_pad[0].buttons = UP; frames(300); assert(ui.diag.logFirst == 0 && ui.diag.lines[1].text == "line 1"); s_pad[0].buttons = 0; frames(3);
     tap(SQUARE); assert(ui.diag.problemsOnly && ui.diag.logTotal == 1 && ui.diag.lines.size() == 1); tap(SQUARE); assert(ui.diag.logFirst == 288);
     tap(CIRCLE); assert(!ui.diag.log && !s_exited);
+
+    test_search();
+    while (ui.diag.row) tap(UP);
 
     // Report: the checks of this moment, the settings and the logs
     tap(CROSS); assert(ui.diag.reportKb > 0 && ui.diag.reportPath == "/data/onefamily/report.txt" && ui.toast.empty());

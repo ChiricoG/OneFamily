@@ -137,8 +137,27 @@ struct DiagLine {
     std::string time, text;
 };
 
+// Search for Bluetooth Low Energy controllers, opened from the check of the controllers
+struct NearbyPad {
+    std::string name, note;
+    int signal;             // 1 = weak, 2 = good, 3 = strong, 0 = not known
+    bool known;
+};
+
+struct SearchView {
+    enum Page { CLOSED, READY, SEARCHING, FINISHED, NOT_POSSIBLE };
+    enum { SECONDS = 30 };
+    Page page;
+    int seconds, others;
+    std::vector<NearbyPad> pads;
+    std::string title, text;        // why it is not possible
+    bool stopped;                   // the last search stopped the PS4
+
+    SearchView() : page(CLOSED), seconds(SECONDS), others(0), stopped(false) {}
+};
+
 struct DiagnosticsView {
-    enum { CHECKS = 7, LOG_ROWS = 18 };
+    enum { CHECKS = 7, CONTROLLERS = 4, LOG_ROWS = 18 };
     std::vector<DiagItem> items;    // empty = not ready
     int row;
     int reportKb;                   // size of the report just written, 0 = none
@@ -148,6 +167,7 @@ struct DiagnosticsView {
     std::vector<DiagLine> lines;    // the ones on the screen
     int logFirst, logTotal;
     std::string logPath;            // empty = no log
+    SearchView search;
 
     DiagnosticsView() : row(0), reportKb(0), log(false), problemsOnly(false), logFirst(0), logTotal(0) {}
 };
@@ -258,6 +278,7 @@ private:
     void render_dualshock(Scene2D* scene, const ControllersView& view);
     void render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard, const HidStatus& status);
     void render_diagnostics(Scene2D* scene, const DiagnosticsView& view);
+    void render_search(Scene2D* scene, const DiagnosticsView& view);
     void render_log(Scene2D* scene, const DiagnosticsView& view);
     void render_info(Scene2D* scene, const PkgUpdater* updater);
 };

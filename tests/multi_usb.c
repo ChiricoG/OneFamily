@@ -149,6 +149,9 @@ static int32_t release(libusb_device_handle *h, int32_t i) { release_calls++; re
 static bool bt_connected;
 static AppLinkPad bt_pad;
 int bt_driver_app_pads(AppLinkPad *p, int count, int max) { if (bt_pad.name) p[count++] = bt_pad; return count; }
+#include "ble_search.h"
+static BleSearchState ble;
+void ble_search_app_state(BleSearchState *b) { *b = ble; }
 void bt_driver_app_state(AppLinkBluetooth *b) { *b = (AppLinkBluetooth){ .fw_bcd = 0x0900, .experimental = 1, .bluetooth = true, .search = 1, .pairing_fix = 3 }; }
 bool bt_driver_is_connected(void) { return bt_connected; }
 static int32_t connected(libusb_device_handle *h) { return ((Fake *)h)->plugged ? 0 : 1; }
@@ -312,6 +315,8 @@ int main(void) {
     bt_pad = (AppLinkPad){ .slot = 0, .type = "dualsense", .name = "DualSense", .bluetooth = true, .battery = 40 };
     assert(listed_pads() == 3); bt_pad.slot = -1; assert(listed_pads() == 3);
     assert(strstr(strstr(status, "type = xbox360"), "slot = 0\nplayer = 0\nuser_id = 0x00000000\nuser = \ntype = dualsense"));   // not used yet: last
+    ble = (BleSearchState){ .state = BLE_SEARCHING, .id = 4, .seconds = 12, .others = 3, .count = 2, .pads = { { "Xbox Wireless Controller", 3 }, { "", 0 } } };
+    assert(strstr(get_status(), "\nble_state = 1\nble_id = 4\nble_seconds = 12\nble_others = 3\nble_stopped = 0\nble_pad = 3 Xbox Wireless Controller\nble_pad = 0 \n"));
     int writes = status_writes; get_status(); assert(status_writes == writes); bt_pad.battery = 39; get_status(); assert(status_writes == writes + 1);
     bt_pad = (AppLinkPad){0};
 

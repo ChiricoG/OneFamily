@@ -60,13 +60,13 @@ python3 scripts/generate_version.py
 
 echo "=== Building daemon payload ==="
 D=daemon/src
-# -mno-red-zone: parts of bt_driver.c run in Ring 0, where an interrupt overwrites the memory below the stack pointer
+# -mno-red-zone: parts of bt_driver.c and ble_search.c run in Ring 0, where an interrupt overwrites the memory below the stack pointer
 compile_all daemon/obj clang "${COMMON_FLAGS[@]}" \
     -fno-delete-null-pointer-checks -mno-red-zone \
     -isystem "$TOOLCHAIN/include" -isystem "$TOOLCHAIN/include/orbis/_types" \
     -Idaemon/include -Iinclude -D__PS4__ -D__ORBIS__ -- \
     $D/daemon_syscalls.c $D/main.c $D/vpad.c $D/usb_driver.c $D/config.c \
-    $D/log.c $D/controller_detect.c $D/translator.c $D/generic_hid.c $D/bt_driver.c $D/app_link.c $D/kbm.c
+    $D/log.c $D/controller_detect.c $D/translator.c $D/generic_hid.c $D/bt_driver.c $D/app_link.c $D/kbm.c $D/ble_search.c
 ld.lld "${LDFLAGS[@]}" -o bin/onefamily.elf "${OBJS[@]}" -lc -lkernel
 cp bin/onefamily.elf bin/onefamily.bin
 echo "=== Daemon ready: bin/onefamily.bin ==="

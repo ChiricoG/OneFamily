@@ -134,7 +134,7 @@ The original DualShock 4 is left to the PS4, which already supports it. Its butt
 **Not supported today**
 - DualSense over USB: the cable only charges it.
 - DualSense Edge: the PS4 refuses it over Bluetooth (`0x802F3701` in the log). Earlier versions of this page said that it worked, which was wrong.
-- Xbox Series controllers over Bluetooth, and Xbox One controllers updated to software 5 or later: they use Bluetooth Low Energy.
+- Xbox Series controllers over Bluetooth, and Xbox One controllers updated to software 5 or later: they use Bluetooth Low Energy. On firmware 9.00 OneFamily can [search for them](#search-for-newer-xbox-controllers), but not connect them.
 - Other controllers, mice and keyboards over Bluetooth.
 - Joy-Con 2 and the Switch 2 Pro Controller.
 - Paddles of the Xbox Elite controllers.
@@ -357,6 +357,20 @@ If your PS4 does not have the expected code, nothing is changed, and the Diagnos
 
 Please report the result in issue [#154](https://github.com/ChiricoG/OneFamily/issues/154), with your firmware and `onefamily.log`.
 
+### Search for newer Xbox controllers
+
+New in v1.3.2-beta1, experimental, **only on firmware 9.00** and not tested on a console yet.
+
+Xbox Series controllers use Bluetooth Low Energy. OneFamily cannot connect them yet. This search is the first step: it shows if your PS4 can find them. It starts only when you ask for it, lasts 30 seconds and connects nothing.
+
+1. Save and close your game. Turn on the controller and hold the small button at the top until the Xbox logo blinks fast.
+2. Open **Companion App → Diagnostics → Controllers** and press **Cross**, then **Cross** again to search. Meanwhile, press some buttons on your other controllers: they must keep working.
+3. Press **Square** for the report and attach it to issue [#154](https://github.com/ChiricoG/OneFamily/issues/154).
+
+Without an Xbox controller the search is still useful: a phone or a watch nearby shows if the PS4 can find something. These devices are only counted. Their names and addresses are not shown and not in the report.
+
+If the PS4 stops, turn it on again: OneFamily does not search until you ask for it.
+
 ### Help with other Bluetooth controllers
 
 New in v1.3.2-beta1.
@@ -460,7 +474,7 @@ The compiled binaries will be output to:
 
 - **[Diram1x](https://github.com/Diramix)**: **Special thanks** for the pioneering research on PS4 Bluetooth allowlist patching and DualSense wireless HID communication, which inspired and served as the technical foundation for OneFamily's native Bluetooth DualSense integration.
 - **[pedrond654](https://github.com/pedrond654)**: PS2 adapter support for two controllers.
-- **[MaCHeaMaRoBi](https://github.com/MaCHeaMaRoBi)**: DualSense speaker audio, and the analysis of the pairing problem on firmware 9.00.
+- **[MaCHeaMaRoBi](https://github.com/MaCHeaMaRoBi)**: DualSense speaker audio, and the analysis of the pairing problem and of Bluetooth Low Energy on firmware 9.00.
 - **[ezecernadas](https://github.com/ezecernadas)**: found where the pairing problem happens in the kernel.
 - **[GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK)** (MIT): used by the game audio plugin.
 - **[ItsJokerZz](https://github.com/ItsJokerZz)**: cause and first fix of the freeze under nexHEN.

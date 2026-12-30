@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "../daemon/src/kbm.c"
+#include "ble_search.h"
 
 DaemonConfig g_daemon_config;
 static uint64_t now = 10000000;
@@ -76,6 +77,7 @@ int daemon_sys_unlink(const char *path) { char *f = strncmp(path, "/data/", 6) ?
 int usb_driver_app_pads(AppLinkPad *p, int count, int max) { return count; }
 int bt_driver_app_pads(AppLinkPad *p, int count, int max) { return count; }
 void bt_driver_app_state(AppLinkBluetooth *b) {}
+void ble_search_app_state(BleSearchState *b) { memset(b, 0, sizeof *b); }
 const char *generic_hid_button_name(uint32_t bit) { return ""; }
 const char *generic_hid_axis_name(int axis) { (void)axis; return "none"; }
 int generic_hid_detect(libusb_device *d, int i, DetectedController *o) { o->type = CONTROLLER_GENERIC_HID; return MODEL[((Fake *)d)->model].count > 1; }

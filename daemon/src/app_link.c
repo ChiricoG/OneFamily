@@ -3,6 +3,7 @@
  */
 
 #include "app_link.h"
+#include "ble_search.h"
 #include "config.h"
 #include "bt_driver.h"
 #include "generic_hid.h"
@@ -34,7 +35,7 @@ static bool write_file(const char *name, const char *text, int len) {
 /* ---- List of controllers ---- */
 
 typedef struct {
-    char text[4096];
+    char text[5120];
     int len;
 } StatusText;
 
@@ -70,6 +71,10 @@ void app_link_write_status(void) {
         g_daemon_config.dualsense_mute_action == 1);
     add(&now, "kbm_keyboard = %d\nkbm_mouse = %d\nkbm_ready = %d\nkbm_failed = %d\nkbm_slot = %d\nkbm_player = %d\nkbm_paused = %d\nkbm_driving = %d\n",
         kbm.keyboard, kbm.mouse, kbm.ready, kbm.failed, kbm_pad ? kbm.slot + 1 : 0, kbm_pad ? vpad_get_assigned_slot_num(kbm.slot) : 0, kbm.paused, kbm.driving);
+    BleSearchState ble;
+    ble_search_app_state(&ble);
+    add(&now, "ble_state = %d\nble_id = %d\nble_seconds = %d\nble_others = %d\nble_stopped = %d\n", ble.state, ble.id, ble.seconds, ble.others, ble.stopped);
+    for (int i = 0; i < ble.count; i++) add(&now, "ble_pad = %d %s\n", ble.pads[i].signal, ble.pads[i].name);
     // The DualShock 4 plugin looks for this line: the settings of the original controller are not for this user
     if (kbm_pad) add(&now, "user_id = 0x%08X\n", (unsigned)vpad_get_slot_user_id(kbm.slot));
     // Pads in use first, in the order of the virtual pads

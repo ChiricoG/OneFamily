@@ -399,7 +399,7 @@ int main(int argc, char** argv) {
     #define ALL_ROWS() do { page.build(pads, cfg, hr); for (page.view.row = 0; page.view.row < DiagnosticsView::CHECKS; page.view.row++) DSHOW("diagnostics_texts"); page.view.row = 0; } while (0)
     static const char* const MESSAGES[] = { "DualSense BT (0x1): no input for 3 s", "Pairing fix: the console stopped right after", "Pairing fix not started", "while trying Extended",
         "EP_IN error", "interrupt transfer returned", "entered 15s cooldown", "0 buttons and 0 axes", "report descriptor", "recognized but", "detached during", "no virtual pad slot",
-        "libSceUsbd", "Failed to initialize USB Driver", "/dev/bt", "allowlist patch failed", "DualSense search: the five places were not found", "DualSense audio",
+        "libSceUsbd", "Failed to initialize USB Driver", "/dev/bt", "Bluetooth search: OneFamily or the console", "Bluetooth search: failed", "allowlist patch failed", "DualSense search: the five places were not found", "DualSense audio",
         "An unknown message that is much longer than the box of the page and has to be cut somewhere, because five lines are all the space there is" };
     for (const char* text : MESSAGES) {
         s_uptime = 59 * 60;
@@ -437,6 +437,26 @@ int main(int argc, char** argv) {
         if (state == 1 || state == 3 || state == 7) { page.view.row = 4; DSHOW(state == 1 ? "diagnostics_nintendo_ready" : state == 3 ? "diagnostics_nintendo_crash" : "diagnostics_xbox_missing"); page.view.row = 0; }
     }
     cfg.more_bluetooth = 0;
+    // Search for newer Xbox controllers: every text of the page logic has to fit
+    {
+        DiagnosticsView v = page.view;
+        #define SSHOW(name) do { ui.render(scene, cfg, TAB_DIAGNOSTICS, 0, 0, pad, tester, NULL, empty, v, &up); finish(scene, name); } while (0)
+        v.log = false; v.reportKb = 0; v.row = DiagnosticsView::CONTROLLERS; SSHOW("diagnostics_controllers");
+        v.search.page = SearchView::READY; SSHOW("search"); v.search.stopped = true; SSHOW("search_stopped"); v.search.stopped = false;
+        v.search.page = SearchView::SEARCHING; SSHOW("search_waiting"); v.search.seconds = 18;
+        v.search.pads.push_back(NearbyPad{ "Xbox Wireless Controller", "Xbox, answers to this PS4", 3, true }); SSHOW("search_running");
+        v.search.pads.push_back(NearbyPad{ "Unknown controller", "It did not tell its name", 1, false }); v.search.page = SearchView::FINISHED; v.search.others = 6; SSHOW("search_found");
+        v.search.others = 1; for (int i = 0; i < 3; i++) v.search.pads.push_back(NearbyPad{ "8BitDo Ultimate Wireless Gamepad", "Answers to this PS4", i, true }); SSHOW("search_full");
+        v.search.pads.clear(); SSHOW("search_nothing"); v.search.others = 0; SSHOW("search_nobody");
+        HealthReport on; ControllersView c; c.status.ble_state = 0;
+        for (int i = 0; i < 9; i++) {
+            DiagnosticsPage p; p.view = v; p.view.search = SearchView(); p.firmware = i == 1 ? 0x1352 : 0x0900;
+            on.state = i == 0 ? HEALTH_STOPPED : HEALTH_RUNNING; c.status.ble_state = i == 2 ? -1 : 0; c.status.ble_id = 0;
+            p.update_search(0, c, on);
+            if (i > 2) { p.update_search(ORBIS_PAD_BUTTON_CROSS, c, on); c.status.ble_state = i; c.status.ble_id = i < 7 ? 1 : 0; for (int f = 0; f < 302; f++) p.update_search(0, c, on); }
+            assert(p.view.search.page == SearchView::NOT_POSSIBLE); v.search = p.view.search; SSHOW("search_not_possible");
+        }
+    }
     page.checking = true; page.view.logPath.clear(); ALL_ROWS(); page.shownFrames = 1; ALL_ROWS();
     (void)!system(("rm -rf '" + g_root + "'").c_str());
     }

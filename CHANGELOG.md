@@ -48,6 +48,10 @@ All notable changes to the OneFamily project are documented in this file.
   - **Same settings as by USB**: Changed buttons, Switch layout, deadzone and shortcuts. The Buttons page shows the real names also for a Joy-Con sideways.
   - **Crash guard**: If the PS4 stops in the 30 seconds after the change or after a connection, the brand stays off until you turn it off and on.
 - **DualSense on 13.52**: One more place of the kernel compares the product of the controller, and OneFamily did not know it on this firmware. Now it is changed too, only if the comparison is there. It may help a DualSense that was already connected when OneFamily starts.
+- **Search for Newer Xbox Controllers, Experimental**: Shows if the PS4 can find controllers that use Bluetooth Low Energy, such as the Xbox Series. **Only on firmware 9.00 and only a search: nothing is connected.** Companion App > Diagnostics > Controllers > Cross (#154, thanks to @MaCHeaMaRoBi for the analysis of the kernel).
+  - **Only when you ask**: It lasts 30 seconds, or less with Stop. It never starts by itself, also not after a crash.
+  - **Careful**: OneFamily first compares the code of the kernel and asks the Bluetooth chip if it has Low Energy. If something is not as expected, nothing is called and the app says it.
+  - **Privacy**: Phones, watches and other devices nearby are only counted. Their names and addresses are never shown or written.
 - **Bluetooth Check**: Create the empty file `/data/onefamily/bluetooth.check` and the log shows if the Bluetooth chip supports Low Energy, and if the kernel has room for a second type of controller next to the DualSense. It only reads. For the work on other Bluetooth controllers (#154).
 - **Motion Sensors Without Drift**: When a controller lies still for 2 seconds, OneFamily measures the error of its gyroscope and removes it, so the aim no longer moves by itself. For the DualSense in Extended mode, the Switch Pro Controller and third-party PS4 controllers. A line with `motion drift corrected` in the log shows the values.
 
@@ -58,7 +62,7 @@ All notable changes to the OneFamily project are documented in this file.
 - **Windows Build**: `build_app.ps1` did not compile `health.cpp`, so the Companion App could not be linked.
 
 ### Known Limits
-- **More Bluetooth Controllers**: Not tested on a console. The PS4 may not show the controller in its list, or may refuse it. Xbox Series controllers do not work by Bluetooth. One Joy-Con sideways has no D-pad, right stick, Share, touchpad and R3.
+- **More Bluetooth Controllers**: Not tested on a console. The PS4 may not show the controller in its list, or may refuse it. Xbox Series controllers do not work by Bluetooth: they can only be searched for. One Joy-Con sideways has no D-pad, right stick, Share, touchpad and R3.
 - **DualSense Edge**: The PS4 still refuses it over Bluetooth (`0x802F3701` in the log), so it does not work. The README and earlier notes said that it did, which was wrong. Its back and Fn buttons are ready for when it can connect.
 - **DualShock 4 in games only**: On the home screen, in the PS4 menus and in the Companion App the controller stays as it is.
 - **Extra buttons**: Not in Safe mode of the DualSense, where the controller does not send them. The paddles of the Xbox Elite controllers are not supported.

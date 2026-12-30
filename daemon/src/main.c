@@ -4,6 +4,7 @@
  */
 
 #include "app_link.h"
+#include "ble_search.h"
 #include "vpad.h"
 #include "usb_driver.h"
 #include "bt_driver.h"
@@ -145,6 +146,7 @@ int main(int argc, char *argv[]) {
 
         // Poll Bluetooth DualSense controller and feed Virtual DualShock 4
         bt_driver_poll_step();
+        ble_search_poll(daemon_sys_time_us());
 
         // Poll virtual DS4 rumble from OS/games
         vpad_poll_rumble();
@@ -203,6 +205,7 @@ int main(int argc, char *argv[]) {
     }
 
     daemon_log(LOG_LEVEL_INFO, "Shutting down OneFamily Daemon...");
+    ble_search_shutdown();
     bt_driver_shutdown();
     kbm_shutdown();
     usb_driver_shutdown();

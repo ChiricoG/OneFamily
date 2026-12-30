@@ -9,10 +9,10 @@ public:
     DiagnosticsView view;
 
     DiagnosticsPage() : checking(false), shownFrames(0), heldFrames(0), logShift(0), autorunOn(true), audioPlugin(false), ds4Plugin(false),
-                        gamepadHelper(false), ds4On(false), ds4Loaded(false), firmware(0) {}
+                        gamepadHelper(false), ds4On(false), ds4Loaded(false), firmware(0), searchId(0), searchFrames(0) {}
 
-    // The log is open: L1 / R1 turn its pages, OPTIONS and CIRCLE do not leave the app
-    bool is_open() const { return view.log; }
+    // The log or the search is open: L1 / R1 turn the pages of the log, OPTIONS and CIRCLE do not leave the app
+    bool is_open() const { return view.log || view.search.page != SearchView::CLOSED; }
 
     // Every frame, on every tab: "Check again". True = "health" has a new result
     bool step(HealthReport& health);
@@ -39,6 +39,8 @@ private:
     bool autorunOn, audioPlugin, ds4Plugin, gamepadHelper, ds4On, ds4Loaded;
     uint32_t firmware;
 
+    int searchId, searchFrames;         // request to the payload, 0 = none, and how long ago
+
     std::string hide_private(const std::string& text);
     void read_files();
     void read_log();
@@ -46,5 +48,6 @@ private:
     void show_lines(int first);
     void update_log(uint32_t pressed, uint32_t held);
     void build(const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health);
+    std::string update_search(uint32_t pressed, const ControllersView& controllers, const HealthReport& health);
     bool write_report(const ControllersView& controllers, const HealthReport& health);
 };

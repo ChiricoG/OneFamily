@@ -133,6 +133,12 @@ void notify_daemon_reload() {
     write_app_file("onefamily.reload", "1\n");
 }
 
+void ask_for_search(int id, bool start) {
+    char text[32];
+    snprintf(text, sizeof(text), "%d %s\n", id, start ? "start" : "stop");
+    write_app_file("onefamily.blesearch", text);
+}
+
 static void ask(const char* text) {
     for (int i = 0; i < 2; i++) sceKernelUnlink((std::string(DATA_DIRS[i]) + "onefamily.learned").c_str());
     write_app_file("onefamily.learn", text);
@@ -204,6 +210,16 @@ bool HidStatus::read(HidStatus& out) {
                 else if (k == "more_bluetooth") st.more_bluetooth = n;
                 else if (k == "extended_verified") st.extended_verified = n;
                 else if (k == "pairing_fix") st.pairing_fix = n;
+                else if (k == "ble_state") st.ble_state = n;
+                else if (k == "ble_id") st.ble_id = n;
+                else if (k == "ble_seconds") st.ble_seconds = n;
+                else if (k == "ble_others") st.ble_others = n;
+                else if (k == "ble_stopped") st.ble_stopped = n != 0;
+                else if (k == "ble_pad") {
+                    size_t space = v.find(' '); // "<signal> <name>", the name can be missing
+                    HidStatus::Nearby pad = { n, space == std::string::npos ? "" : v.substr(space + 1) };
+                    st.ble_pads.push_back(pad);
+                }
                 else if (k == "guide_action") st.guide_action = n;
                 else if (k == "back_action") st.back_touchpad = n == 1;
                 else if (k == "swap_triggers") st.swap_triggers = n != 0;

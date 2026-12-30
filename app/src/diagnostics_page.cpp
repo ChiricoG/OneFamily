@@ -207,6 +207,8 @@ static std::string explain(const std::string& text) {
         { "no virtual pad slot", "there was no free place for one more controller." },
         { "libSceUsbd", "the USB part did not start." },
         { "initialize USB", "the USB part did not start." },
+        { "Bluetooth search: OneFamily or", "the PS4 or OneFamily stopped during the search for newer Xbox controllers." },
+        { "Bluetooth search", "the search for newer Xbox controllers had a problem." },
         { "/dev/bt", "the Bluetooth part had to stop or to start again." },
         { "allowlist patch failed", "a DualSense cannot connect on this firmware." },
         { "DualSense search", "Bluetooth is off for the DualSense on this firmware. See PS4 firmware on this page." },
@@ -473,9 +475,9 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const Hea
         add_section(out, std::string("GoldHEN ") + GOLDHEN[i], text);
     }
 
-    static const char* const MARKERS[] = { "extended.pending", "extended.blocked", "pairing.pending" };
+    static const char* const MARKERS[] = { "extended.pending", "extended.blocked", "pairing.pending", "ble_search.pending" };
     std::string markers;
-    for (int i = 0; i < 3; i++) if (read_data(MARKERS[i], text, 1)) markers += std::string(MARKERS[i]) + "\n";
+    for (int i = 0; i < 4; i++) if (read_data(MARKERS[i], text, 1)) markers += std::string(MARKERS[i]) + "\n";
     if (!markers.empty()) add_section(out, "Crash guards", markers);
 
     static const struct { const char* name; size_t head, tail; } LOGS[] = {
@@ -500,6 +502,82 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const Hea
 // =============================================================================
 // Page
 // =============================================================================
+// =============================================================================
+// Search for Bluetooth Low Energy controllers
+// =============================================================================
+
+static void not_possible(SearchView& v, const std::string& title, const std::string& text) {
+    v.page = SearchView::NOT_POSSIBLE;
+    v.title = title;
+    v.text = text;
+}
+
+// The payload searches, and only when it is asked. States: daemon/include/ble_search.h
+std::string DiagnosticsPage::update_search(uint32_t pressed, const ControllersView& controllers, const HealthReport& health) {
+    static const int ANSWER_FRAMES = 300;
+    const HidStatus& st = controllers.status;
+    const uint32_t fw = firmware ? firmware : st.fw_bcd;
+    SearchView& v = view.search;
+
+    if (v.page == SearchView::CLOSED) {
+        v = SearchView();
+        v.page = SearchView::READY;
+        v.stopped = st.ble_stopped;
+        searchId = 0;
+        if (health.state != HEALTH_RUNNING) not_possible(v, "OneFamily is not running", "Go back and choose the first line to see what to do.");
+        else if (fw && fw != 0x0900) not_possible(v, "Not on this PS4", "OneFamily knows how to search only on firmware 9.00 for now. This PS4 has " + firmware_name(fw) + ". Nothing was changed.");
+        else if (st.ble_state < 0) not_possible(v, "Not with this version", "The OneFamily that runs now cannot search. Restart the PS4 after an update.");
+        return "";
+    }
+
+    if (v.page == SearchView::SEARCHING && searchId) {
+        searchFrames++;
+        if (st.ble_id == searchId) {
+            v.seconds = st.ble_state == 1 ? st.ble_seconds : 0;
+            v.others = st.ble_others;
+            v.pads.clear();
+            for (size_t i = 0; i < st.ble_pads.size(); i++) {
+                const std::string& name = st.ble_pads[i].name;
+                NearbyPad pad = { name.empty() ? "Unknown controller" : name, name.empty() ? "It did not tell its name" :
+                                  name.find("Xbox") != std::string::npos ? "Xbox, answers to this PS4" : "Answers to this PS4", st.ble_pads[i].signal, !name.empty() };
+                v.pads.push_back(pad);
+            }
+            if (st.ble_state == 2) v.page = SearchView::FINISHED;
+            else if (st.ble_state == 3) not_possible(v, "Not on this PS4", "OneFamily knows how to search only on firmware 9.00 for now. Nothing was changed.");
+            else if (st.ble_state == 4) not_possible(v, "Not on this PS4", "The Bluetooth chip of this PS4 says that it has no Low Energy, so it cannot find these controllers. Nothing was changed.");
+            else if (st.ble_state == 5) not_possible(v, "Not on this PS4", "The system is not as expected. Nothing was changed. Please create a report and add it to issue #154.");
+            else if (st.ble_state != 1) not_possible(v, "It did not start", "Restart the PS4 and try again. If it stays like this, create a report and add it to issue #154.");
+        } else if (health.state != HEALTH_RUNNING || searchFrames > ANSWER_FRAMES) {
+            not_possible(v, "No answer", "OneFamily did not answer. Go back and press Square to check it again.");
+        }
+        if (v.page != SearchView::SEARCHING) searchId = 0;
+    }
+
+    const bool searching = v.page == SearchView::SEARCHING;
+    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+        if (searching) ask_for_search(searchId, false);
+        v = SearchView();
+        searchId = 0;
+    } else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && searching) {
+        ask_for_search(searchId, false);
+        if (st.ble_id != searchId) { // not even started
+            v.page = SearchView::READY;
+            searchId = 0;
+        }
+    } else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && v.page != SearchView::NOT_POSSIBLE) {
+        v = SearchView();
+        v.page = SearchView::SEARCHING;
+        searchId = st.ble_id + 1;
+        searchFrames = 0;
+        ask_for_search(searchId, true);
+    } else if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && v.page == SearchView::FINISHED) {
+        read_files();
+        read_log();
+        return write_report(controllers, health) ? "Report ready: " + view.reportPath : "The report could not be saved in /data/onefamily";
+    }
+    return "";
+}
+
 bool DiagnosticsPage::step(HealthReport& health) {
     if (!checking || !check.step()) return false;
     checking = false;
@@ -524,6 +602,7 @@ std::string DiagnosticsPage::update(uint32_t pressed, uint32_t held, const Contr
         update_log(pressed, held);
         return "";
     }
+    if (view.search.page != SearchView::CLOSED) return update_search(pressed, controllers, health);
     if (shownFrames == 0) read_files();
     if (++shownFrames == LOG_DELAY) read_log();
     // The controllers can change while the page is open
@@ -545,6 +624,8 @@ std::string DiagnosticsPage::update(uint32_t pressed, uint32_t held, const Contr
         view.problemsOnly = false;
         logShift = heldFrames = 0;
         show_lines((int)allLines.size());
+    } else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && !checking && view.row == DiagnosticsView::CONTROLLERS) {
+        update_search(0, controllers, health);
     } else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && !checking) {
         read_files();
         read_log();
