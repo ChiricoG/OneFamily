@@ -514,8 +514,10 @@ void UI::render_settings(Scene2D* scene, const AppConfig& cfg, int selectedCard)
         { ICON_SWAP, "Swap Bumpers & Triggers", "LB and RB act as triggers, LT and RT as bumpers.", TOGGLE(SWAP_OPTIONS, cfg.swap_index) },
         { ICON_VIBRATION, "Controller Vibration", "Rumble in games.", TOGGLE(RUMBLE_OPTIONS, cfg.rumble_index) },
         { ICON_LAYOUT, "Switch Controller Layout", "By position (bottom button = Cross) or by letter (A = Circle, B = Cross).", TOGGLE(SWITCH_OPTIONS, cfg.switch_index) },
-        { ICON_BLUETOOTH, "Switch Pro by Bluetooth", cfg.switch_bluetooth == 2 ? "Without motion sensors and vibration. Choose it if the controller stops answering with On." :
-            "Experimental. Hold its sync button, then pair it in the PS4 settings.", STEPS(SWITCH_BT_OPTIONS, cfg.switch_bluetooth) },
+        { ICON_BLUETOOTH, "More Bluetooth Controllers", cfg.more_bluetooth == 3 ? "Xbox One S with older software. Not Xbox Series: it uses Bluetooth Low Energy." :
+            cfg.more_bluetooth == 2 ? "Buttons and sticks only. Choose it if a controller stops answering." :
+            cfg.more_bluetooth == 1 ? "Switch Pro and Joy-Con. Hold the sync button, then pair it in the PS4 settings." :
+            "One brand at a time, together with the DualSense. Experimental.", STEPS(MORE_BT_OPTIONS, cfg.more_bluetooth) },
         { ICON_BELL, "System Notifications", "Pop-up messages when a controller connects or disconnects.", TOGGLE(NOTIFICATIONS_OPTIONS, cfg.notifications_index) },
         { ICON_BACK, "Back / View Button", "What the Xbox View / Back or the Switch Minus button does.", TOGGLE(BACK_BUTTON_OPTIONS, cfg.back_button_index) },
         { ICON_TOUCHPAD, "Touchpad Combo Button", "Hold it with a direction for touchpad clicks. With Deferred, Share alone still works.", STEPS(COMBO_MODIFIER_OPTIONS, cfg.combo_modifier_index) }
@@ -789,6 +791,7 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
         else if (card.native) { icon = ICON_INFO; color = COLOR_TEXT_DIM; text = "Used by the PS4 without OneFamily"; }
         else if (pad.silent == 1) { icon = ICON_FAIL; color = COLOR_RED; text = "Connected, but it sends nothing"; }
         else if (pad.wait_cross) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Hold Cross on a pad to start"; }
+        else if (pad.waits_for_grip()) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Choose how to hold it"; }
         else if (pad.silent == 2) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Press a button to check it"; }
         else if (pad.slot == 0) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Waiting for a free player"; }
         else if (pad.is_dualsense() && !pad.extended) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Working in Safe mode"; }
@@ -888,7 +891,9 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
     } else {
         const PadStatus& pad = current->pad;
         bool settings = pad.is_dualsense() && pad.bluetooth;
-        if (pad.silent == 1 || (pad.silent == 2 && settings)) {
+        if (pad.waits_for_grip()) {
+            render_grip_help(scene, x, y, w);
+        } else if (pad.silent == 1 || (pad.silent == 2 && settings)) {
             render_silent_help(scene, x, y, w, pad.silent == 1);
         } else {
             struct { const char* label; std::string value; Color color; } details[] = {
@@ -926,7 +931,7 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
                 lineY += 72;
             }
         }
-        hints[hintCount++] = Hint{ BTN_CROSS, BTN_NONE, "Buttons", true };
+        if (!pad.waits_for_grip()) hints[hintCount++] = Hint{ BTN_CROSS, BTN_NONE, "Buttons", true };
         if (pad.vibration && pad.slot > 0 && pad.silent != 1) hints[hintCount++] = Hint{ BTN_SQUARE, BTN_NONE, "Find", false };
         if (settings) hints[hintCount++] = Hint{ BTN_TRIANGLE, BTN_NONE, "DualSense", true };
     }
@@ -935,6 +940,21 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
     size_t count = view.cards.size();
     draw_footer(scene, ICON_TESTER, count == 0 ? std::string("No controller connected") : count == 1 ? std::string("1 controller connected") :
                 format("%d controllers connected", (int)count), "Up to 4 at the same time", COLOR_TEXT_DIM, hints, hintCount);
+}
+
+// A Joy-Con has no virtual pad until two buttons tell how it is held
+void UI::render_grip_help(Scene2D* scene, int x, int y, int w) {
+    draw_card(scene, x, y, w, CONTENT_H);
+    draw_card_title(scene, ICON_INFO, "How do you hold it?", x, y, w);
+    draw_paragraph(scene, "As on the Nintendo Switch, two buttons choose it:", fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
+    static const char* const HOW[2][2] = { { "L + R", "Left and right Joy-Con together, as one controller." }, { "SL + SR", "One Joy-Con sideways, for one player." } };
+    for (int i = 0; i < 2; i++) {
+        int cy = y + 200 + i * 128;
+        draw_panel(scene, x + PAD, cy - 26, 124, 52, 12, COLOR_SELECTED, COLOR_BLUE, 2);
+        draw_text_centered(scene, HOW[i][0], fontValue, x + PAD + 62, cy, 120, COLOR_WHITE);
+        draw_paragraph(scene, HOW[i][1], fontCardDesc, x + PAD + 144, cy - 14, w - 2 * PAD - 144, 30, COLOR_TEXT);
+    }
+    draw_paragraph(scene, "The PS4 asks who uses the controller only after this choice.", fontFooter, x + PAD, y + CONTENT_H - 70, w - 2 * PAD, 28, COLOR_TEXT_DIM);
 }
 
 // Issues #120, #125: the link is up, but the DualSense stops after two reports
@@ -1622,7 +1642,7 @@ void UI::render_info(Scene2D* scene, const PkgUpdater* updater) {
     draw_card(scene, x, y, w, h);
     draw_card_title(scene, ICON_TESTER, "Supported controllers", x, y, w);
     draw_text(scene, "USB: Xbox One, Series X|S and 360, Switch, PS3, Stadia and most generic gamepads", fontCardDesc, textX, y + 82, textW, COLOR_TEXT);
-    draw_text(scene, "Bluetooth: DualSense. Switch Pro is experimental, see Settings", fontCardDesc, textX, y + 114, textW, COLOR_TEXT);
+    draw_text(scene, "Bluetooth: DualSense. Others are experimental, see More Bluetooth Controllers in Settings", fontCardDesc, textX, y + 114, textW, COLOR_TEXT);
     y += h + GAP;
 
     draw_card(scene, x, y, w, h);

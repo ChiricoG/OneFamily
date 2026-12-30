@@ -167,6 +167,11 @@ int main() {
         p.assign(ACT_L3, bit_source(ORBIS_PAD_BUTTON_TOUCH_PAD)); assert(p.value(ACT_L3) == "Capture" && p.value(ACT_TOUCHPAD) == "Left stick" && p.changes() == 2);
     }
     other.guide_action = 0; p.load(sw, other); assert(p.value(ACT_TOUCHPAD) == "Minus / Home +");
+    // One Joy-Con sideways has the names of its own buttons, and the letters setting does not turn them. A pair is like a Switch Pro
+    sw.type = "joycon_left"; p.load(sw, st); assert(p.value(ACT_CROSS) == "Left" && p.value(ACT_TRIANGLE) == "Right" && p.value(ACT_L1) == "SL" && p.value(ACT_R2) == "ZL" && p.value(ACT_OPTIONS) == "Minus" && p.value(ACT_PS) == "Capture" && p.value(ACT_SHARE) == "None" && p.value(ACT_R3) == "None");
+    HidStatus letters = st; letters.switch_positional = false;
+    sw.type = "joycon_right"; p.load(sw, letters); assert(p.value(ACT_CROSS) == "A" && p.value(ACT_CIRCLE) == "X" && p.value(ACT_SQUARE) == "B" && p.value(ACT_TRIANGLE) == "Y" && p.value(ACT_L2) == "R" && p.value(ACT_PS) == "Home");
+    sw.type = "joycon_pair"; p.load(sw, letters); assert(p.value(ACT_CROSS) == "A" && p.value(ACT_TOUCHPAD) == "Capture"); sw.type = "switch_pro";
     p.load(xbox, st); assert(p.value(ACT_TOUCHPAD) != "Capture");
 
     // Safe mode, the model is not known: the payload uses the file of the DualSense Edge when the first one has no rules

@@ -38,7 +38,7 @@ int daemon_kernel_get_handle(void) { return 1; }
 static int sw_version(void *p) { ((uint32_t *)p)[9] = 0x14020001; return 0; }
 int daemon_sys_dlsym(int h, const char *n, void **o) { *o = sw_version; return 0; }
 void usb_driver_load_remap_for_bt(void) {}
-void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t pid) {}
+void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t vid, uint16_t pid) {}
 int vpad_ensure_subsystem(void) { return 0; }
 int vpad_get_assigned_slot_num(int s) { return s + 1; }
 int32_t vpad_get_slot_user_id(int s) { (void)s; return -1; }

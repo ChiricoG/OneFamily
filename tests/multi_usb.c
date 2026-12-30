@@ -239,7 +239,7 @@ static void test_xbox_share(int i, int slot) {
 
 // Mute, back and Fn buttons over Bluetooth, and which file is used
 static uint32_t bt_becomes(uint16_t pid, uint32_t buttons) {
-    OrbisPadData d; memset(&d, 0, sizeof d); d.buttons = buttons; usb_driver_apply_bt_remap(&d, pid); return d.buttons;
+    OrbisPadData d; memset(&d, 0, sizeof d); d.buttons = buttons; usb_driver_apply_bt_remap(&d, 0x054C, pid); return d.buttons;
 }
 static void test_dualsense_extras(void) {
     assert(dualsense_extra_buttons(0xF7, 0x0CE6) == DS4_EXTRA_MUTE && dualsense_extra_buttons(0x03, 0x0DF2) == 0);
@@ -308,7 +308,7 @@ int main(void) {
     usb_driver_send_rumble_slot(3, 255, 255); usb_driver_send_rumble_slot(-1, 255, 255); assert(bus[0].writes == w0 && bus[1].writes == w1 + 1);
 
     // The list for the Companion App has every controller, in the order of the virtual pads. Unchanged = not written again
-    assert(listed_pads() == 2 && strstr(status, "fw_bcd = 0x0900\nexperimental_extended = 1\nbluetooth_ready = 1\nbluetooth_search = 1\nswitch_pro_bluetooth = 0\nextended_verified = 0\npairing_fix = 3\n"));
+    assert(listed_pads() == 2 && strstr(status, "fw_bcd = 0x0900\nexperimental_extended = 1\nbluetooth_ready = 1\nbluetooth_search = 1\nmore_bluetooth = 0\nextended_verified = 0\npairing_fix = 3\n"));
     bt_pad = (AppLinkPad){ .slot = 0, .type = "dualsense", .name = "DualSense", .bluetooth = true, .battery = 40 };
     assert(listed_pads() == 3); bt_pad.slot = -1; assert(listed_pads() == 3);
     assert(strstr(strstr(status, "type = xbox360"), "slot = 0\nplayer = 0\nuser_id = 0x00000000\nuser = \ntype = dualsense"));   // not used yet: last

@@ -208,6 +208,7 @@ std::string ControllersPage::update_list(uint32_t pressed) {
         return "";
     }
     if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+        if (card.pad.waits_for_grip()) return "First choose how to hold it: L + R, or SL + SR";
         open_buttons(card);
     } else if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
         if (card.pad.slot == 0 || !card.pad.vibration) return "This controller cannot vibrate now";

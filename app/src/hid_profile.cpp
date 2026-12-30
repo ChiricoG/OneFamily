@@ -201,7 +201,7 @@ bool HidStatus::read(HidStatus& out) {
                 else if (k == "experimental_extended") st.experimental_extended = n;
                 else if (k == "bluetooth_ready") st.bluetooth_ready = n;
                 else if (k == "bluetooth_search") st.bluetooth_search = n;
-                else if (k == "switch_pro_bluetooth") st.switch_bluetooth = n;
+                else if (k == "more_bluetooth") st.more_bluetooth = n;
                 else if (k == "extended_verified") st.extended_verified = n;
                 else if (k == "pairing_fix") st.pairing_fix = n;
                 else if (k == "guide_action") st.guide_action = n;
@@ -297,6 +297,9 @@ void ButtonProfile::set_names(const PadStatus& pad, const HidStatus& settings) {
         { "xbox360",    { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "Guide", "", "LS", "RS" } },
         { "xboxone",    { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Menu", "Guide", "", "LS", "RS" } },
         { "switch",     { "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "Minus", "Plus", "Home", "Capture", "Left stick", "Right stick" } },
+        { "joycon_left",  { "Left", "Down", "Up", "Right", "SL", "SR", "L", "ZL", "", "Minus", "Capture", "", "Stick", "" } }, // sideways
+        { "joycon_right", { "A", "X", "B", "Y", "SL", "SR", "R", "ZR", "", "Plus", "Home", "", "Stick", "" } },
+        { "joycon_pair",  { "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "Minus", "Plus", "Home", "Capture", "Left stick", "Right stick" } },
         { "switch_pro", { "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "Minus", "Plus", "Home", "Capture", "Left stick", "Right stick" } },
         { "ds3",        { "Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "Select", "Start", "PS", "", "L3", "R3" } },
         { "stadia",     { "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "Options", "Menu", "Stadia", "", "L3", "R3" } },
@@ -305,7 +308,7 @@ void ButtonProfile::set_names(const PadStatus& pad, const HidStatus& settings) {
     };
     size_t model = 0, last = sizeof(MODELS) / sizeof(MODELS[0]) - 1;
     while (model < last && pad.type != MODELS[model].type) model++;
-    bool isSwitch = pad.type == "switch" || pad.type == "switch_pro";
+    bool isSwitch = pad.type == "switch" || pad.type == "switch_pro" || pad.type == "joycon_pair";
     bool isXbox = pad.type == "xbox360" || pad.type == "xboxone";
 
     for (int i = 0; i < ACT_COUNT; i++) {

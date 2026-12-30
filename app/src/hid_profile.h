@@ -30,7 +30,8 @@ struct PadStatus {
                   builtin(false), axis_l2(false), axis_r2(false), model_unknown(false) {}
     bool is_generic() const { return type == "generic_hid"; }
     bool is_dualsense() const { return type == "dualsense"; }
-    bool same_as(const PadStatus& o) const { return slot == o.slot && vid == o.vid && pid == o.pid && type == o.type && bluetooth == o.bluetooth; }
+    bool waits_for_grip() const { return type == "joycon_wait"; } // one Joy-Con: nobody chose yet how to hold it
+    bool same_as(const PadStatus& o) const { return slot == o.slot && vid == o.vid && pid == o.pid && type == o.type && name == o.name && bluetooth == o.bluetooth; }
 };
 
 // Mouse and keyboard, together one player
@@ -55,11 +56,11 @@ struct HidStatus {
     int bluetooth_ready, extended_verified;
     int bluetooth_search;        // firmwares without a table: 1 = found, 2 = not found, 3 = off in the INI file, 4 = off after a crash,
                                  // 5 = the kernel cannot be read, 6 = no crash guard. 0 = not used
-    int switch_bluetooth;        // Switch Pro over Bluetooth: 0 = off, 1 = on, 2 = place not found, 3 = off after a crash, 4 = failed
+    int more_bluetooth;        // Another brand over Bluetooth: 0 = off, 1 = on, 2 = place not found, 3 = off after a crash, 4 = failed
     int pairing_fix;             // 0 = not used on this firmware, 1 = on, 2 = off in the INI file, 3 = off after a crash, 4 = failed
 
     HidStatus() : fw_bcd(0), experimental_extended(0), guide_action(2), back_touchpad(false), swap_triggers(false), switch_positional(true), mute_touchpad(false),
-                  bluetooth_ready(-1), extended_verified(-1), bluetooth_search(-1), switch_bluetooth(-1), pairing_fix(-1) {}
+                  bluetooth_ready(-1), extended_verified(-1), bluetooth_search(-1), more_bluetooth(-1), pairing_fix(-1) {}
 
     // False when the file is missing, of an older payload or still being written: "out" does not change
     static bool read(HidStatus& out);

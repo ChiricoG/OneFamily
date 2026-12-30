@@ -51,13 +51,16 @@ static uint32_t s_derived_ctx_off = 0;   // bthid context found by resolve_bthid
 static bool     s_ext_blocked = false;   // Extended (Experimental) crashed the console earlier
 
 // Switch Pro Controller over Bluetooth
-#define SWITCH_OFF       0
-#define SWITCH_ON        1
-#define SWITCH_MISSING   2  // the second vendor is not beside all five places
-#define SWITCH_CRASHED   3  // the console stopped with it
-#define SWITCH_FAILED    4  // refused by the kernel, or no crash guard
-static int s_switch_state = SWITCH_OFF;
-static int s_switch_reg_count = 0;
+#define MORE_OFF       0
+#define MORE_ON        1
+#define MORE_MISSING   2  // the second vendor is not beside all five places
+#define MORE_CRASHED   3  // the console stopped with it
+#define MORE_FAILED    4  // refused by the kernel, or no crash guard
+static int s_more_state = MORE_OFF;
+#define BRAND_NINTENDO  1
+#define BRAND_XBOX      2
+static int s_more_brand = 0;     // BRAND_* that was turned on last, 0 = none
+static int s_more_setting = 0;   // the setting that was applied last
 
 // DualSense IMU Calibration & 3D Motion Orientation State
 typedef struct {
@@ -67,6 +70,17 @@ typedef struct {
 } DualSenseCalibration;
 
 #define SW_SETUP_STEPS      4
+#define SW_STEP_LIGHTS      3
+
+#define KIND_DUALSENSE      0
+#define KIND_NINTENDO       1
+#define KIND_XBOX           2
+#define KIND_IGNORED        3
+
+// How a Joy-Con is held
+#define JC_WAITING          0   // no virtual pad yet: L + R or SL + SR decides
+#define JC_SIDEWAYS         1
+#define JC_JOINED           2   // left and right are one controller. The left one has the virtual pad
 #define BT_INPUT_TIMEOUT_US 30000000ULL
 #define BT_PAD_GRACE_US     600000000ULL
 
@@ -127,10 +141,27 @@ typedef struct {
     bool     link_logged;
     uint64_t diag_start_us;   // start of this connection
     uint64_t slot_retry_us;   // no virtual pad was available: next attempt
-    // Switch Pro Controller
-    bool     is_switch;
+    // Controllers of the other brands
+    uint8_t  kind;            // KIND_*
+    uint16_t link_vid, link_pid; // told by the kernel when it connects, 0 = not known
+    XboxOneReport xb;         // Xbox One: last state
+    bool     xb_guide;
+    uint8_t  xb_large, xb_small; // vibration that was sent
+    uint64_t xb_rumble_us;
+    // One Joy-Con
+    uint8_t  jc_hold;         // JC_*
+    uint64_t jc_partner;      // JC_JOINED: address of the other half
+    uint64_t jc_since;        // connected at this time
+    uint8_t  jc_buttons;      // its own byte of the full report: right or left
+    uint8_t  jc_shared;
+    int16_t  jc_x, jc_y;      // stick from the middle, held upright, up = positive
+    int16_t  jc_mid_x, jc_mid_y; // middle, measured while the stick is still
+    uint8_t  jc_still;
+    uint8_t  jc_imu[36];
+    // Switch Pro Controller and Joy-Con
     bool     sw_full;         // the last report was a full one (0x30): the controller sends all the time
     bool     sw_basic;        // full reports did not arrive: only buttons and sticks
+    bool     motion_new;      // forget the motion of the last controller
     uint8_t  sw_step;         // next command of switch_setup()
     uint8_t  sw_tries;
     uint8_t  sw_counter;
@@ -151,15 +182,25 @@ static void dualsense_audio_shutdown(void);
 static void disconnect_test_poll(uint64_t now_us);
 static void pairing_test_poll(uint64_t now_us);
 static void bluetooth_check_poll(uint64_t now_us);
+static const char *bt_name(const BtDevice *dev);
+static BtDevice *joycon_partner(const BtDevice *dev);
+static bool bt_is_quiet(const BtDevice *dev, uint64_t now_us);
+static void joycon_split(BtDevice *dev);
+static bool is_joycon(const BtDevice *dev) {
+    return dev->kind == KIND_NINTENDO && (dev->link_pid == SWITCH_JOYCON_L_PID || dev->link_pid == SWITCH_JOYCON_R_PID);
+}
+static bool xbox_can_vibrate(const BtDevice *dev) {
+    return s_current_fw_bcd >= 0x0900 && !dev->output_unsupported; // below 9.00 nothing was ever sent to a controller
+}
 static bool switch_can_vibrate(const BtDevice *dev) {
     return dev->sw_full && dev->sw_step >= SW_SETUP_STEPS && !dev->output_unsupported;
 }
-static void switch_poll(uint64_t now_us);
-static void switch_stop(void);
-static void switch_guard_connect(uint64_t address);
-static void switch_guard_end(void);
-static uint64_t s_switch_guard_us = 0;       // the crash guard was written at this time, 0 = it is not there
-static uint64_t s_switch_guard_address = 0;  // for this controller, 0 = for the change of the kernel
+static void more_poll(uint64_t now_us);
+static void more_stop(void);
+static void more_guard_connect(uint64_t address);
+static void more_guard_end(void);
+static uint64_t s_more_guard_us = 0;       // the crash guard was written at this time, 0 = it is not there
+static uint64_t s_more_guard_address = 0;  // for this controller, 0 = for the change of the kernel
 static void pairing_test_restore(void);
 static void pairing_test_event(uint8_t type, uint64_t address);
 static bool pairing_fix_firmware(void);
@@ -199,7 +240,7 @@ static void bt_note_output(BtDevice *dev, uint32_t rc) {
     if ((first || rc != dev->last_out_rc) && dev->out_logged < 10 && dev->address != s_spk_address) {
         dev->out_logged++;
         daemon_log(LOG_LEVEL_INFO, "%s BT (0x%llX): output result 0x%08X (ok=%u, busy=%u, error=%u)",
-                   dev->is_switch ? "Switch Pro" : "DualSense", (unsigned long long)dev->address, rc, dev->out_ok, dev->out_busy, dev->out_error);
+                   bt_name(dev), (unsigned long long)dev->address, rc, dev->out_ok, dev->out_busy, dev->out_error);
     }
     dev->last_out_rc = rc;
 }
@@ -207,7 +248,7 @@ static void bt_note_output(BtDevice *dev, uint32_t rc) {
 // Some connections deliver two input reports and then nothing (Issues #120, #125). Record the state of the
 // link, and ask for the calibration once more: an answer shows that the control channel still works.
 static void bt_check_silence(BtDevice *dev, uint64_t now_us) {
-    if (!dev->address || !dev->connected || dev->is_switch) return; // a Switch Pro may only send when something changes
+    if (!dev->address || !dev->connected || dev->kind != KIND_DUALSENSE) return; // the others may only send when something changes
     if (dev->diag_start_us == 0) dev->diag_start_us = now_us;
     if (!dev->link_logged && now_us >= dev->diag_start_us + 2000000ULL) {
         dev->link_logged = true;
@@ -274,6 +315,7 @@ static void bt_dev_release(BtDevice *dev) {
     if (dev->capacity_patched && dev->original_capacity != 0) {
         apply_controller_capacity(dev, 1);
     }
+    joycon_split(dev);
     if (dev->vpad_slot >= 0) {
         vpad_slot_close(dev->vpad_slot);
     }
@@ -308,6 +350,28 @@ static BtDevice* bt_dev_find(uint64_t address) {
     return NULL;
 }
 
+// The connect event (0x18) tells which controller it is: product, then vendor. Seen with the DualSense in the logs of
+// Issues #152 (FW 14.02) and #154 (FW 9.00).
+static struct { uint64_t address; uint16_t vid, pid; } s_links[8];
+
+static void bt_link_event(uint64_t address, const uint8_t event[16]) {
+    static unsigned s_next = 0;
+    unsigned at = 0;
+    while (at < 8 && s_links[at].address != address) ++at;
+    if (at == 8) at = s_next++ % 8;
+    s_links[at].address = address;
+    s_links[at].pid = (uint16_t)(event[4] | (event[5] << 8));
+    s_links[at].vid = (uint16_t)(event[6] | (event[7] << 8));
+}
+
+static void bt_link_identify(BtDevice *dev) {
+    for (unsigned i = 0; i < 8; ++i) {
+        if (s_links[i].address != dev->address) continue;
+        dev->link_vid = s_links[i].vid;
+        dev->link_pid = s_links[i].pid;
+    }
+}
+
 static BtDevice* bt_dev_acquire(uint64_t address) {
     BtDevice *dev = bt_dev_find(address);
     if (dev) return dev;
@@ -318,6 +382,7 @@ static BtDevice* bt_dev_acquire(uint64_t address) {
             bt_device_init_entry(&s_devices[i]);
             s_devices[i].address = address;
             s_devices[i].last_input_time = daemon_sys_time_us();
+            bt_link_identify(&s_devices[i]);
             daemon_log(LOG_LEVEL_INFO, "DualSense BT: new device 0x%llX (entry %d)",
                        (unsigned long long)address, i);
             return &s_devices[i];
@@ -1829,7 +1894,44 @@ int bt_driver_app_pads(AppLinkPad *pads, int count, int max) {
     for (int i = 0; i < BT_MAX_DEVICES && count < max; ++i) {
         const BtDevice *dev = &s_devices[i];
         if (!dev->address) continue;
-        if (dev->is_switch) {
+        if (dev->kind == KIND_XBOX) {
+            if (!dev->connected) continue;
+            pads[count++] = (AppLinkPad){
+                .slot = dev->vpad_slot, .type = "xboxone", .name = "Xbox One S Controller", .vid = XBOX_VID, .pid = XBOXONE_PID_S_BT,
+                .bluetooth = true, .battery = dev->last_logged_battery_pct, .charging = dev->battery_status == 1, .extended = true,
+                .vibration = xbox_can_vibrate(dev),
+            };
+            continue;
+        }
+        if (is_joycon(dev)) {
+            const BtDevice *other = joycon_partner(dev);
+            bool right = dev->link_pid == SWITCH_JOYCON_R_PID, both = other && other->connected;
+            if (!dev->connected || (both && dev->vpad_slot < 0)) continue; // the left one shows both
+            AppLinkPad pad = {
+                .slot = dev->vpad_slot, .type = "joycon_wait", .name = right ? "Joy-Con (right)" : "Joy-Con (left)",
+                .vid = SWITCH_PRO_VID, .pid = SWITCH_JOYCON_L_PID, .bluetooth = true, .battery = dev->last_logged_battery_pct,
+                .charging = dev->battery_status == 1, .extended = true, .motion = dev->sw_full, .vibration = switch_can_vibrate(dev),
+            };
+            if (both) {
+                pad.type = "joycon_pair";
+                pad.name = "Joy-Con (left + right)";
+                pad.pid = SWITCH_JOYCON_GRIP_PID;
+                pad.motion = dev->sw_full || other->sw_full;
+                pad.vibration = switch_can_vibrate(dev) || switch_can_vibrate(other);
+                if (other->last_logged_battery_pct >= 0 && other->last_logged_battery_pct < pad.battery) { // the one to charge first
+                    pad.battery = other->last_logged_battery_pct;
+                    pad.charging = other->battery_status == 1;
+                }
+            } else if (dev->jc_hold == JC_SIDEWAYS) {
+                pad.type = right ? "joycon_right" : "joycon_left";
+                pad.name = right ? "Joy-Con (right), sideways" : "Joy-Con (left), sideways";
+            } else {
+                pad.slot = -1;
+            }
+            pads[count++] = pad;
+            continue;
+        }
+        if (dev->kind == KIND_NINTENDO) {
             if (!dev->connected) continue;
             pads[count++] = (AppLinkPad){
                 .slot = dev->vpad_slot, .type = "switch_pro", .name = "Switch Pro Controller", .vid = SWITCH_PRO_VID, .pid = SWITCH_PRO_PID,
@@ -1862,7 +1964,7 @@ void bt_driver_app_state(AppLinkBluetooth *state) {
     state->experimental = s_ext_blocked ? 2 : (s_derived_ctx_off != 0 && !state->verified) ? 1 : 0;
     state->bluetooth = s_bt_fd >= 0;
     state->search = s_search_state;
-    state->switch_pro = s_switch_state;
+    state->more = s_more_state;
     state->pairing_fix = s_refresh.active ? 1 : !pairing_fix_firmware() ? 0 : !g_daemon_config.dualsense_pairing_fix ? 2 :
                          s_refresh.skip ? 3 : s_refresh.tried ? 4 : 1;
 }
@@ -1978,7 +2080,9 @@ static void extended_sample(BtDevice* dev, OrbisPadData* ds4, const uint8_t* rep
 #define BT_OPEN_AGAIN   1 // the virtual pad was held for it
 
 static const char *bt_name(const BtDevice *dev) {
-    return dev->is_switch ? "Switch Pro" : "DualSense";
+    if (dev->kind == KIND_XBOX) return "Xbox One S";
+    if (is_joycon(dev)) return dev->jc_hold == JC_JOINED ? "Joy-Con (left + right)" : dev->link_pid == SWITCH_JOYCON_R_PID ? "Joy-Con (right)" : "Joy-Con (left)";
+    return dev->kind == KIND_NINTENDO ? "Switch Pro" : "DualSense";
 }
 
 // First input report of a connection
@@ -2018,10 +2122,9 @@ struct SynthTouch {
 };
 
 // Universal shortcuts and deferred Share (Issues #82, #83, #88, #89, #100)
-static struct SynthTouch bt_shortcuts(BtDevice *dev, OrbisPadData *ds4) {
+static struct SynthTouch bt_shortcuts(BtDevice *dev, OrbisPadData *ds4, uint64_t now_combo) {
     struct SynthTouch touch = { false, 0, 0 };
     int combo_mod = g_daemon_config.touchpad_combo_modifier;
-    uint64_t now_combo = dev->last_input_time;
 
     if (combo_mod == CONFIG_COMBO_MOD_DISABLED) {
         dev->share_combo_active = false;
@@ -2107,7 +2210,7 @@ static struct SynthTouch bt_shortcuts(BtDevice *dev, OrbisPadData *ds4) {
                     ds4->buttons &= ~mod_bit;
                     ds4->rightStick.x = 128;
                     ds4->rightStick.y = 128;
-                    uint32_t phase = (uint32_t)((dev->last_input_time / 1000ULL) % 180ULL);
+                    uint32_t phase = (uint32_t)((now_combo / 1000ULL) % 180ULL);
                     int abs_rx = rx_delta < 0 ? -rx_delta : rx_delta;
                     int abs_ry = ry_delta < 0 ? -ry_delta : ry_delta;
                     if (abs_rx >= abs_ry) {
@@ -2168,7 +2271,7 @@ static void bt_send_pad(BtDevice *dev, OrbisPadData *ds4, const struct SynthTouc
 }
 
 // -------------------------------------------------------------
-// Switch Pro Controller: reports, commands and vibration
+// Switch Pro Controller and Joy-Con: reports, commands and vibration
 // -------------------------------------------------------------
 // It starts with short reports (0x3F: buttons and sticks, only when something changes). After four commands it sends full
 // ones all the time (0x30, 49 bytes, with the motion sensors) and can vibrate. The kernel refuses reports that are
@@ -2179,11 +2282,29 @@ static void bt_send_pad(BtDevice *dev, OrbisPadData *ds4, const struct SynthTouc
 #define SW_HOLD_US        30000000ULL // short reports: how long the last state is repeated without a new one
 #define BT_BUSY           0x802F3707U // the last report to the controller is still being sent
 
-// Is this the report of a Switch Pro? Only the first report of a connection decides, the address cannot change its owner.
-static bool switch_report(const BtDevice *dev, const uint8_t *report, size_t length) {
-    if (!dev->is_switch && (s_switch_state != SWITCH_ON || dev->reports_seen > 0)) return false;
+static bool switch_format(const uint8_t *report, size_t length) {
     return (report[0] == 0x3F && length >= sizeof(SwitchSimpleReport)) ||
            ((report[0] == 0x30 || report[0] == 0x21) && length >= 13);
+}
+
+// Input (16 bytes, 17 with the newer firmware), Xbox button, battery
+static bool xbox_format(const uint8_t *report, size_t length) {
+    return (report[0] == 0x01 && (length == 16 || length == 17 || length == 78)) || ((report[0] == 0x02 || report[0] == 0x04) && length >= 2);
+}
+
+// Whose controller is it? Decided once for each connection: by the kernel, or by the first report if the controller was
+// already connected when OneFamily started. The simple report of the DualSense has 10 or 78 bytes.
+static uint8_t bt_report_kind(const BtDevice *dev, const uint8_t *report, size_t length) {
+    if (dev->reports_seen > 0) return dev->kind;
+    int brand = s_more_state == MORE_ON ? s_more_brand : 0;
+    // One that is still connected after the setting was changed is ignored
+    if (dev->link_vid == SWITCH_PRO_VID) return brand == BRAND_NINTENDO ? KIND_NINTENDO : KIND_IGNORED;
+    if (dev->link_vid == XBOX_VID) return brand == BRAND_XBOX ? KIND_XBOX : KIND_IGNORED;
+    if (!brand || dev->link_vid == SONY_VID) return KIND_DUALSENSE;
+    if (dev->kind != KIND_DUALSENSE) return dev->kind;
+    if (brand == BRAND_NINTENDO && switch_format(report, length)) return KIND_NINTENDO;
+    if (brand == BRAND_XBOX && length != 78 && xbox_format(report, length)) return KIND_XBOX;
+    return KIND_DUALSENSE;
 }
 
 static long switch_send(BtDevice *dev, uint8_t *out, uint32_t size) {
@@ -2210,7 +2331,7 @@ static long switch_command(BtDevice *dev, uint8_t command, uint8_t value) {
 
 // Below 9.00 nothing was ever sent to a controller, the DualSense is in Safe Mode there: only listen
 static bool switch_only_listen(void) {
-    return g_daemon_config.switch_pro_bluetooth == 2 || s_current_fw_bcd < 0x0900;
+    return g_daemon_config.more_bluetooth == 2 || s_current_fw_bcd < 0x0900;
 }
 
 static void switch_setup(BtDevice *dev, uint64_t now_us) {
@@ -2220,7 +2341,7 @@ static void switch_setup(BtDevice *dev, uint64_t now_us) {
         { 0x48, 0x01 },  // vibration
         { 0x30, 0x01 },  // player lights
     };
-    if (!dev->is_switch || !dev->connected) return;
+    if (dev->kind != KIND_NINTENDO || !dev->connected) return;
     if (dev->sw_basic || switch_only_listen()) {
         // Back to short reports. The controller keeps the mode until it is turned off, so ask more than once
         if (dev->sw_basic && dev->sw_tries < 3 && now_us - dev->sw_sent_us >= 50000ULL) {
@@ -2230,8 +2351,8 @@ static void switch_setup(BtDevice *dev, uint64_t now_us) {
         return;
     }
     if (dev->sw_start_us && !dev->sw_full && now_us - dev->sw_start_us >= SW_FULL_WAIT_US) {
-        daemon_log(LOG_LEVEL_WARN, "Switch Pro BT (0x%llX): no full reports, only buttons and sticks (no motion sensors, no vibration)",
-                   (unsigned long long)dev->address);
+        daemon_log(LOG_LEVEL_WARN, "%s BT (0x%llX): no full reports, only buttons and sticks (no motion sensors, no vibration)",
+                   bt_name(dev), (unsigned long long)dev->address);
         dev->sw_basic = true;
         dev->sw_tries = 0;
         dev->sw_sent_us = 0;
@@ -2245,8 +2366,10 @@ static void switch_setup(BtDevice *dev, uint64_t now_us) {
         return;
     }
     uint8_t value = steps[dev->sw_step].value;
-    if (steps[dev->sw_step].command == 0x30 && dev->vpad_slot >= 0) {
-        int player = vpad_get_assigned_slot_num(dev->vpad_slot);
+    if (dev->sw_step == SW_STEP_LIGHTS) {
+        const BtDevice *owner = dev->vpad_slot < 0 && joycon_partner(dev) ? joycon_partner(dev) : dev;
+        if (owner->vpad_slot < 0 && is_joycon(dev)) return; // the lights keep running until somebody chooses how to hold it
+        int player = owner->vpad_slot >= 0 ? vpad_get_assigned_slot_num(owner->vpad_slot) : 0;
         if (player >= 1 && player <= 4) value = (uint8_t)((1U << player) - 1);
     }
     if (!dev->sw_start_us) dev->sw_start_us = now_us;
@@ -2263,8 +2386,44 @@ static void switch_answer(BtDevice *dev, const uint8_t *report, size_t length) {
     dev->sw_tries = 0;
     dev->sw_sent_us = 0;
     if (dev->sw_step == SW_SETUP_STEPS) {
-        daemon_log(LOG_LEVEL_INFO, "Switch Pro BT (0x%llX): motion sensors and vibration are on", (unsigned long long)dev->address);
+        daemon_log(LOG_LEVEL_INFO, "%s BT (0x%llX): motion sensors and vibration are on", bt_name(dev), (unsigned long long)dev->address);
     }
+}
+
+// High half of the byte: level 0, 2, 4, 6 or 8, plus 1 while charging
+static void switch_battery(BtDevice *dev, uint8_t value) {
+    uint8_t level = (value >> 5) & 7;
+    dev->battery_pct = level >= 4 ? 100 : level ? (uint8_t)(level * 25) : 5;
+    dev->battery_status = (value >> 4) & 1;
+    dev->last_logged_battery_pct = dev->battery_pct;
+}
+
+// Converts a full report. Without samples of the sensors the translator repeats the last ones
+static void switch_convert(BtDevice *dev, const SwitchFullReport *full, OrbisPadData *ds4, bool by_letter) {
+    TranslatorConfig cfg;
+    translator_init(&cfg);
+    cfg.stick_deadzone = g_daemon_config.stick_deadzone;
+    cfg.trigger_threshold = g_daemon_config.trigger_threshold;
+    cfg.swap_ab = cfg.swap_xy = by_letter;
+    cfg.invert_left_y = cfg.invert_right_y = 0;
+    int drift[3], previous = translator_select(TRANSLATOR_BT + (int)(dev - s_devices));
+    if (dev->motion_new) translator_motion_reset(); // the entry may have been of another controller
+    dev->motion_new = false;
+    translator_convert_switch_pro(full, ds4, &cfg);
+    if (translator_motion_news(drift)) {
+        daemon_log(LOG_LEVEL_INFO, "%s BT (0x%llX): motion drift corrected (x=%d y=%d z=%d, 1000 = 1 deg/s)", bt_name(dev),
+                   (unsigned long long)dev->address, drift[0], drift[1], drift[2]);
+    }
+    translator_select(previous);
+}
+
+static void bt_send_other(BtDevice *dev, OrbisPadData *ds4, uint16_t vid, uint16_t pid, uint64_t now) {
+    app_link_input(dev->vpad_slot, ds4->buttons & ~DS4_DPAD_MASK);
+    usb_driver_apply_bt_remap(ds4, vid, pid);
+    struct SynthTouch touch = bt_shortcuts(dev, ds4, now);
+    ds4->connected = 1;
+    ds4->timestamp = now;
+    bt_send_pad(dev, ds4, &touch);
 }
 
 static void decode_switch_bt_report(BtDevice *dev, const uint8_t *report, size_t length) {
@@ -2275,13 +2434,6 @@ static void decode_switch_bt_report(BtDevice *dev, const uint8_t *report, size_t
     dev->last_input_time = daemon_sys_time_us();
     if (report[0] == 0x21) switch_answer(dev, report, length);
 
-    TranslatorConfig cfg;
-    translator_init(&cfg);
-    cfg.stick_deadzone = g_daemon_config.stick_deadzone;
-    cfg.trigger_threshold = g_daemon_config.trigger_threshold;
-    cfg.swap_ab = cfg.swap_xy = g_daemon_config.switch_positional == 0;
-    cfg.invert_left_y = cfg.invert_right_y = 0;
-
     OrbisPadData ds4;
     memset(&ds4, 0, sizeof(ds4));
     if (report[0] == 0x3F) {
@@ -2291,6 +2443,12 @@ static void decode_switch_bt_report(BtDevice *dev, const uint8_t *report, size_t
             .left_stick_x = (uint8_t)(simple->left_stick_x >> 8), .left_stick_y = (uint8_t)(simple->left_stick_y >> 8),
             .right_stick_x = (uint8_t)(simple->right_stick_x >> 8), .right_stick_y = (uint8_t)(simple->right_stick_y >> 8),
         };
+        TranslatorConfig cfg;
+        translator_init(&cfg);
+        cfg.stick_deadzone = g_daemon_config.stick_deadzone;
+        cfg.trigger_threshold = g_daemon_config.trigger_threshold;
+        cfg.swap_ab = cfg.swap_xy = g_daemon_config.switch_positional == 0;
+        cfg.invert_left_y = cfg.invert_right_y = 0;
         dev->sw_full = false;
         translator_convert_switch(&in, &ds4, &cfg);
         if ((in.buttons1 & SWITCH_BTN_HOME) && g_daemon_config.guide_action != CONFIG_GUIDE_TOUCHPAD &&
@@ -2304,41 +2462,380 @@ static void decode_switch_bt_report(BtDevice *dev, const uint8_t *report, size_t
             dev->sw_full = true;
             if (dev->sw_start_us) dev->sw_start_us = dev->last_input_time;
         }
-        int drift[3], previous = translator_select(TRANSLATOR_BT + (int)(dev - s_devices));
-        if (dev->reports_seen == 1) translator_motion_reset(); // the entry may have been of another controller
-        translator_convert_switch_pro(&full, &ds4, &cfg);
-        if (translator_motion_news(drift)) {
-            daemon_log(LOG_LEVEL_INFO, "Switch Pro BT (0x%llX): motion drift corrected (x=%d y=%d z=%d, 1000 = 1 deg/s)",
-                       (unsigned long long)dev->address, drift[0], drift[1], drift[2]);
+        if (dev->reports_seen == 1) dev->motion_new = true;
+        switch_convert(dev, &full, &ds4, g_daemon_config.switch_positional == 0);
+        switch_battery(dev, full.battery_conn);
+    }
+    bt_send_other(dev, &ds4, SWITCH_PRO_VID, SWITCH_PRO_PID, dev->last_input_time);
+}
+
+// -------------------------------------------------------------
+// Joy-Con
+// -------------------------------------------------------------
+// As on the Nintendo Switch: L + R makes one controller of the left and the right one, SL + SR uses one alone, held
+// sideways with the small buttons up. Until then it has no virtual pad, so the PS4 does not ask who uses it.
+// The choice stays when it connects again, and can be changed in the first seconds of a connection.
+#define JC_CHOICE_US      10000000ULL
+#define JC_STICK_EDGE     1264        // 8 directions: this far from the middle is the edge
+#define JC_STICK_DIAGONAL 894
+#define JC_MID_LIMIT      350
+#define JC_MID_REPORTS    16
+#define JC_MID_US         2000000ULL
+
+static BtDevice *joycon_partner(const BtDevice *dev) {
+    return dev->kind == KIND_NINTENDO && dev->jc_hold == JC_JOINED ? bt_dev_find(dev->jc_partner) : NULL;
+}
+
+// The other half goes back to the choice. A virtual pad cannot move to another controller: it is closed
+static void joycon_split(BtDevice *dev) {
+    BtDevice *other = joycon_partner(dev);
+    dev->jc_hold = JC_WAITING;
+    dev->jc_partner = 0;
+    if (!other) return;
+    other->jc_hold = JC_WAITING;
+    other->jc_partner = 0;
+    if (other->vpad_slot >= 0) vpad_slot_close(other->vpad_slot);
+    other->vpad_slot = -1;
+}
+
+static bool joycon_may_choose(const BtDevice *dev, uint64_t now) {
+    if (!is_joycon(dev) || !dev->connected) return false;
+    const BtDevice *other = joycon_partner(dev);
+    return dev->jc_hold == JC_WAITING || now - dev->jc_since < JC_CHOICE_US || (other && !other->connected);
+}
+
+static void joycon_lights(BtDevice *dev) {
+    if (dev->sw_step <= SW_STEP_LIGHTS) return;
+    dev->sw_step = SW_STEP_LIGHTS;
+    dev->sw_tries = 0;
+    dev->sw_sent_us = 0;
+}
+
+static void joycon_choose(BtDevice *dev, uint64_t now) {
+    if (!joycon_may_choose(dev, now)) return;
+    if ((dev->jc_buttons & 0x30) == 0x30 && dev->jc_hold != JC_SIDEWAYS) { // SL + SR
+        BtDevice *other = joycon_partner(dev);
+        joycon_split(dev);
+        if (other && !other->connected) bt_dev_release(other);
+        dev->jc_hold = JC_SIDEWAYS;
+        dev->motion_new = true;
+        // The left one may still have the virtual pad of both: it goes on with it
+        if (dev->vpad_slot < 0 && bt_dev_open(dev) == BT_OPEN_FAILED) {
+            dev->jc_hold = JC_WAITING;
+            return;
         }
-        translator_select(previous);
-        // High half of the byte: level 0, 2, 4, 6 or 8, plus 1 while charging
-        uint8_t level = (full.battery_conn >> 5) & 7;
-        dev->battery_pct = level >= 4 ? 100 : level ? (uint8_t)(level * 25) : 5;
-        dev->battery_status = (full.battery_conn >> 4) & 1;
-        dev->last_logged_battery_pct = dev->battery_pct;
+        joycon_lights(dev);
+        daemon_log(LOG_LEVEL_INFO, "%s BT (0x%llX): SL + SR, alone and sideways", bt_name(dev), (unsigned long long)dev->address);
+        return;
+    }
+    if (!(dev->jc_buttons & 0x40) || dev->jc_hold == JC_JOINED) return; // L or R
+    for (int i = 0; i < BT_MAX_DEVICES; ++i) {
+        BtDevice *other = &s_devices[i];
+        if (!other->address || other == dev || !joycon_may_choose(other, now) || other->jc_hold == JC_JOINED ||
+            other->link_pid == dev->link_pid || !(other->jc_buttons & 0x40)) continue;
+        BtDevice *left = dev->link_pid == SWITCH_JOYCON_L_PID ? dev : other, *right = left == dev ? other : dev;
+        if (right->vpad_slot >= 0) vpad_slot_close(right->vpad_slot);
+        right->vpad_slot = -1;
+        uint8_t before = left->jc_hold;
+        left->jc_hold = right->jc_hold = JC_JOINED;
+        left->jc_partner = right->address;
+        right->jc_partner = left->address;
+        left->motion_new = true;
+        if (left->vpad_slot < 0 && bt_dev_open(left) == BT_OPEN_FAILED) {
+            left->jc_hold = before;
+            right->jc_hold = JC_WAITING;
+            left->jc_partner = right->jc_partner = 0;
+            return;
+        }
+        joycon_lights(left);
+        joycon_lights(right);
+        daemon_log(LOG_LEVEL_INFO, "Joy-Con BT: L + R, 0x%llX and 0x%llX are one controller", (unsigned long long)left->address,
+                   (unsigned long long)right->address);
+        return;
+    }
+}
+
+// The short report shows a Joy-Con as it is held sideways: turn it back
+static void joycon_read_simple(BtDevice *dev, const SwitchSimpleReport *in) {
+    static const uint8_t right_buttons[4] = { 0x08, 0x02, 0x04, 0x01 }; // bottom, right, left, top = A, X, B, Y
+    static const uint8_t left_buttons[4] = { 0x08, 0x01, 0x02, 0x04 };  // Left, Down, Up, Right
+    static const int8_t dir[8][2] = { { 0, 2 }, { 1, 1 }, { 2, 0 }, { 1, -1 }, { 0, -2 }, { -1, -1 }, { -2, 0 }, { -1, 1 } };
+    bool right = dev->link_pid == SWITCH_JOYCON_R_PID;
+    dev->jc_buttons = dev->jc_shared = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (in->buttons0 & (1U << i)) dev->jc_buttons |= right ? right_buttons[i] : left_buttons[i];
+    }
+    if (in->buttons0 & 0x10) dev->jc_buttons |= 0x20; // SL
+    if (in->buttons0 & 0x20) dev->jc_buttons |= 0x10; // SR
+    if (in->buttons1 & 0x40) dev->jc_buttons |= 0x40;
+    if (in->buttons1 & 0x80) dev->jc_buttons |= 0x80;
+    if (in->buttons1 & 0x03) dev->jc_shared |= right ? 0x02 : 0x01;
+    if (in->buttons1 & 0x0C) dev->jc_shared |= right ? 0x04 : 0x08;
+    if (in->buttons1 & 0x30) dev->jc_shared |= right ? 0x10 : 0x20;
+    dev->jc_x = dev->jc_y = 0;
+    if (in->hat < 8) {
+        const int8_t *d = dir[(in->hat + (right ? 6 : 2)) & 7];
+        int unit = d[0] && d[1] ? JC_STICK_DIAGONAL : JC_STICK_EDGE / 2;
+        dev->jc_x = (int16_t)(d[0] * unit);
+        dev->jc_y = (int16_t)(d[1] * unit);
+    }
+}
+
+static void joycon_read_full(BtDevice *dev, const uint8_t *report, size_t length) {
+    bool right = dev->link_pid == SWITCH_JOYCON_R_PID;
+    const uint8_t *stick = report + (right ? 9 : 6);
+    if (length < 12) return;
+    dev->jc_buttons = report[right ? 3 : 5];
+    dev->jc_shared = report[4];
+    int x = (stick[0] | ((stick[1] & 0x0F) << 8)) - 2048, y = ((stick[1] >> 4) | (stick[2] << 4)) - 2048;
+    // The middle of a Joy-Con is often a little beside the nominal one
+    if (dev->jc_hold != JC_WAITING && dev->last_input_time - dev->jc_since > JC_MID_US) dev->jc_still = JC_MID_REPORTS; // somebody plays
+    if (dev->jc_still < JC_MID_REPORTS) {
+        int dx = x - dev->jc_x, dy = y - dev->jc_y;
+        bool still = dx > -30 && dx < 30 && dy > -30 && dy < 30 && x > -JC_MID_LIMIT && x < JC_MID_LIMIT && y > -JC_MID_LIMIT && y < JC_MID_LIMIT;
+        dev->jc_still = still ? dev->jc_still + 1 : 0;
+        dev->jc_x = (int16_t)x;
+        dev->jc_y = (int16_t)y;
+        if (dev->jc_still < JC_MID_REPORTS) return;
+        dev->jc_mid_x = (int16_t)x;
+        dev->jc_mid_y = (int16_t)y;
+    }
+    dev->jc_x = (int16_t)(x - dev->jc_mid_x);
+    dev->jc_y = (int16_t)(y - dev->jc_mid_y);
+}
+
+static void joycon_put_stick(uint8_t out[3], int x, int y) {
+    x = x < -2048 ? 0 : x > 2047 ? 4095 : x + 2048;
+    y = y < -2048 ? 0 : y > 2047 ? 4095 : y + 2048;
+    out[0] = (uint8_t)x;
+    out[1] = (uint8_t)((x >> 8) | ((y & 0x0F) << 4));
+    out[2] = (uint8_t)(y >> 4);
+}
+
+// The sensors in the frame of the Switch Pro. The ones of the right Joy-Con are mounted upside down
+static void joycon_put_motion(const BtDevice *dev, uint8_t out[36], bool sideways) {
+    bool right = dev->link_pid == SWITCH_JOYCON_R_PID;
+    for (int at = 0; at < 36; at += 6) {
+        int v[3];
+        for (int i = 0; i < 3; ++i) v[i] = read_signed_le16(dev->jc_imu + at + 2 * i);
+        if (right) {
+            v[1] = -v[1];
+            v[2] = -v[2];
+        }
+        if (sideways) { // turned by 90 degrees: the left one to the left, the right one to the right
+            int x = v[0];
+            v[0] = right ? v[1] : -v[1];
+            v[1] = right ? -x : x;
+        }
+        for (int i = 0; i < 3; ++i) {
+            int value = v[i] > 32767 ? 32767 : v[i];
+            out[at + 2 * i] = (uint8_t)value;
+            out[at + 2 * i + 1] = (uint8_t)((unsigned)value >> 8);
+        }
+    }
+}
+
+static void joycon_send_alone(BtDevice *dev, bool motion) {
+    bool right = dev->link_pid == SWITCH_JOYCON_R_PID;
+    // Bottom, right, left, top button when it is held sideways, as bits of the full report
+    static const uint8_t face[2][4] = { { 0x08, 0x01, 0x02, 0x04 }, { 0x08, 0x02, 0x04, 0x01 } }, place[4] = { 0x04, 0x08, 0x01, 0x02 };
+    SwitchFullReport full;
+    memset(&full, 0, sizeof(full));
+    full.report_id = motion ? 0x30 : 0x21;
+    for (int i = 0; i < 4; ++i) {
+        if (dev->jc_buttons & face[right][i]) full.btn_right |= place[i];
+    }
+    if (dev->jc_buttons & 0x20) full.btn_left |= 0x40;  // SL: L1
+    if (dev->jc_buttons & 0x10) full.btn_right |= 0x40; // SR: R1
+    if (dev->jc_buttons & 0x40) full.btn_left |= 0x80;  // L or R: L2
+    if (dev->jc_buttons & 0x80) full.btn_right |= 0x80; // ZL or ZR: R2
+    if (dev->jc_shared & 0x03) full.btn_shared |= 0x02; // Minus or Plus: Options
+    if (dev->jc_shared & 0x0C) full.btn_shared |= 0x08; // stick: L3
+    if (dev->jc_shared & 0x30) full.btn_shared |= 0x10; // Capture or Home: PS
+    joycon_put_stick(full.left_stick, right ? dev->jc_y : -dev->jc_y, right ? -dev->jc_x : dev->jc_x);
+    joycon_put_stick(full.right_stick, 0, 0);
+    if (motion) joycon_put_motion(dev, full.imu_data, true);
+
+    OrbisPadData ds4;
+    memset(&ds4, 0, sizeof(ds4));
+    switch_convert(dev, &full, &ds4, false); // the place counts, the letters are turned
+    bt_send_other(dev, &ds4, SWITCH_PRO_VID, SWITCH_JOYCON_L_PID, dev->last_input_time);
+}
+
+static void joycon_send_pair(BtDevice *left, BtDevice *right, const BtDevice *from, bool motion) {
+    if (!left->connected || !right->connected || left->vpad_slot < 0) return;
+    uint64_t now = from->last_input_time;
+    const BtDevice *l = bt_is_quiet(left, now) ? NULL : left, *r = bt_is_quiet(right, now) ? NULL : right;
+    const BtDevice *sensors = right->sw_full ? right : left; // as on the Switch: the right hand aims
+    SwitchFullReport full;
+    memset(&full, 0, sizeof(full));
+    motion = motion && from == sensors;
+    full.report_id = motion ? 0x30 : 0x21;
+    if (l) full.btn_left = l->jc_buttons & 0xCF; // without SL and SR
+    if (r) full.btn_right = r->jc_buttons & 0xCF;
+    full.btn_shared = (uint8_t)((l ? l->jc_shared & 0x29 : 0) | (r ? r->jc_shared & 0x16 : 0));
+    joycon_put_stick(full.left_stick, l ? l->jc_x : 0, l ? l->jc_y : 0);
+    joycon_put_stick(full.right_stick, r ? r->jc_x : 0, r ? r->jc_y : 0);
+    if (motion) joycon_put_motion(sensors, full.imu_data, false);
+
+    OrbisPadData ds4;
+    memset(&ds4, 0, sizeof(ds4));
+    switch_convert(left, &full, &ds4, g_daemon_config.switch_positional == 0);
+    bt_send_other(left, &ds4, SWITCH_PRO_VID, SWITCH_JOYCON_GRIP_PID, now);
+}
+
+static void decode_joycon_bt_report(BtDevice *dev, const uint8_t *report, size_t length) {
+    BtDevice *partner = joycon_partner(dev);
+    if (!dev->connected) {
+        dev->jc_since = daemon_sys_time_us();
+        dev->jc_still = 0;
+        dev->jc_mid_x = dev->jc_mid_y = 0;
+        usb_driver_load_remap_for_bt();
+        if (dev->vpad_slot >= 0) {
+            bt_dev_open(dev); // the virtual pad was held for it
+        } else {
+            dev->connected = true;
+            dev->away_since = 0;
+            daemon_log(LOG_LEVEL_INFO, "controller_connected: %s BT 0x%llX, %s", bt_name(dev), (unsigned long long)dev->address,
+                       partner ? "the other half has the virtual pad" : "waiting for L + R or SL + SR");
+            if (!partner) daemon_notify("OneFamily: %s: press L + R, or SL + SR", bt_name(dev));
+            else if (partner->vpad_slot >= 0 && partner->connected) vpad_reactivate_slot(partner->vpad_slot);
+        }
+    }
+    dev->last_input_time = daemon_sys_time_us();
+    if (report[0] == 0x21) switch_answer(dev, report, length);
+
+    bool motion = report[0] == 0x30 && length >= sizeof(SwitchFullReport);
+    if (report[0] == 0x3F) {
+        dev->sw_full = false;
+        joycon_read_simple(dev, (const SwitchSimpleReport *)report);
+    } else {
+        joycon_read_full(dev, report, length);
+        switch_battery(dev, report[2]);
+        if (motion) memcpy(dev->jc_imu, report + 13, sizeof(dev->jc_imu));
+        if (report[0] == 0x30) {
+            dev->sw_full = true;
+            if (dev->sw_start_us) dev->sw_start_us = dev->last_input_time;
+        }
     }
 
-    app_link_input(dev->vpad_slot, ds4.buttons & ~DS4_DPAD_MASK);
-    usb_driver_apply_bt_remap(&ds4, SWITCH_PRO_PID);
-    struct SynthTouch touch = bt_shortcuts(dev, &ds4);
-    ds4.connected = 1;
-    ds4.timestamp = dev->last_input_time;
-    bt_send_pad(dev, &ds4, &touch);
+    joycon_choose(dev, dev->last_input_time);
+    partner = joycon_partner(dev);
+    if (dev->jc_hold == JC_SIDEWAYS) joycon_send_alone(dev, motion);
+    else if (partner) joycon_send_pair(dev->vpad_slot >= 0 ? dev : partner, dev->vpad_slot >= 0 ? partner : dev, dev, motion);
 }
 
 // Called again by vpad.c while the motors run, and four times to stop them
-static void switch_send_rumble(BtDevice *dev, uint8_t large, uint8_t small) {
-    if (!dev->connected || s_bt_fd < 0 || !switch_can_vibrate(dev)) return;
-    uint8_t out[10] = { 0x10, dev->sw_counter };
-    encode_switch_rumble(out + 2, large, large); // strong motor on the left, light motor on the right, as by USB
-    encode_switch_rumble(out + 6, small, small);
-    long rc = switch_send(dev, out, sizeof(out));
+static void bt_rumble_result(BtDevice *dev, long rc) {
     if (rc == 0) dev->output_errors = 0;
     else if ((uint32_t)rc != BT_BUSY && ++dev->output_errors >= 3) {
         dev->output_unsupported = true;
-        daemon_log(LOG_LEVEL_WARN, "Switch Pro BT (0x%llX): vibration off after error 0x%lX", (unsigned long long)dev->address, rc);
+        daemon_log(LOG_LEVEL_WARN, "%s BT (0x%llX): vibration off after error 0x%lX", bt_name(dev), (unsigned long long)dev->address, rc);
     }
+}
+
+static void switch_send_rumble(BtDevice *dev, uint8_t large, uint8_t small) {
+    if (!dev->connected || s_bt_fd < 0 || !switch_can_vibrate(dev)) return;
+    uint8_t out[10] = { 0x10, dev->sw_counter };
+    bool one = is_joycon(dev) && dev->jc_hold != JC_JOINED; // one Joy-Con has one motor for both
+    encode_switch_rumble(out + 2, large, one ? small : large); // strong motor on the left, light motor on the right, as by USB
+    encode_switch_rumble(out + 6, one ? large : small, small);
+    bt_rumble_result(dev, switch_send(dev, out, sizeof(out)));
+}
+
+// -------------------------------------------------------------
+// Xbox One S Controller, firmware 3 and 4 (classic Bluetooth)
+// -------------------------------------------------------------
+// Newer firmware and the Xbox Series controllers use Bluetooth Low Energy, which is another part of the kernel. The layout
+// of the reports is described in the documentation of xpadneo:
+//     1..8   sticks, 16 bits each, 0 = left or up
+//     9..12  triggers, 10 bits
+//     13     directions, 1 = up, then clockwise
+//     14..15 buttons. The first firmware (045E:02E0, 16 bytes) counts them without gaps. The later one (045E:02FD, 17 bytes)
+//            leaves gaps, and has View in byte 16
+// Report 2 is the Xbox button, report 4 the battery.
+#define XBOX_RUMBLE_AGAIN_US 1000000ULL // the controller stops by itself after 2.5 s
+
+static uint32_t guide_button(void) {
+    if (g_daemon_config.guide_action == CONFIG_GUIDE_TOUCHPAD) return DS4_BUTTON_TOUCHPAD;
+    return g_daemon_config.guide_action == CONFIG_GUIDE_SHARE ? DS4_BUTTON_SHARE : DS4_BUTTON_PS;
+}
+
+static void xbox_read_input(BtDevice *dev, const uint8_t *report, size_t length) {
+    // XboxOneReport: A, B, X, Y, View, Menu, then LB, RB, left stick, right stick
+    static const struct { uint16_t old, later; uint8_t low, high; } map[] = {
+        { 0x001, 0x0001, XBOXONE_A, 0 }, { 0x002, 0x0002, XBOXONE_B, 0 }, { 0x004, 0x0008, XBOXONE_X, 0 }, { 0x008, 0x0010, XBOXONE_Y, 0 },
+        { 0x010, 0x0040, 0, XBOXONE_LB }, { 0x020, 0x0080, 0, XBOXONE_RB }, { 0x040, 0x0400, XBOXONE_VIEW, 0 }, { 0x080, 0x0800, XBOXONE_MENU, 0 },
+        { 0x100, 0x2000, 0, XBOXONE_LEFT_STICK }, { 0x200, 0x4000, 0, XBOXONE_RIGHT_STICK },
+    };
+    static const uint8_t hat[9] = { 0, 1, 1 | 8, 8, 8 | 2, 2, 2 | 4, 4, 4 | 1 }; // up 1, down 2, left 4, right 8
+    bool old = length == 16 || (length > 17 && dev->link_pid == XBOXONE_PID_S_BT); // longer: filled up with zeros by the kernel
+    uint16_t buttons = (uint16_t)(report[14] | (report[15] << 8)), stick[4];
+    for (int i = 0; i < 4; ++i) stick[i] = (uint16_t)(report[1 + 2 * i] | (report[2 + 2 * i] << 8));
+    XboxOneReport *xb = &dev->xb;
+    memset(xb, 0, sizeof(*xb));
+    xb->left_stick_x = (int16_t)(stick[0] - 32768);
+    xb->left_stick_y = (int16_t)(32767 - stick[1]);
+    xb->right_stick_x = (int16_t)(stick[2] - 32768);
+    xb->right_stick_y = (int16_t)(32767 - stick[3]);
+    xb->left_trigger = (uint16_t)((report[9] | (report[10] << 8)) & 0x3FF);
+    xb->right_trigger = (uint16_t)((report[11] | (report[12] << 8)) & 0x3FF);
+    for (unsigned i = 0; i < sizeof(map) / sizeof(map[0]); ++i) {
+        if (!(buttons & (old ? map[i].old : map[i].later))) continue;
+        xb->buttons_low |= map[i].low;
+        xb->buttons_high |= map[i].high;
+    }
+    if (!old && (report[16] & 1)) xb->buttons_low |= XBOXONE_VIEW;
+    if ((report[13] & 0x0F) <= 8) xb->buttons_high |= hat[report[13] & 0x0F];
+}
+
+static void decode_xbox_bt_report(BtDevice *dev, const uint8_t *report, size_t length) {
+    if (!dev->connected) {
+        if (bt_dev_open(dev) == BT_OPEN_FAILED) return;
+        usb_driver_load_remap_for_bt();
+        memset(&dev->xb, 0, sizeof(dev->xb)); // nothing is pressed until the first input report
+        dev->xb_guide = false;
+        dev->xb_large = dev->xb_small = 0;
+    }
+    dev->last_input_time = daemon_sys_time_us();
+    if (report[0] == 0x04) { // bits 0-1 level, bits 2-3 power: 0 = cable, bit 4 charging
+        static const uint8_t level[4] = { 5, 30, 65, 100 };
+        dev->battery_pct = level[report[1] & 3];
+        dev->battery_status = (report[1] >> 4) & 1;
+        dev->last_logged_battery_pct = (report[1] & 0x0C) ? dev->battery_pct : -1;
+        return;
+    }
+    if (report[0] == 0x02) dev->xb_guide = report[1] & 1;
+    else xbox_read_input(dev, report, length);
+
+    TranslatorConfig cfg;
+    translator_init(&cfg);
+    cfg.stick_deadzone = g_daemon_config.stick_deadzone;
+    cfg.trigger_threshold = g_daemon_config.trigger_threshold;
+    cfg.swap_ab = cfg.swap_xy = 0;
+    cfg.invert_left_y = cfg.invert_right_y = 1;
+    OrbisPadData ds4;
+    memset(&ds4, 0, sizeof(ds4));
+    translator_convert_xboxone(&dev->xb, &ds4, &cfg);
+    if (dev->xb_guide) ds4.buttons |= guide_button();
+    bt_send_other(dev, &ds4, XBOX_VID, XBOXONE_PID_S_BT, dev->last_input_time);
+}
+
+static void xbox_send_rumble(BtDevice *dev, uint8_t large, uint8_t small) {
+    if (!dev->connected || s_bt_fd < 0 || !xbox_can_vibrate(dev)) return;
+    uint64_t now = daemon_sys_time_us();
+    if (large == dev->xb_large && small == dev->xb_small && ((!large && !small) || now - dev->xb_rumble_us < XBOX_RUMBLE_AGAIN_US)) return;
+    // Motors that are meant (1 = right, 2 = left), both triggers, strong and weak motor in percent, time in 10 ms, pause, repeats
+    uint8_t out[9] = { 0x03, 0x03, 0, 0, (uint8_t)(large * 100 / 255), (uint8_t)(small * 100 / 255), 0xFF, 0, 0 };
+    if (large && !out[4]) out[4] = 1;
+    if (small && !out[5]) out[5] = 1;
+    long rc = switch_send(dev, out, sizeof(out));
+    if (rc == 0) {
+        dev->xb_large = large;
+        dev->xb_small = small;
+        dev->xb_rumble_us = now;
+    }
+    bt_rumble_result(dev, rc);
 }
 
 static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, size_t length) {
@@ -2533,9 +3030,9 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
     app_link_input(dev->vpad_slot, ds4.buttons & ~DS4_DPAD_MASK);
 
     // Apply per-controller custom button remap rules (054C_0CE6.ini / 054C_0DF2.ini)
-    usb_driver_apply_bt_remap(&ds4, dev->pid);
+    usb_driver_apply_bt_remap(&ds4, SONY_VID, dev->pid);
 
-    struct SynthTouch touch = bt_shortcuts(dev, &ds4);
+    struct SynthTouch touch = bt_shortcuts(dev, &ds4, dev->last_input_time);
 
     ds4.connected = 1;
     ds4.timestamp = dev->last_input_time;
@@ -2604,17 +3101,22 @@ static void bt_handle_report(BtDevice *dev, const uint8_t *report, long result) 
         return;
     }
     bool sized = result >= 2 && result <= 80 && report[0] + 2 == result;
-    bool from_switch = sized && switch_report(dev, report + 2, (size_t)(result - 2));
-    if (from_switch || (sized && !dev->is_switch && (report[1] == 0x1F || report[2] == 0x01 || report[2] == 0x31))) {
-        dev->is_switch = from_switch;
+    const uint8_t *hid = report + 2;
+    size_t length = sized ? (size_t)(result - 2) : 0;
+    uint8_t kind = length ? bt_report_kind(dev, hid, length) : dev->kind;
+    if (length && kind != KIND_IGNORED && (kind == KIND_NINTENDO ? switch_format(hid, length) : kind == KIND_XBOX ? xbox_format(hid, length) :
+                   report[1] == 0x1F || hid[0] == 0x01 || hid[0] == 0x31)) {
+        dev->kind = kind;
         dev->reports_seen++;
         if (dev->reports_seen <= 5) {
             daemon_log(LOG_LEVEL_INFO, "%s BT (0x%llX): input packet #%u (res=%ld, id=0x%02X, len=%zu)",
-                       bt_name(dev), (unsigned long long)dev->address, dev->reports_seen, result, (report + 2)[0], (size_t)(result - 2));
+                       bt_name(dev), (unsigned long long)dev->address, dev->reports_seen, result, hid[0], length);
         }
-        if (!from_switch && s_switch_guard_us && s_switch_guard_address == dev->address) switch_guard_end();
-        if (from_switch) decode_switch_bt_report(dev, report + 2, (size_t)(result - 2));
-        else decode_dualsense_bt_report(dev, report + 2, (size_t)(result - 2));
+        if (kind == KIND_DUALSENSE && s_more_guard_us && s_more_guard_address == dev->address) more_guard_end();
+        if (kind == KIND_XBOX) decode_xbox_bt_report(dev, hid, length);
+        else if (is_joycon(dev)) decode_joycon_bt_report(dev, hid, length);
+        else if (kind == KIND_NINTENDO) decode_switch_bt_report(dev, hid, length);
+        else decode_dualsense_bt_report(dev, hid, length);
         return;
     }
     static uint32_t s_drop_count = 0;
@@ -2623,6 +3125,12 @@ static void bt_handle_report(BtDevice *dev, const uint8_t *report, long result) 
                    bt_name(dev), (unsigned long long)dev->address, result, (unsigned)report[0], report[1], report[2]);
     }
     s_drop_count++;
+}
+
+static bool bt_is_quiet(const BtDevice *dev, uint64_t now_us) {
+    // These send only when something changes: they are quiet while a button or a stick is held
+    uint64_t limit = dev->kind != KIND_DUALSENSE && !dev->sw_full ? SW_HOLD_US : 500000ULL;
+    return now_us - dev->last_input_time > limit && now_us > dev->last_input_time;
 }
 
 static void bt_check_timeouts(void) {
@@ -2634,10 +3142,16 @@ static void bt_check_timeouts(void) {
 
         // If already away, check if grace window expired
         if (dev->away_since != 0) {
+            if (is_joycon(dev) && dev->jc_hold == JC_WAITING) { // nothing to keep for it
+                bt_dev_release(dev);
+                continue;
+            }
             if (now - dev->away_since <= BT_PAD_GRACE_US) continue;
 
             int player = dev->vpad_slot >= 0 ? vpad_get_assigned_slot_num(dev->vpad_slot) : 0;
             const char *name = bt_name(dev);
+            const BtDevice *partner = joycon_partner(dev);
+            if (partner && partner->vpad_slot >= 0) player = vpad_get_assigned_slot_num(partner->vpad_slot);
             daemon_log(LOG_LEVEL_INFO,
                        "controller_disconnected: %s BT 0x%llX grace window expired, releasing Slot %d (Player %d)",
                        name, (unsigned long long)dev->address, dev->vpad_slot, player);
@@ -2647,7 +3161,7 @@ static void bt_check_timeouts(void) {
         }
 
         if (now - dev->last_input_time <= BT_INPUT_TIMEOUT_US) continue;
-        if (dev->is_switch && dev->connected && !dev->sw_full) continue; // nobody touches it: the kernel reports when it is gone
+        if (dev->kind != KIND_DUALSENSE && dev->connected && !dev->sw_full) continue; // nobody touches it: the kernel reports when it is gone
 
         if (!dev->connected) {
             daemon_log(LOG_LEVEL_INFO, "DualSense BT: dropping silent device 0x%llX (entry %d)",
@@ -2734,7 +3248,7 @@ void bt_driver_poll_step(void) {
     disconnect_test_poll(now_us);
     pairing_test_poll(now_us);
     bluetooth_check_poll(now_us);
-    switch_poll(now_us);
+    more_poll(now_us);
     for (int i = 0; i < BT_MAX_DEVICES; ++i) bt_check_silence(&s_devices[i], now_us);
 
     // Feature Report 0x05 request for factory IMU calibration and 0x01 -> 0x31 extended mode switch
@@ -2777,9 +3291,8 @@ void bt_driver_poll_step(void) {
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {
         BtDevice *dev = &s_devices[i];
         if (dev->vpad_slot >= 0 && (dev->connected || dev->away_since != 0)) {
-            // Without full reports a Switch Pro is quiet while a button or a stick is held
-            uint64_t quiet_us = dev->is_switch && !dev->sw_full ? SW_HOLD_US : 500000ULL;
-            if (!dev->connected || (now_us - dev->last_input_time > quiet_us)) {
+            const BtDevice *half = joycon_partner(dev); // one half alone does not play
+            if (!dev->connected || (half && !half->connected) || (bt_is_quiet(dev, now_us) && (!half || bt_is_quiet(half, now_us)))) {
                 dev->last_pad_data.buttons = 0;
                 dev->last_pad_data.leftStick.x = 128;
                 dev->last_pad_data.leftStick.y = 128;
@@ -2858,7 +3371,10 @@ void bt_driver_poll_step(void) {
                 }
 
                 pairing_test_event(ev_type, address);
-                if (ev_type == 0x18) switch_guard_connect(address);
+                if (ev_type == 0x18) {
+                    bt_link_event(address, buffer + pos);
+                    more_guard_connect(address);
+                }
                 if (ev_type == 0x18 || ev_type == 0x19) {
                     daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): kernel %s event (ev_type=0x%02X)",
                                (unsigned long long)address, ev_type == 0x19 ? "disconnect" : "connect", ev_type);
@@ -2874,7 +3390,10 @@ void bt_driver_poll_step(void) {
                         existing->output_unsupported = false;
                         existing->last_raw_len = 0;
                         existing->last_ev_type = ev_type;
-                        if (ev_type == 0x18) bt_link_diag_reset(existing);
+                        if (ev_type == 0x18) {
+                            bt_link_diag_reset(existing);
+                            bt_link_identify(existing);
+                        }
                         if (ev_type == 0x19 && existing->connected) {
                             bt_dev_mark_away(existing, now_us);
                         }
@@ -2952,29 +3471,60 @@ void bt_driver_poll_step(void) {
 }
 
 // -------------------------------------------------------------
-// Switch Pro Controller next to the DualSense (Issue #154)
+// Controllers of other brands next to the DualSense (Issue #154)
 // -------------------------------------------------------------
 // After Thrustmaster 044F:1000, which OneFamily gives to the DualSense, the same five checks accept a second vendor,
 // Guillemot 06F8, with two products in a row:
 //     cmp vid, 0x06F8 / jne refuse / add pid, 0x1FAF / cmp pid(16 bits), 2 / jb accept
-// Confirmed on a console with FW 9.00 by @MaCHeaMaRoBi. OneFamily writes 057E and -2009 there, so 057E:2009 is accepted
-// and the DualSense stays where it is. The place is looked for beside each place of the DualSense, never guessed. Below
-// 9.00 nobody has seen it: if it is not the same code, nothing is changed.
+// Confirmed on a console with FW 9.00 by @MaCHeaMaRoBi. OneFamily writes another vendor, its first product and how many
+// follow it, so one brand at a time is accepted and the DualSense stays where it is. Only the products that are registered
+// with the driver can connect. The place is looked for beside each place of the DualSense, never guessed. Below 9.00
+// nobody has seen it: if it is not the same code, nothing is changed.
 #define SECOND_PLACES    5
 #define SECOND_NEAR      0x30
-#define SECOND_VENDOR    0x06F8U
-#define SECOND_PRODUCT   0x1FAFU     // -0xE051
-#define SWITCH_VENDOR    0x057EU
-#define SWITCH_PRODUCT   0xDFF7U     // -0x2009, compared as 16 bits
+#define BRAND_COUNT      3
+
+typedef struct {
+    const char *name;
+    uint32_t vendor, first;     // first product
+    uint8_t count;
+    uint16_t products[8];       // registered in this order, one entry for each controller
+    const char *pending, *blocked, *proven; // files of the crash guard
+} Brand;
+
+static const Brand s_brands[BRAND_COUNT] = {
+    { .name = "original", .vendor = 0x06F8, .first = 0xE051, .count = 2 },
+    // 2006 and 2007 = Joy-Con, 2009 = Switch Pro
+    { .name = "Nintendo", .vendor = SWITCH_PRO_VID, .first = SWITCH_JOYCON_L_PID, .count = 4,
+      .products = { SWITCH_PRO_PID, SWITCH_JOYCON_L_PID, SWITCH_JOYCON_R_PID, SWITCH_PRO_PID, SWITCH_JOYCON_L_PID, SWITCH_JOYCON_R_PID, SWITCH_PRO_PID, SWITCH_PRO_PID },
+      .pending = "/data/onefamily/bt_nintendo.pending", .blocked = "/data/onefamily/bt_nintendo.blocked", .proven = "/data/onefamily/bt_nintendo.ok" },
+    // From the first Bluetooth firmware (02E0) to the later one (02FD)
+    { .name = "Xbox One", .vendor = XBOX_VID, .first = XBOXONE_PID_S_BT, .count = XBOXONE_PID_S_BT_NEW - XBOXONE_PID_S_BT + 1,
+      .products = { XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT, XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT, XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT, XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT },
+      .pending = "/data/onefamily/bt_xbox.pending", .blocked = "/data/onefamily/bt_xbox.blocked", .proven = "/data/onefamily/bt_xbox.ok" },
+};
+static int s_more_registered = 0;       // products of the brand that the driver knows
+
+static int brand_of_setting(void) {
+    int value = g_daemon_config.more_bluetooth;
+    return value == 3 ? BRAND_XBOX : value == 1 || value == 2 ? BRAND_NINTENDO : 0;
+}
+
+struct SecondEntry {
+    uint32_t vendor, product;           // values in the code. The product is negative, and compared as 16 bits
+    uint8_t count;
+};
 
 struct SecondRequest {
-    int restore;
+    uint32_t to;                        // BRAND_* to write, 0 = as it was
     uint32_t lock_off, unlock_off;
     uint32_t start, end;                // the code that may be read
     uint32_t first[SECOND_PLACES];      // vendor of the DualSense
+    struct SecondEntry entry[BRAND_COUNT];
     uint32_t vendor[SECOND_PLACES];     // Output
     uint32_t product[SECOND_PLACES];    // Output
-    uint32_t changed;                   // Output: places that already have the Switch Pro
+    uint32_t limit[SECOND_PLACES];      // Output: how many products
+    uint32_t now;                       // Output: BRAND_* that is there
     uint32_t wrong;                     // Output: 1 + place that is not as expected
 };
 
@@ -2985,39 +3535,46 @@ struct SecondArgs {
 
 // Only reads. All five places must be there once, and all in the same state.
 static int find_second_vendor(const uint8_t *base, struct SecondRequest *r) {
-    r->changed = 0;
+    uint32_t brand[SECOND_PLACES] = { 0 };
     for (uint32_t i = 0; i < SECOND_PLACES; ++i) {
         r->wrong = i + 1;
         uint32_t first = r->first[i], found = 0;
         if (first < r->start || r->end < 0x100 || first > r->end - 0x100) return 2;
         for (uint32_t v = first + 4; v < first + SECOND_NEAR; ++v) {
-            uint32_t vendor = code_u32(base + v);
-            if ((vendor != SECOND_VENDOR && vendor != SWITCH_VENDOR) || !aob_is_cmp_imm(base + v)) continue;
-            uint32_t want = vendor == SECOND_VENDOR ? SECOND_PRODUCT : SWITCH_PRODUCT;
+            uint32_t vendor = code_u32(base + v), k = 0;
+            while (k < BRAND_COUNT && r->entry[k].vendor != vendor) ++k;
+            if (k == BRAND_COUNT || !aob_is_cmp_imm(base + v)) continue;
             for (uint32_t p = v + 4; p < v + SECOND_NEAR; ++p) {
-                if (code_u32(base + p) != want) continue;
-                // cmp r16, 2 right after it
-                bool range = false;
+                if (code_u32(base + p) != r->entry[k].product) continue;
+                // cmp r16, count right after it
+                uint32_t limit = 0;
                 for (uint32_t c = p + 4; c < p + 0x14; ++c) {
-                    if (base[c] == 0x66 && base[c + 1] == 0x83 && (base[c + 2] & 0xF8) == 0xF8 && base[c + 3] == 2) range = true;
+                    if (base[c] == 0x66 && base[c + 1] == 0x83 && (base[c + 2] & 0xF8) == 0xF8 && base[c + 3] == r->entry[k].count) limit = c + 3;
                 }
-                if (!range) continue;
+                if (!limit) continue;
                 r->vendor[i] = v;
                 r->product[i] = p;
-                if (vendor == SWITCH_VENDOR) r->changed++;
+                r->limit[i] = limit;
+                brand[i] = k;
                 found++;
             }
         }
         if (found != 1) return 2;
     }
     r->wrong = 0;
-    return r->changed == 0 || r->changed == SECOND_PLACES ? 0 : 3;
+    r->now = brand[0];
+    for (uint32_t i = 1; i < SECOND_PLACES; ++i) {
+        if (brand[i] != brand[0]) return 3;
+    }
+    return 0;
 }
 
 static void write_second_vendor(uint8_t *base, const struct SecondRequest *r) {
+    const struct SecondEntry *to = &r->entry[r->to];
     for (uint32_t i = 0; i < SECOND_PLACES; ++i) {
-        *(volatile uint32_t*)(base + r->vendor[i]) = r->restore ? SECOND_VENDOR : SWITCH_VENDOR;
-        *(volatile uint32_t*)(base + r->product[i]) = r->restore ? SECOND_PRODUCT : SWITCH_PRODUCT;
+        *(volatile uint32_t*)(base + r->vendor[i]) = to->vendor;
+        *(volatile uint32_t*)(base + r->product[i]) = to->product;
+        *(volatile uint8_t*)(base + r->limit[i]) = to->count;
     }
 }
 
@@ -3028,6 +3585,7 @@ static int patch_second_vendor(void* thread, struct SecondArgs* args) {
     uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
     if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
     struct SecondRequest *r = args->request;
+    if (r->to >= BRAND_COUNT) return 22;
     int (*lock)(void) = r->lock_off ? (void*)(base + r->lock_off) : NULL;
     int (*unlock)(int) = r->unlock_off ? (void*)(base + r->unlock_off) : NULL;
     if (lock) {
@@ -3035,7 +3593,7 @@ static int patch_second_vendor(void* thread, struct SecondArgs* args) {
         if (rc) return rc;
     }
     int rc = find_second_vendor((const uint8_t*)base, r);
-    if (rc == 0 && r->changed != (r->restore ? 0U : (uint32_t)SECOND_PLACES)) {
+    if (rc == 0 && r->now != r->to) {
         uint64_t flags, cr0;
         __asm__ volatile("pushfq; popq %0; cli; mov %%cr0, %1" : "=r"(flags), "=r"(cr0) :: "memory");
         uint64_t writable = cr0 & ~(1UL << 16);
@@ -3047,11 +3605,14 @@ static int patch_second_vendor(void* thread, struct SecondArgs* args) {
     return rc;
 }
 
-static long switch_change_kernel(int restore) {
+static long more_change_kernel(int brand) {
     static struct SecondRequest req;
     memset(&req, 0, sizeof(req));
     if (s_allow_site_count < SECOND_PLACES) return 2;
-    req.restore = restore;
+    req.to = (uint32_t)brand;
+    for (int i = 0; i < BRAND_COUNT; ++i) {
+        req.entry[i] = (struct SecondEntry){ s_brands[i].vendor, (0x10000U - s_brands[i].first) & 0xFFFFU, s_brands[i].count };
+    }
     req.lock_off = s_discovered_lock;
     req.unlock_off = s_discovered_unlock;
     // Below 9.00 the places can be anywhere in the code, whose size the search has read
@@ -3061,102 +3622,105 @@ static long switch_change_kernel(int restore) {
     // The first of six (FW 13.52) is another check, which saves the keys of Low Energy controllers
     for (uint32_t i = 0; i < SECOND_PLACES; ++i) req.first[i] = s_allow_sites[s_allow_site_count - SECOND_PLACES + i];
     long rc = daemon_syscall(SYS_KEXEC, (long)patch_second_vendor, (long)&req, 0);
-    daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "Switch Pro BT: second vendor of the kernel (restore=%d) = %ld "
-               "(place %u not as expected, 0 = none), at 0x%X 0x%X 0x%X 0x%X 0x%X", restore, rc, req.wrong,
+    daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "More Bluetooth: second vendor of the kernel (%s) = %ld "
+               "(place %u not as expected, 0 = none), at 0x%X 0x%X 0x%X 0x%X 0x%X", s_brands[brand].name, rc, req.wrong,
                req.vendor[0], req.vendor[1], req.vendor[2], req.vendor[3], req.vendor[4]);
     return rc;
 }
 
-// Crash guard. The file is there for 30 s after the change of the kernel and after each new connection, until a Switch Pro
-// has worked for 30 s with this version. If it is still there at the start, the console stopped: the Switch Pro stays off
-// until it is turned off and on again in the settings, or OneFamily is updated.
-#define SWITCH_PENDING_FILE "/data/onefamily/switchpro.pending"
-#define SWITCH_BLOCKED_FILE "/data/onefamily/switchpro.blocked"
-#define SWITCH_PROVEN_FILE  "/data/onefamily/switchpro.ok"
-#define SWITCH_GUARD_US     30000000ULL
+// Crash guard, one for each brand. The file is there for 30 s after the change of the kernel and after each new connection,
+// until a controller of that brand has worked for 30 s with this version. If it is still there at the start, the console
+// stopped: the brand stays off until the setting is changed, or OneFamily is updated.
+#define MORE_GUARD_US     30000000ULL
 
-static bool switch_guard_arm(uint64_t address) {
-    if (marker_is(SWITCH_PROVEN_FILE, search_tag(s_current_fw_bcd))) return true;
-    if (!s_switch_guard_us && !write_marker(SWITCH_PENDING_FILE, search_tag(s_current_fw_bcd))) {
-        daemon_sys_unlink(SWITCH_PENDING_FILE);
+static bool more_guard_arm(uint64_t address) {
+    const char *tag = search_tag(s_current_fw_bcd);
+    if (marker_is(s_brands[s_more_brand].proven, tag)) return true;
+    if (!s_more_guard_us && !write_marker(s_brands[s_more_brand].pending, tag)) {
+        daemon_sys_unlink(s_brands[s_more_brand].pending);
         return false;
     }
-    s_switch_guard_us = daemon_sys_time_us();
-    s_switch_guard_address = address;
+    s_more_guard_us = daemon_sys_time_us();
+    s_more_guard_address = address;
     return true;
 }
 
-static void switch_guard_end(void) {
-    if (s_switch_guard_us) daemon_sys_unlink(SWITCH_PENDING_FILE);
-    s_switch_guard_us = 0;
+static void more_guard_end(void) {
+    if (s_more_guard_us) daemon_sys_unlink(s_brands[s_more_brand].pending);
+    s_more_guard_us = 0;
 }
 
 // The kernel accepted a controller: a DualSense that is already known is not a risk
-static void switch_guard_connect(uint64_t address) {
+static void more_guard_connect(uint64_t address) {
     const BtDevice *dev = bt_dev_find(address);
-    if (s_switch_state == SWITCH_ON && !(dev && !dev->is_switch && dev->last_input_time)) switch_guard_arm(address);
+    if (s_more_state == MORE_ON && !(dev && dev->kind == KIND_DUALSENSE && dev->vpad_slot >= 0)) more_guard_arm(address);
 }
 
-static void switch_start(void) {
+static void more_start(void) {
     static bool s_checked = false;
     const char *tag = search_tag(s_current_fw_bcd);
-    if (!s_checked) {
-        s_checked = true;
-        if (ext_marker_exists(SWITCH_PENDING_FILE)) {
-            write_marker(SWITCH_BLOCKED_FILE, tag);
-            daemon_sys_unlink(SWITCH_PENDING_FILE);
-            daemon_log(LOG_LEVEL_WARN, "Switch Pro BT: OneFamily or the console stopped with it, it stays off");
-            if (g_daemon_config.switch_pro_bluetooth) daemon_notify("OneFamily: Switch Pro by Bluetooth is off after a crash");
+    int wanted = brand_of_setting();
+    s_more_setting = g_daemon_config.more_bluetooth;
+    for (int i = 1; i < BRAND_COUNT; ++i) {
+        const Brand *brand = &s_brands[i];
+        if (!s_checked && ext_marker_exists(brand->pending)) {
+            write_marker(brand->blocked, tag);
+            daemon_sys_unlink(brand->pending);
+            daemon_log(LOG_LEVEL_WARN, "More Bluetooth: OneFamily or the console stopped with %s, it stays off", brand->name);
+            if (i == wanted) daemon_notify("OneFamily: %s by Bluetooth is off after a crash", brand->name);
         }
+        if (i != wanted && ext_marker_exists(brand->blocked)) daemon_sys_unlink(brand->blocked);
     }
-    if (!g_daemon_config.switch_pro_bluetooth) {
-        if (ext_marker_exists(SWITCH_BLOCKED_FILE)) daemon_sys_unlink(SWITCH_BLOCKED_FILE);
-        s_switch_state = SWITCH_OFF;
+    s_checked = true;
+    s_more_state = MORE_OFF;
+    if (!wanted) return;
+    s_more_brand = wanted;
+    const Brand *brand = &s_brands[wanted];
+    if (marker_is(brand->blocked, tag)) {
+        s_more_state = MORE_CRASHED;
+        daemon_log(LOG_LEVEL_WARN, "More Bluetooth: %s is off after a crash. Turn more_bluetooth off and on to try again", brand->name);
         return;
     }
-    if (marker_is(SWITCH_BLOCKED_FILE, tag)) {
-        s_switch_state = SWITCH_CRASHED;
-        daemon_log(LOG_LEVEL_WARN, "Switch Pro BT: off after a crash. Turn switch_pro_bluetooth off and on to try again");
+    s_more_state = MORE_FAILED;
+    if (!more_guard_arm(0)) {
+        daemon_log(LOG_LEVEL_WARN, "More Bluetooth: the crash guard cannot be written, it stays off");
         return;
     }
-    s_switch_state = SWITCH_FAILED;
-    if (!switch_guard_arm(0)) {
-        daemon_log(LOG_LEVEL_WARN, "Switch Pro BT: the crash guard cannot be written, it stays off");
-        return;
-    }
-    long rc = switch_change_kernel(0);
+    long rc = more_change_kernel(wanted);
     if (rc != 0) {
-        if (rc == 2 || rc == 3) s_switch_state = SWITCH_MISSING; // nothing was changed
-        switch_guard_end();
+        if (rc == 2 || rc == 3) s_more_state = MORE_MISSING; // nothing was changed
+        more_guard_end();
         return;
     }
-    while (s_switch_reg_count < BT_MAX_DEVICES && bt_register_pair(SWITCH_PRO_VID, SWITCH_PRO_PID, "switch pro") == 0) ++s_switch_reg_count;
-    if (!s_switch_reg_count) {
-        switch_change_kernel(1);
-        switch_guard_end();
+    // One entry for each controller, as for the DualSense. If the table is full, the first ones are the important ones
+    while (s_more_registered < 8 && bt_register_pair((uint16_t)brand->vendor, brand->products[s_more_registered], brand->name) == 0) ++s_more_registered;
+    if (!s_more_registered) {
+        more_change_kernel(0);
+        more_guard_end();
         return;
     }
-    s_switch_state = SWITCH_ON;
-    daemon_log(LOG_LEVEL_INFO, "Switch Pro BT: ready (%d entries)", s_switch_reg_count);
+    s_more_state = MORE_ON;
+    daemon_log(LOG_LEVEL_INFO, "More Bluetooth: %s ready (%d entries)", brand->name, s_more_registered);
 }
 
-static void switch_stop(void) {
-    if (s_switch_state == SWITCH_ON) {
+static void more_stop(void) {
+    if (s_more_state == MORE_ON) {
+        const Brand *brand = &s_brands[s_more_brand];
         for (int i = 0; i < BT_MAX_DEVICES; ++i) {
-            if (s_devices[i].is_switch) bt_dev_release(&s_devices[i]);
+            if (s_devices[i].kind != KIND_DUALSENSE) bt_dev_release(&s_devices[i]);
         }
-        for (; s_switch_reg_count > 0; --s_switch_reg_count) bt_unregister_pair(SWITCH_PRO_VID, SWITCH_PRO_PID);
-        switch_change_kernel(1);
+        while (s_more_registered > 0) bt_unregister_pair((uint16_t)brand->vendor, brand->products[--s_more_registered]);
+        more_change_kernel(0);
     }
-    s_switch_state = SWITCH_OFF;
-    switch_guard_end();
+    s_more_state = MORE_OFF;
+    more_guard_end();
 }
 
-static void switch_poll(uint64_t now_us) {
-    if (s_switch_guard_us && now_us - s_switch_guard_us >= SWITCH_GUARD_US) {
-        const BtDevice *dev = bt_dev_find(s_switch_guard_address);
-        if (dev && dev->is_switch && dev->connected) write_marker(SWITCH_PROVEN_FILE, search_tag(s_current_fw_bcd));
-        switch_guard_end();
+static void more_poll(uint64_t now_us) {
+    if (s_more_guard_us && now_us - s_more_guard_us >= MORE_GUARD_US) {
+        const BtDevice *dev = bt_dev_find(s_more_guard_address);
+        if (dev && dev->kind != KIND_DUALSENSE && dev->connected) write_marker(s_brands[s_more_brand].proven, search_tag(s_current_fw_bcd));
+        more_guard_end();
     }
     for (int i = 0; i < BT_MAX_DEVICES; ++i) switch_setup(&s_devices[i], now_us);
 }
@@ -3307,7 +3871,7 @@ static int bt_driver_start(void) {
     }
 
     s_bt_registered = true;
-    switch_start();
+    more_start();
 
     s_bt_running = true;
     s_bt_supported = true;
@@ -3344,7 +3908,7 @@ void bt_driver_shutdown(void) {
     s_spk_address = 0; // releasing the devices below restores their capacity
 
     if (s_bt_registered && s_bt_fd >= 0) {
-        switch_stop();
+        more_stop();
         for (int i = 0; i < s_bt_reg_count; ++i) {
             bt_unregister_pair(SONY_VID, SONY_DUALSENSE_PID);
         }
@@ -3513,8 +4077,14 @@ static void bt_fill_effect_state(uint8_t *state, BtDevice *dev, uint8_t large, u
 
 static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, const uint8_t color[3]) {
     if (!dev || !dev->connected || s_bt_fd < 0 || !dev->address) return;
-    if (dev->is_switch) {
+    if (dev->kind == KIND_XBOX) {
+        xbox_send_rumble(dev, large, small);
+        return;
+    }
+    if (dev->kind == KIND_NINTENDO) {
+        BtDevice *half = joycon_partner(dev);
         switch_send_rumble(dev, large, small);
+        if (half) switch_send_rumble(half, large, small);
         return;
     }
     if (g_daemon_config.dualsense_bt_mode == 0 || dev->output_unsupported || !dev->capacity_patched) return;
@@ -3774,7 +4344,7 @@ static void speaker_test_start(uint64_t now_us) {
 
     BtDevice *dev = NULL;
     for (int i = 0; i < BT_MAX_DEVICES && !dev; ++i) {
-        if (s_devices[i].address && s_devices[i].connected && !s_devices[i].is_switch) dev = &s_devices[i];
+        if (s_devices[i].address && s_devices[i].connected && s_devices[i].kind == KIND_DUALSENSE) dev = &s_devices[i];
     }
     if (!dev || !ext_marker_exists(SPK_REQUEST_FILE)) return;
     // Removed before anything else, so a crash can never repeat the test at the next start
@@ -4911,12 +5481,14 @@ void bt_driver_send_rumble(uint8_t large, uint8_t small, const uint8_t color[3])
 void bt_driver_refresh_settings(void) {
     usb_driver_load_remap_for_bt();
     ext_guard_refresh();
-    // The Switch Pro is turned on or off without a restart
-    if (s_bt_running && s_bt_fd >= 0 && (g_daemon_config.switch_pro_bluetooth != 0) != (s_switch_state != SWITCH_OFF)) {
-        if (g_daemon_config.switch_pro_bluetooth) switch_start();
-        else {
-            switch_stop();
-            switch_start(); // a later try is allowed again
+    // The other brands are turned on and off without a restart. Another choice is also a new try after a crash
+    if (s_bt_running && s_bt_fd >= 0 && g_daemon_config.more_bluetooth != s_more_setting) {
+        if (s_more_state == MORE_ON && brand_of_setting() == s_more_brand) {
+            s_more_setting = g_daemon_config.more_bluetooth; // only with or without commands
+        } else {
+            more_stop();
+            if (s_more_brand) daemon_sys_unlink(s_brands[s_more_brand].blocked);
+            more_start();
         }
     }
     if (experimental_extended_enabled() && s_derived_ctx_off) {

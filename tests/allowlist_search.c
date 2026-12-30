@@ -41,7 +41,7 @@ int daemon_sys_close(int fd) { return 0; }
 int daemon_sys_write(int fd, const void *b, size_t n) { if (fd >= 10) { assert(n < 64); memcpy(files[fd - 10].text, b, n); files[fd - 10].size = (int)n; synced = 0; } return (int)n; }
 int daemon_sys_read(int fd, void *b, size_t n) { if (fd < 10) return -35; memcpy(b, files[fd - 10].text, files[fd - 10].size); return files[fd - 10].size; }
 void usb_driver_load_remap_for_bt(void) {}
-void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t pid) {}
+void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t vid, uint16_t pid) {}
 long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { return 0; }
 int daemon_kernel_get_handle(void) { return 1; }
 int daemon_kernel_load_start_module(const char *p, int *h) { return -1; }

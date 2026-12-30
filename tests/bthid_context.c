@@ -41,7 +41,7 @@ int daemon_sys_write(int fd, const void *b, size_t n) {
 }
 int daemon_sys_unlink(const char *p) { bool *m = marker(p); if (m) *m = false; return 0; }
 void usb_driver_load_remap_for_bt(void) {}
-void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t pid) {}
+void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t vid, uint16_t pid) {}
 int daemon_sys_read(int fd, void *b, size_t n) { return -35; }
 long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { return 0; }
 int daemon_kernel_get_handle(void) { return 1; }

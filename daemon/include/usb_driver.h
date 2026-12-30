@@ -35,6 +35,6 @@ void usb_driver_send_rumble_slot(int slot, uint8_t large_motor, uint8_t small_mo
 void usb_driver_reload_remap(void);
 void usb_driver_load_remap_for_bt(void);
 // pid 0 = the model is not known (Safe mode)
-void usb_driver_apply_bt_remap(OrbisPadData* ds4, uint16_t pid);
+void usb_driver_apply_bt_remap(OrbisPadData* ds4, uint16_t vid, uint16_t pid);
 
 #endif // DAEMON_USB_DRIVER_H

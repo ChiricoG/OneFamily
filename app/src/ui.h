@@ -251,6 +251,7 @@ private:
     void render_controllers(Scene2D* scene, const ControllersView& view);
     void render_kbm(Scene2D* scene, const ControllersView& view, int leaveFrames);
     void render_keys(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData, int leaveFrames);
+    void render_grip_help(Scene2D* scene, int x, int y, int w);
     void render_silent_help(Scene2D* scene, int x, int y, int w, bool certain);
     void render_buttons(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData, int leaveFrames);
     void render_dialog(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData);

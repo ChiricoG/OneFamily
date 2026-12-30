@@ -138,7 +138,7 @@ int main(int argc, char** argv) {
     ui.set_health(running());
 
     // Settings
-    for (int option = 2; option >= 0; option--) { cfg.switch_bluetooth = option; SHOW(TAB_SETTINGS, 5, 0, pad, NULL, empty, option == 1 ? "settings_switch_on" : option ? "settings_switch_basic" : "settings_switch_off"); }
+    for (int option = 3; option >= 0; option--) { cfg.more_bluetooth = option; SHOW(TAB_SETTINGS, 5, 0, pad, NULL, empty, ("settings_bluetooth" + std::to_string(option)).c_str()); }
     SHOW(TAB_SETTINGS, 0, 0, pad, NULL, empty, "settings_top");
     cfg.back_button_index = 1; up.m_state = UPDATER_UPDATE_AVAILABLE;
     SHOW(TAB_SETTINGS, 8, 100, pad, "Settings saved & active!", empty, "settings_bottom_toast_update");
@@ -217,6 +217,22 @@ int main(int argc, char** argv) {
         PadStatus s = sw, d = ds; s.name = "Switch Pro Controller"; s.vid = 0x057E; s.pid = 0x2009; s.bluetooth = s.motion = s.vibration = true; s.battery = 75; s.slot = s.player = 1; d.slot = d.player = 2;
         PadCard c; c.pad = s; v.cards.push_back(c); c.pad = d; v.cards.push_back(c);
         SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, "controllers_switch_bluetooth");
+        // Joy-Con: together, sideways, and not chosen yet. Xbox One S
+        PadStatus pair = s, one = s, wait = s, x = xbox; ControllersView j; HidStatus normal;
+        pair.type = "joycon_pair"; pair.name = "Joy-Con (left + right)"; pair.pid = 0x200E; pair.slot = pair.player = 2; pair.user = "User 2";
+        one.type = "joycon_left"; one.name = "Joy-Con (left), sideways"; one.pid = 0x2006; one.slot = one.player = 3; one.user = "User 3"; one.battery = 50;
+        wait.type = "joycon_wait"; wait.name = "Joy-Con (right)"; wait.pid = 0x2006; wait.slot = wait.player = 0; wait.user = "";
+        d.slot = d.player = 1;
+        for (const PadStatus& p : { d, pair, one, wait }) { c.pad = p; j.cards.push_back(c); }
+        for (j.selected = 1; j.selected < 4; j.selected++) SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, j, ("controllers_joycon" + std::to_string(j.selected)).c_str());
+        x.name = "Xbox One S Controller"; x.vid = 0x045E; x.pid = 0x02E0; x.bluetooth = x.vibration = true; x.battery = 65; x.slot = x.player = 2; x.user = "User 2"; x.extras = "";
+        ControllersView e; e.selected = 1; c.pad = d; e.cards.push_back(c); c.pad = x; e.cards.push_back(c);
+        SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, e, "controllers_xbox_bluetooth");
+        ControllersView b; b.page = ControllersView::BUTTONS;
+        for (const char* type : { "joycon_left", "joycon_right", "joycon_pair" }) {
+            one.type = type; one.name = !strcmp(type, "joycon_pair") ? "Joy-Con (left + right)" : !strcmp(type, "joycon_left") ? "Joy-Con (left), sideways" : "Joy-Con (right), sideways";
+            b.pad = one; b.profile = ButtonProfile(); b.profile.load(one, normal); SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, b, (std::string("buttons_") + type).c_str());
+        }
     }
     HidStatus crowded; crowded.guide_action = 0; crowded.back_touchpad = true;
     view.pad = sw; view.profile.load(sw, crowded); view.row = 11; // three buttons click the touchpad
@@ -412,14 +428,15 @@ int main(int argc, char** argv) {
         if (search == 4) { page.view.row = 2; DSHOW("diagnostics_search"); page.view.row = 0; }
     }
     pads.status.bluetooth_ready = 1; pads.status.bluetooth_search = 0;
-    cfg.switch_bluetooth = 1; page.firmware = pads.status.fw_bcd = 0x0900; pads.status.extended_verified = 1;
-    for (int state = -1; state <= 4; state++) { // Switch Pro by Bluetooth
-        pads.status.switch_bluetooth = state;
+    cfg.more_bluetooth = 1; page.firmware = pads.status.fw_bcd = 0x0900; pads.status.extended_verified = 1;
+    for (int state = -1; state <= 9; state++) { // another brand by Bluetooth: Nintendo, then Xbox One
+        cfg.more_bluetooth = state < 5 ? 1 : 3;
+        pads.status.more_bluetooth = state < 5 ? state : state - 5;
         PADS(ds, xbox); ALL_ROWS();
         pads.cards.clear(); pads.status.pads.clear(); ALL_ROWS();
-        if (state == 1 || state == 3) { page.view.row = 4; DSHOW(state == 1 ? "diagnostics_switch_ready" : "diagnostics_switch_crash"); page.view.row = 0; }
+        if (state == 1 || state == 3 || state == 7) { page.view.row = 4; DSHOW(state == 1 ? "diagnostics_nintendo_ready" : state == 3 ? "diagnostics_nintendo_crash" : "diagnostics_xbox_missing"); page.view.row = 0; }
     }
-    cfg.switch_bluetooth = 0;
+    cfg.more_bluetooth = 0;
     page.checking = true; page.view.logPath.clear(); ALL_ROWS(); page.shownFrames = 1; ALL_ROWS();
     (void)!system(("rm -rf '" + g_root + "'").c_str());
     }

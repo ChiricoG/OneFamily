@@ -334,7 +334,7 @@ int main() {
                 } else if (selectedCard == 4) {
                     cfg.switch_index ^= 1; changed = true;
                 } else if (selectedCard == 5) {
-                    if (cfg.switch_bluetooth > 0) { cfg.switch_bluetooth--; changed = true; }
+                    if (cfg.more_bluetooth > 0) { cfg.more_bluetooth--; changed = true; }
                 } else if (selectedCard == 6) {
                     cfg.notifications_index ^= 1; changed = true;
                 } else if (selectedCard == 7) {
@@ -366,8 +366,8 @@ int main() {
                 } else if (selectedCard == 4) {
                     cfg.switch_index ^= 1; changed = true;
                 } else if (selectedCard == 5) {
-                    if (cfg.switch_bluetooth < (int)ConfigManager::SWITCH_BT_OPTIONS.size() - 1) {
-                        cfg.switch_bluetooth++; changed = true;
+                    if (cfg.more_bluetooth < (int)ConfigManager::MORE_BT_OPTIONS.size() - 1) {
+                        cfg.more_bluetooth++; changed = true;
                     }
                 } else if (selectedCard == 6) {
                     cfg.notifications_index ^= 1; changed = true;

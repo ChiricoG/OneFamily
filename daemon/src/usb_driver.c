@@ -329,12 +329,17 @@ static const RemapButtonDef s_extra_btns[] = {
     { "fn_right",   DS4_EXTRA_FN_RIGHT }
 };
 
-// Bluetooth: DualSense, DualSense Edge, Switch Pro
+// Bluetooth: DualSense, DualSense Edge, then the controllers of other brands
 static struct {
     ButtonRemapRule rules[MAX_REMAP_RULES];
     int count;
     bool exists;
-} s_bt_remap, s_bt_edge_remap, s_bt_switch_remap;
+} s_bt_remap, s_bt_edge_remap, s_bt_more_remap[4];
+
+// One Joy-Con has the file of the left one on both sides, a pair the file of the charging grip. bt_driver_app_pads() tells the app
+static const struct { uint16_t vid, pid; } s_bt_more[4] = {
+    { SWITCH_PRO_VID, SWITCH_PRO_PID }, { SWITCH_PRO_VID, SWITCH_JOYCON_L_PID }, { SWITCH_PRO_VID, SWITCH_JOYCON_GRIP_PID }, { XBOX_VID, XBOXONE_PID_S_BT }
+};
 
 static bool remap_str_eq(const char* a, const char* b) {
     if (!a || !b) return false;
@@ -469,7 +474,9 @@ static void load_controller_remap_ini(uint16_t vid, uint16_t pid) {
 void usb_driver_load_remap_for_bt(void) {
     s_bt_remap.exists = load_controller_remap_ini_into(0x054C, SONY_DUALSENSE_PID, s_bt_remap.rules, &s_bt_remap.count);
     s_bt_edge_remap.exists = load_controller_remap_ini_into(0x054C, SONY_DUALSENSE_EDGE_PID, s_bt_edge_remap.rules, &s_bt_edge_remap.count);
-    s_bt_switch_remap.exists = load_controller_remap_ini_into(SWITCH_PRO_VID, SWITCH_PRO_PID, s_bt_switch_remap.rules, &s_bt_switch_remap.count);
+    for (int i = 0; i < 4; i++) {
+        s_bt_more_remap[i].exists = load_controller_remap_ini_into(s_bt_more[i].vid, s_bt_more[i].pid, s_bt_more_remap[i].rules, &s_bt_more_remap[i].count);
+    }
 }
 
 // All rules see the original state, so two buttons can be swapped. L2/R2 are analog too: the value has to
@@ -497,10 +504,11 @@ static void apply_remap_rules(const ButtonRemapRule *rules, int count, OrbisPadD
 }
 
 // ButtonProfile::load() of the Companion App makes the same choice.
-void usb_driver_apply_bt_remap(OrbisPadData* ds4, uint16_t pid) {
+void usb_driver_apply_bt_remap(OrbisPadData* ds4, uint16_t vid, uint16_t pid) {
     if (!ds4) return;
-    if (pid == SWITCH_PRO_PID) {
-        apply_remap_rules(s_bt_switch_remap.rules, s_bt_switch_remap.count, ds4);
+    for (int i = 0; i < 4; i++) {
+        if (s_bt_more[i].vid != vid || s_bt_more[i].pid != pid) continue;
+        apply_remap_rules(s_bt_more_remap[i].rules, s_bt_more_remap[i].count, ds4);
         return;
     }
     bool edge = false;

@@ -105,9 +105,11 @@ static inline int xboxone_share_pressed(const uint8_t *report, int len, uint16_t
 /*
  * Known Xbox One Controller Product IDs (VID is always 0x045E)
  */
+#define XBOX_VID                0x045E
 #define XBOXONE_PID_ORIGINAL    0x02D1  // Original Xbox One controller
 #define XBOXONE_PID_S_USB       0x02EA  // Xbox One S controller (USB)
-#define XBOXONE_PID_S_BT        0x02E0  // Xbox One S controller (Bluetooth)
+#define XBOXONE_PID_S_BT        0x02E0  // Xbox One S controller (Bluetooth), first firmware. Other brands copy it
+#define XBOXONE_PID_S_BT_NEW    0x02FD  // Xbox One S controller (Bluetooth), firmware 3 and 4
 #define XBOXONE_PID_ELITE       0x02E3  // Xbox Elite controller
 #define XBOXONE_PID_ELITE2      0x0B00  // Xbox Elite 2 controller
 #define XBOXONE_PID_ADAPTIVE    0x0B0A  // Xbox Adaptive controller
