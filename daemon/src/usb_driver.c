@@ -1557,6 +1557,7 @@ static int scan_and_open(void) {
                     g_dev_handle = h;
                     g_cur_dev = dev;
                     get_device_location(dev, &s_usb->bus, &s_usb->address);
+                    translator_motion_reset();
                     g_claimed_interface = det.interface_num;
                     g_usb_state.connected = true;
                     g_usb_state.vid = desc.idVendor;
@@ -2460,6 +2461,14 @@ static void check_ds4_format(const uint8_t *rx, int len) {
     g_usb_state.type = CONTROLLER_GENERIC_HID;
 }
 
+static void log_motion_drift(void) {
+    int drift[3];
+    if (translator_motion_news(drift)) {
+        daemon_log(LOG_LEVEL_INFO, "Controller 0x%04X:0x%04X: motion drift corrected (x=%d y=%d z=%d, 1000 = 1 deg/s)",
+                   g_usb_state.vid, g_usb_state.pid, drift[0], drift[1], drift[2]);
+    }
+}
+
 static void poll_controller(int active);
 
 void usb_driver_poll_step(void) {
@@ -2790,6 +2799,7 @@ static void poll_controller(int active) {
                     sw_ptr = &sw_pkt;
                 }
                 translator_convert_switch_pro(sw_ptr, &ds4, &s_trans_cfg);
+                log_motion_drift();
 
                 if (ds4.buttons != s_last_sw_btn) {
                     s_last_sw_btn = ds4.buttons;
@@ -2898,6 +2908,7 @@ static void poll_controller(int active) {
 
             if (ds4_report) {
                 translator_convert_ds4(ds4_report, &ds4, &s_trans_cfg);
+                log_motion_drift();
                 handle_pad_input_and_send(&ds4);
             }
         } else if (g_usb_state.type == CONTROLLER_GENERIC_HID && transferred > 0) {

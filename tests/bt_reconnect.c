@@ -83,7 +83,31 @@ static void restart(void) {
     assert(bt_driver_init() == 0 && registered == 5);
 }
 
+// Extended mode: the drift of the motion sensors is corrected after 2 seconds on a table, and kept after a reconnect
+static void test_motion_drift(void) {
+    static BtDevice d;
+    OrbisPadData pad;
+    uint8_t r[78] = { 0x31 };
+    bt_device_init_entry(&d);
+    d.address = PAD_A;
+    r[19] = 50;                 // gyro Y: 50 = 3.05 deg/s
+    r[26] = 0x20;               // accel Y: 8192 = 1 g
+    int lines = count("motion drift corrected");
+    for (int i = 0; i < 1500; i++, now += 4000) {
+        d.last_input_time = now;
+        extended_sample(&d, &pad, r, 0.004f);
+        if (i == 400) assert(pad.acell.y > 0.05f && pad.vel.y == 1.0f);
+    }
+    assert(pad.acell.y < 0.0001f && pad.acell.y > -0.0001f);
+    assert(count("motion drift corrected") == lines + 1 && count("(x=0 y=305"));
+    now += 60000000;
+    d.last_input_time = now;
+    extended_sample(&d, &pad, r, 0);
+    assert(pad.acell.y < 0.0001f && pad.acell.y > -0.0001f);
+}
+
 int main(void) {
+    test_motion_drift();
     setvbuf(stdout, NULL, _IONBF, 0);
     g_daemon_config.dualsense_bt_mode = 1; g_daemon_config.trigger_threshold = 30; g_daemon_config.guide_action = 2;
 

@@ -15,6 +15,28 @@ void translator_select(int device) {
     s_device = (device >= 0 && device < USB_MAX_CONTROLLERS) ? device : 0;
 }
 
+// Motion sensors of each USB controller
+static struct {
+    MotionFusionState fusion;
+    MotionBias bias;
+    bool  fusion_ready;
+    bool  news;
+    bool  have_last;      // Switch only: last valid sample
+    float last_gyro[3];
+    float last_accel[3];
+} s_motion[USB_MAX_CONTROLLERS];
+
+void translator_motion_reset(void) {
+    memset(&s_motion[s_device], 0, sizeof(s_motion[s_device]));
+}
+
+bool translator_motion_news(int drift[3]) {
+    if (!s_motion[s_device].news) return false;
+    s_motion[s_device].news = false;
+    for (int i = 0; i < 3; i++) drift[i] = motion_bias_mdps(&s_motion[s_device].bias, i);
+    return true;
+}
+
 /*
  * Initialize translator with default configuration
  */
@@ -796,14 +818,7 @@ void translator_convert_switch_pro(const SwitchFullReport* sw, OrbisPadData* ds4
     ds4->vel.y = 0.0f;
     ds4->vel.z = 1.0f;
 
-    static struct {
-        MotionFusionState fusion;
-        bool  fusion_ready;
-        bool  have_last;
-        float last_gyro[3];
-        float last_accel[3];
-    } s_sw_state[USB_MAX_CONTROLLERS], *sw_state;
-    sw_state = &s_sw_state[s_device];
+    __typeof__(&s_motion[0]) sw_state = &s_motion[s_device];
     if (!sw_state->fusion_ready) {
         motion_fusion_reset(&sw_state->fusion);
         sw_state->fusion_ready = true;
@@ -846,6 +861,9 @@ void translator_convert_switch_pro(const SwitchFullReport* sw, OrbisPadData* ds4
             for (int i = 0; i < 3; i++) {
                 sw_gyro[i]  *= inv;
                 sw_accel[i] *= inv;
+            }
+            if (motion_bias_update(&sw_state->bias, sw_gyro, sw_accel, sceKernelGetProcessTime())) sw_state->news = true;
+            for (int i = 0; i < 3; i++) {
                 sw_state->last_gyro[i]  = sw_gyro[i];
                 sw_state->last_accel[i] = sw_accel[i];
             }
@@ -1428,11 +1446,7 @@ void translator_convert_ds4(const DS4Report* rpt, OrbisPadData* ds4, const Trans
 
     // Motion data (gyro scaled from +/-2000 deg/s full scale to rad/s, accel scaled by 8192 LSB/g)
     const float k_ds4_gyro_scale = (2000.0f * 0.01745329252f) / 32768.0f;
-    static struct {
-        MotionFusionState fusion;
-        bool fusion_ready;
-    } s_ds4_state[USB_MAX_CONTROLLERS], *ds4_state;
-    ds4_state = &s_ds4_state[s_device];
+    __typeof__(&s_motion[0]) ds4_state = &s_motion[s_device];
     if (!ds4_state->fusion_ready) {
         motion_fusion_reset(&ds4_state->fusion);
         ds4_state->fusion_ready = true;
@@ -1445,15 +1459,17 @@ void translator_convert_ds4(const DS4Report* rpt, OrbisPadData* ds4, const Trans
     if (is_valid_imu_sample(rpt->accel[0], rpt->accel[1], rpt->accel[2],
                             rpt->gyro[0], rpt->gyro[1], rpt->gyro[2])) {
         // In Sony ScePadData: offset 0x20 'vel' is acceleration, offset 0x2C 'acell' is angularVelocity
-        ds4->acell.x = (float)rpt->gyro[0] * k_ds4_gyro_scale;
-        ds4->acell.y = (float)rpt->gyro[1] * k_ds4_gyro_scale;
-        ds4->acell.z = (float)rpt->gyro[2] * k_ds4_gyro_scale;
         ds4->vel.x = (float)rpt->accel[0] / 8192.0f;
         ds4->vel.y = (float)rpt->accel[1] / 8192.0f;
         ds4->vel.z = (float)rpt->accel[2] / 8192.0f;
 
-        float ds4_gyro[3]  = { ds4->acell.x, ds4->acell.y, ds4->acell.z };
+        float ds4_gyro[3]  = { (float)rpt->gyro[0] * k_ds4_gyro_scale, (float)rpt->gyro[1] * k_ds4_gyro_scale,
+                               (float)rpt->gyro[2] * k_ds4_gyro_scale };
         float ds4_accel[3] = { ds4->vel.x, ds4->vel.y, ds4->vel.z };
+        if (motion_bias_update(&ds4_state->bias, ds4_gyro, ds4_accel, sceKernelGetProcessTime())) ds4_state->news = true;
+        ds4->acell.x = ds4_gyro[0];
+        ds4->acell.y = ds4_gyro[1];
+        ds4->acell.z = ds4_gyro[2];
         motion_fusion_update(&ds4_state->fusion, ds4_gyro, ds4_accel, sceKernelGetProcessTime());
         ds4->quat.x = ds4_state->fusion.q[0];
         ds4->quat.y = ds4_state->fusion.q[1];

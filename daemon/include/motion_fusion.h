@@ -1,9 +1,9 @@
 /*
- * Orientation quaternion fusion for USB controllers (DualShock 4 mode, Switch Pro).
+ * Motion sensors: drift correction for all controllers, and orientation quaternion fusion
+ * for USB controllers (DualShock 4 mode, Switch Pro).
  *
- * Complementary filter with the same math as extended_sample() in bt_driver.c
- * (DualSense Bluetooth path). The Bluetooth path keeps its own copy on purpose:
- * it is covered by the anti-regression rules and must stay untouched.
+ * The fusion is a complementary filter with the same math as extended_sample() in bt_driver.c
+ * (DualSense Bluetooth path), which keeps its own copy on purpose.
  *
  * Inputs are expressed in the PlayStation frame: gyro in rad/s, accel in g.
  * Header-only (static inline) so no build script change is needed.
@@ -88,6 +88,80 @@ static inline void motion_fusion_update(MotionFusionState* s,
         s->q[2] /= norm;
         s->q[3] /= norm;
     }
+}
+
+/*
+ * Drift correction. A gyroscope reports a small rotation also when it does not move, and in games
+ * the aim moves by itself. While the controller lies still this error is measured, and then it is
+ * subtracted from every sample. A hand never holds a controller this still.
+ */
+#define MOTION_DPS              0.01745329252f        /* 1 deg/s in rad/s */
+#define MOTION_STILL_GYRO       (1.5f * MOTION_DPS)   /* highest - lowest value of an axis */
+#define MOTION_STILL_ACCEL      0.04f                 /* the same, in g */
+#define MOTION_BIAS_MAX         (10.0f * MOTION_DPS)  /* more is a real movement or a broken sensor */
+#define MOTION_BIAS_STEP        (1.5f * MOTION_DPS)   /* a larger change needs more time */
+#define MOTION_STILL_US         2000000ULL
+#define MOTION_STILL_LONG_US    6000000ULL
+#define MOTION_STILL_SAMPLES    50
+
+typedef struct {
+    float    bias[3];     /* rad/s, 0 until the controller lies still for the first time */
+    bool     ready;
+    float    logged[3];
+    float    sum[3], low[6], high[6];
+    unsigned count;       /* samples since the controller is still */
+    uint64_t start_us, last_us;
+} MotionBias;
+
+/* Corrects gyro. Returns true when the correction is new or clearly different, to write it in the log. */
+static inline bool motion_bias_update(MotionBias* b, float gyro[3], const float accel[3], uint64_t now_us) {
+    bool news = false, still = b->count > 0 && now_us >= b->last_us && now_us - b->last_us <= 100000ULL;
+    const float v[6] = { gyro[0], gyro[1], gyro[2], accel[0], accel[1], accel[2] };
+
+    for (int i = 0; i < 6 && still; i++) {
+        float low = v[i] < b->low[i] ? v[i] : b->low[i], high = v[i] > b->high[i] ? v[i] : b->high[i];
+        still = high - low <= (i < 3 ? MOTION_STILL_GYRO : MOTION_STILL_ACCEL);
+        b->low[i] = low;
+        b->high[i] = high;
+    }
+    if (!still) {
+        b->count = 0;
+        b->start_us = now_us;
+        for (int i = 0; i < 6; i++) b->low[i] = b->high[i] = v[i];
+        for (int i = 0; i < 3; i++) b->sum[i] = 0.0f;
+    }
+    b->last_us = now_us;
+    b->count++;
+    for (int i = 0; i < 3; i++) b->sum[i] += gyro[i];
+
+    uint64_t time = now_us - b->start_us;
+    if (time >= MOTION_STILL_US && b->count >= MOTION_STILL_SAMPLES) {
+        float mean[3];
+        bool valid = true, far = false;
+        for (int i = 0; i < 3; i++) {
+            mean[i] = b->sum[i] / (float)b->count;
+            float change = mean[i] - b->bias[i];
+            if (mean[i] > MOTION_BIAS_MAX || mean[i] < -MOTION_BIAS_MAX) valid = false;
+            if (b->ready && (change > MOTION_BIAS_STEP || change < -MOTION_BIAS_STEP)) far = true;
+        }
+        if (!far || time >= MOTION_STILL_LONG_US) {
+            for (int i = 0; i < 3 && valid; i++) {
+                float change = mean[i] - b->logged[i];
+                if (!b->ready || change > 0.3f * MOTION_DPS || change < -0.3f * MOTION_DPS) news = true;
+                b->bias[i] = mean[i];
+            }
+            if (valid) b->ready = true;
+            if (news) for (int i = 0; i < 3; i++) b->logged[i] = mean[i];
+            b->count = 0;   /* measure again from the next sample */
+        }
+    }
+    for (int i = 0; i < 3; i++) gyro[i] -= b->bias[i];
+    return news;
+}
+
+/* For the log: thousandths of deg/s, as whole numbers */
+static inline int motion_bias_mdps(const MotionBias* b, int axis) {
+    return (int)(b->bias[axis] / MOTION_DPS * 1000.0f);
 }
 
 #endif /* MOTION_FUSION_H */

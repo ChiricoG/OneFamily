@@ -42,6 +42,10 @@ It also runs the real link with the Companion App (`daemon/src/app_link.c`): the
 
 It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder and the `multi_usb = 0` setting. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.
 
+## Motion sensor drift host test
+
+`motion.c` runs the drift correction and the PS4 and Switch translators on simulated sensors: a controller on a table, in a hand, moved slowly, with vibration and with a changing error. Build it like the first test, with `tests/motion.c daemon/src/translator.c -lm`. The DualSense is tested in `bt_reconnect.c`. On a console, check with a game that uses motion that the aim stops after 2 seconds on a table, and that a slow movement in the hand is not stopped.
+
 ## bthid context and Extended (Experimental) host test
 
 `bthid_context.c` runs the context resolver on a synthetic code image laid out like FW 9.00 and checks the crash guard. Kernel calls are simulated.

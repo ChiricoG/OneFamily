@@ -51,6 +51,12 @@ void translator_init(TranslatorConfig* config);
 #define USB_MAX_CONTROLLERS 4
 void translator_select(int device);
 
+// A new controller was connected as the selected device: forget the motion state of the last one.
+void translator_motion_reset(void);
+
+// True once after the drift correction of the selected device changed. drift: thousandths of deg/s.
+bool translator_motion_news(int drift[3]);
+
 /*
  * Translate Xbox 360 report to OrbisPadData
  *

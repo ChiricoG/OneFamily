@@ -10,6 +10,7 @@
 #include "bt_driver.h"
 #include "usb_driver.h"
 #include "translator.h"
+#include "motion_fusion.h"
 #include "daemon_syscalls.h"
 #include "vpad.h"
 #include "log.h"
@@ -85,6 +86,7 @@ typedef struct {
     uint64_t share_down_since_us;
     uint64_t share_tap_until_us;
     float    orientation[4];  // x, y, z, w
+    MotionBias motion_bias;   // drift correction, kept when the controller connects again
     uint64_t last_motion_time;
     DualSenseCalibration calibration;
     bool     calibration_valid;
@@ -1648,17 +1650,20 @@ static void extended_sample(BtDevice* dev, OrbisPadData* ds4, const uint8_t* rep
     // In Sony ScePadData layout:
     // - offset 0x20 ('vel')   = acceleration in g (accelerometer)
     // - offset 0x2C ('acell') = angularVelocity in rad/s (gyroscope)
-    ds4->acell.x = (float)raw_gyro[0] * dev->calibration.gyro_scale[0];
-    ds4->acell.y = (float)raw_gyro[1] * dev->calibration.gyro_scale[1];
-    ds4->acell.z = (float)raw_gyro[2] * dev->calibration.gyro_scale[2];
-    omega[0] = ds4->acell.x;
-    omega[1] = ds4->acell.y;
-    omega[2] = ds4->acell.z;
-
-    // Acceleration in g (Sony offset 0x20, OpenOrbis 'vel')
     ds4->vel.x = ((float)raw_accel[0] - dev->calibration.accel_bias[0]) * dev->calibration.accel_scale[0];
     ds4->vel.y = ((float)raw_accel[1] - dev->calibration.accel_bias[1]) * dev->calibration.accel_scale[1];
     ds4->vel.z = ((float)raw_accel[2] - dev->calibration.accel_bias[2]) * dev->calibration.accel_scale[2];
+
+    const float accel[3] = { ds4->vel.x, ds4->vel.y, ds4->vel.z };
+    for (unsigned i = 0; i < 3; ++i) omega[i] = (float)raw_gyro[i] * dev->calibration.gyro_scale[i];
+    if (motion_bias_update(&dev->motion_bias, omega, accel, dev->last_input_time)) {
+        daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): motion drift corrected (x=%d y=%d z=%d, 1000 = 1 deg/s)",
+                   (unsigned long long)dev->address, motion_bias_mdps(&dev->motion_bias, 0),
+                   motion_bias_mdps(&dev->motion_bias, 1), motion_bias_mdps(&dev->motion_bias, 2));
+    }
+    ds4->acell.x = omega[0];
+    ds4->acell.y = omega[1];
+    ds4->acell.z = omega[2];
 
     // 3. 3D Orientation Quaternion Integration (Diram1x complementary filter)
     if (dt > 0.0f && dt <= 0.1f) {

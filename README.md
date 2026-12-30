@@ -72,7 +72,7 @@ It has two parts:
 - **Up to 4 USB controllers and up to 4 DualSense**, with at most 4 virtual controllers in total. Each one can be used by a different PS4 user.
 - **Plug and play:** connect, disconnect or swap controllers at any time, also during a game.
 - **Vibration** with separate strong and light motors.
-- **Motion sensors** of the DualSense, the Switch Pro Controller and third-party PS4 controllers.
+- **Motion sensors** of the DualSense, the Switch Pro Controller and third-party PS4 controllers. If the aim moves by itself, lay the controller on a table for a few seconds: OneFamily measures the drift and removes it, each time you connect the controller.
 - **Guide / Home button** works as the PS button: tap for the home screen, hold for the quick menu.
 - **Shortcuts** for controllers without a PS button or a touchpad. Hold **Share** (Back, View, Minus or Select) and press:
 
