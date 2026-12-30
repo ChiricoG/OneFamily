@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://paypal.me/chiricogdev"><img src="assets/donate.svg" alt="Donate with PayPal" width="300"/></a>
+  <a href="https://paypal.me/chiricogdev"><img src="assets/donate.svg" alt="Donate with PayPal" width="230"/></a>
 </p>
 
 ---
@@ -321,7 +321,7 @@ The compiled binaries will be output to:
 OneFamily is free and open source, and it will stay that way. If it is useful to you, you can support its development with a donation:
 
 <p align="center">
-  <a href="https://paypal.me/chiricogdev"><img src="assets/donate.svg" alt="Donate with PayPal" width="300"/></a>
+  <a href="https://paypal.me/chiricogdev"><img src="assets/donate.svg" alt="Donate with PayPal" width="230"/></a>
 </p>
 
 Donations are optional and go to the maintainer, [ChiricoG](https://github.com/ChiricoG). They do not unlock features, early versions or priority support. Testing pre-releases and sending logs in the [issues](https://github.com/ChiricoG/OneFamily/issues) helps just as much.
