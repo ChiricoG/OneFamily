@@ -2,6 +2,11 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Vibration of Xbox Controllers by Bluetooth**: Xbox Series, Elite 2 and newer Xbox One controllers got the vibration values one byte too late, so it was wrong or missing. Buttons and sticks were not affected, and neither was the older Xbox One S. Found in the kernel of FW 9.00, not yet tried on a console.
+
 ## [v1.4.0-beta1] - Pre-release (2026-12-30)
 
 > Xbox, Switch Pro, Joy-Con and DualSense Edge controllers by Bluetooth, mouse and keyboard, extra buttons, settings for the original DualShock 4, all the functions of the DualSense from firmware 9.00 on, and a Diagnostics page. The README has a new guide for each controller.

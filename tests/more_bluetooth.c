@@ -231,10 +231,14 @@ long daemon_syscall(long n, ...) {
     if (b == 0x8004622CL) { --*entries; return 0; }
     if (b == 0x80206232L) {
         struct { uint64_t address; uint8_t *d; uint64_t size, id; } *r = (void *)c;
+        if (r->address == SERIES) { // Low Energy: only the data, at most 20 bytes, without the number of the report
+            if (output_rc) return output_rc;
+            assert(r->id == 3 && r->size == 8); xbox_out[0] = 3; memcpy(xbox_out + 1, r->d, 8); xbox_count++; return 0;
+        }
         assert(r->id == r->d[0]);
         if (r->address == DUALSENSE || r->address == EDGE) return 0;
         if (output_rc) return output_rc;
-        if (r->address == XBOX || r->address == SERIES) { assert(r->size == 9 && r->d[0] == 3); memcpy(xbox_out, r->d, 9); xbox_count++; return 0; }
+        if (r->address == XBOX) { assert(r->size == 9 && r->d[0] == 3); memcpy(xbox_out, r->d, 9); xbox_count++; return 0; }
         if (r->address != SWITCH) { joy_output(r->address == RIGHT, r->d, (int)r->size); return 0; }
         on_output(r->d, (int)r->size); return 0;
     }
@@ -499,7 +503,8 @@ static void test_low_energy(void) {
     g_daemon_config.touchpad_combo_modifier = CONFIG_COMBO_MOD_DISABLED;
     for (unsigned i = 0; i < sizeof BUTTONS / sizeof *BUTTONS; i++) { xbox_report(BUTTONS[i].report); run(0.02); assert(last_pad[0].buttons == BUTTONS[i].want); }
     uint8_t filled[78] = { 1, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0, 0, 0, 0, 1 }; input(SERIES, filled, 78); run(0.02); assert(last_pad[0].buttons == DS4_BUTTON_CROSS);
-    xbox_count = 0; bt_driver_send_rumble_slot(0, 255, 0, NULL); assert(xbox_count == 1 && !memcmp(xbox_out, "\x03\x03\x00\x00\x64\x00\xFF\x00\x00", 9)); bt_driver_send_rumble_slot(0, 0, 0, NULL);
+    xbox_count = 0; bt_driver_send_rumble_slot(0, 255, 0, NULL); assert(xbox_count == 1 && !memcmp(xbox_out, "\x03\x03\x00\x00\x64\x00\xFF\x00\x00", 9));
+    bt_driver_send_rumble_slot(0, 0, 255, NULL); assert(xbox_count == 2 && !memcmp(xbox_out, "\x03\x03\x00\x00\x00\x64\xFF\x00\x00", 9)); bt_driver_send_rumble_slot(0, 0, 0, NULL); assert(xbox_count == 3 && !xbox_out[4] && !xbox_out[5]);
     run(31); assert(has_file(series->proven) && !has_file(series->pending));
 
     // Next to a DualSense. The one of the One S has no Share button: the last bit is View on its old place

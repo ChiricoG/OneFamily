@@ -2176,16 +2176,24 @@ static uint8_t bt_report_kind(const BtDevice *dev, const uint8_t *report, size_t
     return KIND_DUALSENSE;
 }
 
-static long switch_send(BtDevice *dev, uint8_t *out, uint32_t size) {
+// "out" starts with the number of the report. The kernel sends it as it is: by Low Energy the number is not a part of the
+// data, the kernel uses it only to find the report
+static long bt_send_report(BtDevice *dev, uint8_t *out, uint32_t size) {
+    const uint32_t skip = is_low_energy(dev) ? 1 : 0;
     struct {
         uint64_t address;
         void*    buffer;
         uint64_t size;
         uint64_t report_id;
-    } req = { dev->address, out, size, out[0] };
+    } req = { dev->address, out + skip, size - skip, out[0] };
     long rc = daemon_syscall(SYS_IOCTL, s_bt_fd, 0x80206232UL, (long)&req);
-    if (rc == 0) dev->sw_counter = (dev->sw_counter + 1) & 0x0F;
     bt_note_output(dev, (uint32_t)rc);
+    return rc;
+}
+
+static long switch_send(BtDevice *dev, uint8_t *out, uint32_t size) {
+    long rc = bt_send_report(dev, out, size);
+    if (rc == 0) dev->sw_counter = (dev->sw_counter + 1) & 0x0F;
     return rc;
 }
 
@@ -2703,7 +2711,7 @@ static void xbox_send_rumble(BtDevice *dev, uint8_t large, uint8_t small) {
     uint8_t out[9] = { 0x03, 0x03, 0, 0, (uint8_t)(large * 100 / 255), (uint8_t)(small * 100 / 255), 0xFF, 0, 0 };
     if (large && !out[4]) out[4] = 1;
     if (small && !out[5]) out[5] = 1;
-    long rc = switch_send(dev, out, sizeof(out));
+    long rc = bt_send_report(dev, out, sizeof(out));
     if (rc == 0) {
         dev->xb_large = large;
         dev->xb_small = small;
