@@ -97,6 +97,8 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 `bluetooth_check.c` checks the read-only Bluetooth check: it runs once for each request file, finds the second entry of the allowlist on a code image with the places of FW 9.00, reads the Low Energy bit of the chip, and does not show bytes that are not the features of a chip. Build it like `bthid_context.c`, with `daemon/src/translator.c`. It cannot tell what a real console answers.
 
+`legacy_bluetooth_check.c` checks the one for firmwares below 9.00: it finds the known group of comparisons anywhere in an example kernel, also across two blocks, never reads outside the code, and stops without calling anything when `copyout`, the ELF header or the firmware are not recognized. Build it in the same way. Nobody has seen these places on a kernel below 9.00.
+
 ## Settings host tests
 
 `config_test.c` checks the INI parser of the daemon (an empty file while the app is writing, limits, comments) and the stick deadzone for every setting. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`.

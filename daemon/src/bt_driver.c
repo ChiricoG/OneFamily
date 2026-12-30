@@ -2242,6 +2242,7 @@ static void bt_log_event(const uint8_t event[16], uint64_t now_us) {
 void bt_driver_poll_step(void) {
     uint64_t now_us = daemon_sys_time_us();
     if (!s_bt_running || s_bt_fd < 0 || s_bt_queue < 0) {
+        if (s_current_fw_bcd != 0 && s_current_fw_bcd < 0x0900) bluetooth_check_poll(now_us); // the driver never starts there
         if (s_bt_retries_left <= 0 || now_us < s_bt_retry_at_us) return;
         int left = s_bt_retries_left - 1;
         daemon_log(LOG_LEVEL_INFO, "DualSense BT: trying to start again (%d attempts left)", left);
@@ -3950,6 +3951,245 @@ static void bluetooth_check_run(void) {
                   le, beside, s_allow_site_count);
 }
 
+// Check for firmwares below 9.00, where OneFamily does not touch the Bluetooth code: an early version made the PS4
+// stop there (Issue #28) and the reason was never found. It only reads, and asks if the comparison that OneFamily
+// uses for the DualSense (Thrustmaster 044F:1000) exists on that kernel.
+// The kernel is read with its own copyout(), which returns an error when an address cannot be read, instead of
+// stopping the console. Its place on each firmware is the one published in the Scene Collective PS4 Payload SDK.
+// The comparisons are recognized by the distances between them, as in aob_scan_allowlist_pair(): from FW 9.00 to 14.02
+// they are the same within 0x10 bytes. Here the whole code is searched, and nothing found is ever written or called.
+#define LEGACY_CHUNK    0x4000
+#define LEGACY_OVERLAP  0x40
+#define LEGACY_MAX_TEXT 0x1800000u
+#define LEGACY_HITS     24
+#define LEGACY_SLACK    0x40 // more than the 0x10 seen from 9.00 on: these kernels come from older compilers
+
+static const uint32_t s_known_vid_steps[5] = { 0, 0x870, 0x4632, 0x49E7, 0x4A65 };
+static const uint32_t s_known_pid_steps[5] = { 0x30, 0x33, 0xBF2, 0x4E1, 0x4F3 };
+
+struct KernelReadRequest {
+    uint32_t copyout_off;
+    uint32_t offset, size;                        // from the start of the kernel
+    uint8_t  magic[4];                            // Output
+    uint8_t  entry[0x40];                         // Output: first bytes of copyout, for the check and the log
+    uint8_t  data[LEGACY_OVERLAP + LEGACY_CHUNK]; // Output, from data[LEGACY_OVERLAP]
+};
+
+struct KernelReadArgs {
+    void* function;
+    struct KernelReadRequest* request;
+};
+
+static uint32_t copyout_offset(uint32_t fw_version) {
+    switch (fw_version) {
+        case 0x0500: case 0x0501: return 0x1EA520;
+        case 0x0503: case 0x0505: case 0x0507: return 0x1EA630;
+        case 0x0550: return 0x405AC0;
+        case 0x0553: return 0x4059C0;
+        case 0x0555: case 0x0556: return 0x405D80;
+        case 0x0600: case 0x0602: case 0x0620: return 0x114800;
+        case 0x0650: case 0x0651: return 0x3C1300;
+        case 0x0670: case 0x0671: case 0x0672: return 0x3C16B0;
+        case 0x0700: case 0x0701: case 0x0702: return 0x02F140;
+        case 0x0750: case 0x0751: case 0x0755: return 0x28F900;
+        case 0x0800: case 0x0801: case 0x0803: return 0x25E2C0;
+        case 0x0850: case 0x0852: return 0x3A41F0;
+        default: return 0;
+    }
+}
+
+// First step: the start of the kernel and of copyout, both in code that is always there
+static int read_kernel_entry(void* thread, struct KernelReadArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct KernelReadRequest* r = args->request;
+    if (!r->copyout_off) return 22;
+    for (uint32_t i = 0; i < sizeof(r->magic); ++i) r->magic[i] = ((const volatile uint8_t*)base)[i];
+    for (uint32_t i = 0; i < sizeof(r->entry); ++i) r->entry[i] = ((const volatile uint8_t*)base)[r->copyout_off + i];
+    return 0;
+}
+
+static int read_kernel_chunk(void* thread, struct KernelReadArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct KernelReadRequest* r = args->request;
+    if (!r->copyout_off || r->size > LEGACY_CHUNK || r->offset > LEGACY_MAX_TEXT) return 22;
+    int (*kernel_copyout)(const void*, void*, uint64_t) = (void*)(base + r->copyout_off);
+    return kernel_copyout((const void*)(base + r->offset), r->data + LEGACY_OVERLAP, r->size);
+}
+
+// copyout starts by reading PCPU(CURPCB): mov reg, gs:[0x20]. Anything else is another function: never call it.
+static bool is_copyout(const uint8_t *c, uint32_t size) {
+    for (uint32_t i = 0; i + 9 <= size; ++i) {
+        if (c[i] == 0x65 && (c[i + 1] & 0xFB) == 0x48 && c[i + 2] == 0x8B && (c[i + 3] & 0xC7) == 0x04 &&
+            c[i + 4] == 0x25 && code_u32(c + i + 5) == 0x20) return true;
+    }
+    return false;
+}
+
+static bool legacy_read(struct KernelReadRequest *r, uint32_t offset, uint32_t size) {
+    r->offset = offset;
+    r->size = size;
+    return daemon_syscall(SYS_KEXEC, (long)read_kernel_chunk, (long)r, 0) == 0;
+}
+
+// Size of the code, from the ELF header that the kernel keeps at its start. 0 = not understood
+static uint32_t legacy_text_size(const uint8_t *h, uint32_t size) {
+    uint32_t table = code_u32(h + 0x20), entry = code_u16(h + 0x36), count = code_u16(h + 0x38);
+    if (h[4] != 2 || code_u32(h + 0x24) != 0 || entry != 0x38 || !count || count > 16 || table > size ||
+        table + count * entry > size) return 0;
+    uint64_t start = ~0ULL, text = 0, text_start = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t *p = h + table + i * entry;
+        if (code_u32(p) != 1) continue; // PT_LOAD
+        uint64_t address = code_u32(p + 0x10) | ((uint64_t)code_u32(p + 0x14) << 32);
+        uint64_t length = code_u32(p + 0x28) | ((uint64_t)code_u32(p + 0x2C) << 32);
+        if (address < start) start = address;
+        if ((code_u32(p + 4) & 1) && !text) { // PF_X
+            text = length;
+            text_start = address;
+        }
+    }
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: %u parts, code at +0x%llX, 0x%llX bytes", count,
+               (unsigned long long)(text_start - start), (unsigned long long)text);
+    if (!text || text_start != start || text < 0x100000 || text > LEGACY_MAX_TEXT) return 0;
+    return (uint32_t)text;
+}
+
+static uint32_t legacy_distance(uint32_t a, uint32_t b) {
+    return a > b ? a - b : b - a;
+}
+
+// How many of the five comparisons with Thrustmaster have their product 1000 where the later firmwares have it
+static uint32_t legacy_match_products(struct KernelReadRequest *r, const uint32_t *vids, uint32_t text) {
+    uint32_t found = 0;
+    for (uint32_t i = 0; i < 5; ++i) {
+        uint32_t want = vids[i] + s_known_pid_steps[i], at = want - LEGACY_SLACK, best = 0;
+        if (want + LEGACY_SLACK + 4 > text || !legacy_read(r, at - 4, 2 * LEGACY_SLACK + 8)) continue;
+        const uint8_t *code = r->data + LEGACY_OVERLAP + 4;
+        for (uint32_t k = 0; k <= 2 * LEGACY_SLACK; ++k) {
+            if (code_u32(code + k) != 0x1000 || !aob_is_cmp_imm(code + k)) continue;
+            if (!best || legacy_distance(at + k, want) < legacy_distance(best, want)) best = at + k;
+        }
+        daemon_log(LOG_LEVEL_INFO, "  place %u: 044F=0x%06X (+0x%X, known +0x%X), 1000=0x%06X (known +0x%X)", i + 1, vids[i],
+                   vids[i] - vids[0], s_known_vid_steps[i], best, s_known_pid_steps[i]);
+        if (best) ++found;
+    }
+    return found;
+}
+
+static void legacy_check_run(void) {
+    static struct KernelReadRequest req; // written from Ring 0: its pages must already be resident
+    memset(&req, 0, sizeof(req));
+    req.copyout_off = copyout_offset(s_current_fw_bcd);
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: FW 0x%04X (below 9.00), copyout 0x%06X", s_current_fw_bcd, req.copyout_off);
+    if (!req.copyout_off) {
+        daemon_log(LOG_LEVEL_WARN, "Bluetooth check: this firmware is not in the list, nothing was read");
+        daemon_notify("OneFamily: the Bluetooth check does not know this firmware");
+        return;
+    }
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
+
+    long rc = daemon_syscall(SYS_KEXEC, (long)read_kernel_entry, (long)&req, 0);
+    bool elf = memcmp(req.magic, "\x7F" "ELF", 4) == 0;
+    bool usable = rc == 0 && elf && is_copyout(req.entry, sizeof(req.entry));
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: step 1 rc=%ld, kernel header %s, copyout %s", rc,
+               elf ? "ok" : "not found", usable ? "ok" : "not recognized");
+    if (!usable) {
+        char hex[2 * sizeof(req.entry) + 1];
+        for (uint32_t i = 0; i < sizeof(req.entry); ++i) snprintf(hex + 2 * i, 3, "%02X", req.entry[i]);
+        if (rc == 0) daemon_log(LOG_LEVEL_INFO, "  copyout code %s", hex);
+        daemon_notify("OneFamily: Bluetooth check stopped at step 1, see the log");
+        return;
+    }
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
+
+    uint8_t *data = req.data + LEGACY_OVERLAP;
+    uint32_t text = legacy_read(&req, 0, 0x400) ? legacy_text_size(data, 0x400) : 0;
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: step 2, kernel code 0x%X bytes", text);
+    if (!text) {
+        daemon_notify("OneFamily: Bluetooth check stopped at step 2, see the log");
+        return;
+    }
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
+
+    // 054C and 05C4 (DualShock 4) must be there on every firmware: they tell that the search itself works, and where
+    // the Bluetooth code is if Thrustmaster is not in it. 16-bit comparisons are only counted.
+    uint32_t hits[LEGACY_HITS], hit_count = 0, second_count = 0, sony = 0, unread = 0, short_form = 0;
+    uint32_t ds4_hits[LEGACY_HITS] = {0}, ds4 = 0;
+    memset(req.data, 0, LEGACY_OVERLAP);
+    for (uint32_t at = 0; at < text; at += LEGACY_CHUNK) {
+        uint32_t size = text - at < LEGACY_CHUNK ? text - at : LEGACY_CHUNK;
+        if (!legacy_read(&req, at, size)) {
+            ++unread;
+            memset(data, 0, size);
+        }
+        // From the last bytes of the chunk before, so nothing is missed between two of them
+        for (uint32_t i = LEGACY_OVERLAP - 4; i + 4 < LEGACY_OVERLAP + size; ++i) {
+            const uint8_t *p = req.data + i;
+            uint32_t value = code_u16(p);
+            if (value == 0x044F && ((p[-2] == 0x66 && p[-1] == 0x3D) ||
+                                    (p[-3] == 0x66 && p[-2] == 0x81 && (p[-1] & 0xF8) == 0xF8))) ++short_form;
+            if (p[2] || p[3] || !p[1] || !aob_is_cmp_imm(p)) continue;
+            if (value == 0x054C) ++sony;
+            else if (value == 0x05C4) {
+                if (ds4 < LEGACY_HITS) ds4_hits[ds4] = at + i - LEGACY_OVERLAP;
+                ++ds4;
+            }
+            else if (value == 0x06F8) ++second_count;
+            else if (value == 0x044F) {
+                if (hit_count < LEGACY_HITS) hits[hit_count] = at + i - LEGACY_OVERLAP;
+                ++hit_count;
+            }
+        }
+        memmove(req.data, req.data + size, LEGACY_OVERLAP);
+    }
+
+    uint32_t listed = hit_count < LEGACY_HITS ? hit_count : LEGACY_HITS;
+    int group = -1; // five places close together, as from 9.00 on
+    for (uint32_t i = 0; i + 4 < listed && group < 0; ++i) {
+        uint32_t first = hits[i + 1] - hits[i];
+        if (hits[i + 4] - hits[i] <= 0x8000 && first >= 0x400 && first <= 0x1000) group = (int)i;
+    }
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: step 3, compared with 044F: %u (16-bit: %u), 06F8: %u, 054C: %u, 05C4: %u. "
+               "Blocks not readable: %u", hit_count, short_form, second_count, sony, ds4, unread);
+    char places[LEGACY_HITS * 9 + 1] = "";
+    for (uint32_t i = 0; i < ds4 && i < LEGACY_HITS; ++i) snprintf(places + 9 * i, 10, " 0x%06X", ds4_hits[i]);
+    daemon_log(LOG_LEVEL_INFO, "  05C4 at%s", places);
+    uint32_t products = 0;
+    bool same_steps = group >= 0;
+    if (group >= 0) {
+        for (uint32_t i = 1; i < 5; ++i) {
+            if (legacy_distance(hits[group + i] - hits[group], s_known_vid_steps[i]) > LEGACY_SLACK) same_steps = false;
+        }
+        products = legacy_match_products(&req, hits + group, text);
+    }
+    bool same = same_steps && products == 5;
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: result: %s",
+               same ? "same layout as on 9.00 and later" : group >= 0 ? "five places, but not the known layout" :
+               hit_count || short_form ? "044F is there, not in the known form" : "no comparison with 044F");
+    for (uint32_t i = 0; i < listed; ++i) {
+        // Code from 0x40 bytes before the value, and the first comparison with product 1000 after it
+        uint32_t start = hits[i] > 0x40 ? hits[i] - 0x40 : 0, pid = 0;
+        uint32_t size = text - start < 0x1000 ? text - start : 0x1000;
+        if (!legacy_read(&req, start, size) || size < 0x80) continue;
+        for (uint32_t p = 0x44; p + 4 <= size && !pid; ++p) {
+            if (code_u32(data + p) == 0x1000 && aob_is_cmp_imm(data + p)) pid = start + p;
+        }
+        char hex[2 * 0x80 + 1];
+        for (uint32_t b = 0; b < 0x80; ++b) snprintf(hex + 2 * b, 3, "%02X", data[b]);
+        daemon_log(LOG_LEVEL_INFO, "  044F=0x%06X, 1000=0x%06X, code[-0x40] %s", hits[i], pid, hex);
+    }
+    daemon_notify("OneFamily: Bluetooth check done, see the log. DualSense on this firmware: %s",
+                  same ? "looks possible" : hit_count || short_form ? "not clear" : "entry not found");
+}
+
 static void bluetooth_check_poll(uint64_t now_us) {
     static uint64_t s_next_check_us = 0;
     if (now_us < s_next_check_us) return;
@@ -3963,7 +4203,8 @@ static void bluetooth_check_poll(uint64_t now_us) {
         daemon_log(LOG_LEVEL_WARN, "Bluetooth check: cannot delete %s, not started", BTCHECK_REQUEST_FILE);
         return;
     }
-    bluetooth_check_run();
+    if (s_current_fw_bcd < 0x0900) legacy_check_run();
+    else bluetooth_check_run();
 }
 
 // -------------------------------------------------------------

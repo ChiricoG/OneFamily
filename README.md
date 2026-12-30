@@ -290,9 +290,11 @@ New in v1.3.2-beta1.
 
 OneFamily may support more Bluetooth controllers in the future, such as the Switch Pro or the Xbox Series. A small check tells what your console can do. It only reads and changes nothing.
 
-1. While OneFamily is running, create the empty file `/data/onefamily/bluetooth.check` by FTP. Firmware 9.00 or later.
+1. While OneFamily is running, create the empty file `/data/onefamily/bluetooth.check` by FTP.
 2. Wait for the message on the TV.
 3. Add the lines with `Bluetooth check` from `/data/onefamily/onefamily.log`, and the lines below them, to issue [#154](https://github.com/ChiricoG/OneFamily/issues/154), with the model of your PS4 (CUH-...).
+
+**Firmware below 9.00:** the same file starts another check, which looks for the code that the DualSense needs over Bluetooth. The DualSense still does not connect there: the result tells if it may be possible. The check only reads, but nobody has tried it on these firmwares and an early version of OneFamily made a PS4 with 5.05 stop, so save and close your games first. If the PS4 stops, restart it: the check does not repeat. Then open a [new issue](https://github.com/ChiricoG/OneFamily/issues) with your firmware and the same lines of the log.
 
 ### Several USB controllers at the same time
 
