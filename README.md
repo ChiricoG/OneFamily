@@ -14,7 +14,10 @@
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
-  <a href="https://paypal.me/chiricogdev"><img src="https://img.shields.io/badge/Donate-PayPal-0070BA?style=for-the-badge&logo=paypal" alt="Donate with PayPal"/></a>
+</p>
+
+<p align="center">
+  <a href="https://paypal.me/chiricogdev"><img src="assets/donate.svg" alt="Donate with PayPal" width="300"/></a>
 </p>
 
 ---
@@ -317,7 +320,9 @@ The compiled binaries will be output to:
 
 OneFamily is free and open source, and it will stay that way. If it is useful to you, you can support its development with a donation:
 
-**[Donate with PayPal](https://paypal.me/chiricogdev)**
+<p align="center">
+  <a href="https://paypal.me/chiricogdev"><img src="assets/donate.svg" alt="Donate with PayPal" width="300"/></a>
+</p>
 
 Donations are optional and go to the maintainer, [ChiricoG](https://github.com/ChiricoG). They do not unlock features, early versions or priority support. Testing pre-releases and sending logs in the [issues](https://github.com/ChiricoG/OneFamily/issues) helps just as much.
 
