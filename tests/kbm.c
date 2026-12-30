@@ -71,6 +71,7 @@ int usb_driver_app_pads(AppLinkPad *p, int count, int max) { return count; }
 int bt_driver_app_pads(AppLinkPad *p, int count, int max) { return count; }
 void bt_driver_app_state(AppLinkBluetooth *b) {}
 const char *generic_hid_button_name(uint32_t bit) { return ""; }
+const char *generic_hid_axis_name(int axis) { (void)axis; return "none"; }
 int generic_hid_detect(libusb_device *d, int i, DetectedController *o) { o->type = CONTROLLER_GENERIC_HID; return MODEL[((Fake *)d)->model].count > 1; }
 bool usb_driver_uses_device(libusb_device *d) { return ((Fake *)d)->by_pads; }
 int usbd_is_sony_device(libusb_device *d, const struct libusb_device_descriptor *x) { return 1; }
