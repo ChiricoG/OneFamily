@@ -21,6 +21,7 @@ static char all_log[1 << 18];
 void daemon_log(int l, const char *f, ...) { char t[512]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); if (strlen(all_log) + strlen(t) + 2 < sizeof all_log) { strcat(all_log, t); strcat(all_log, "\n"); } if (getenv("VERBOSE")) printf("[%7.3f] %s\n", now / 1e6, t); }
 void app_link_input(int slot, uint32_t pressed) { last_input = pressed; }
 void daemon_notify(const char *f, ...) {}
+uint64_t sceKernelGetProcessTime(void) { return 1; }
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
 int daemon_sys_open(const char *p, int flags, int mode) {

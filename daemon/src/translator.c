@@ -11,11 +11,13 @@
 
 static int s_device = 0;
 
-void translator_select(int device) {
-    s_device = (device >= 0 && device < USB_MAX_CONTROLLERS) ? device : 0;
+int translator_select(int device) {
+    int previous = s_device;
+    s_device = (device >= 0 && device < TRANSLATOR_DEVICES) ? device : 0;
+    return previous;
 }
 
-// Motion sensors of each USB controller
+// Motion sensors of each controller
 static struct {
     MotionFusionState fusion;
     MotionBias bias;
@@ -24,7 +26,7 @@ static struct {
     bool  have_last;      // Switch only: last valid sample
     float last_gyro[3];
     float last_accel[3];
-} s_motion[USB_MAX_CONTROLLERS];
+} s_motion[TRANSLATOR_DEVICES];
 
 void translator_motion_reset(void) {
     memset(&s_motion[s_device], 0, sizeof(s_motion[s_device]));
@@ -655,6 +657,31 @@ static bool is_valid_imu_sample(int16_t ax, int16_t ay, int16_t az, int16_t gx, 
 static uint16_t ds_touch_y_to_ds4(uint16_t raw_y) {
     if (raw_y >= 1080) return 941;
     return (uint16_t)(((uint32_t)raw_y * 942U) / 1080U);
+}
+
+void encode_switch_rumble(uint8_t* out, uint8_t motor_large, uint8_t motor_small) {
+    if (motor_large == 0 && motor_small == 0) {
+        out[0] = 0x00;
+        out[1] = 0x01;
+        out[2] = 0x40;
+        out[3] = 0x40;
+        return;
+    }
+    // Amplitude steps of the controller (0-100, logarithmic) for 32 levels of motor speed.
+    // Step 100 is the strongest safe value (Linux hid-nintendo joycon_rumble_amplitudes).
+    static const uint8_t k_amp[32] = {
+        7, 11, 14, 17, 22, 26, 30, 35, 41, 46, 50, 54, 58, 61, 65, 68,
+        71, 73, 76, 78, 80, 82, 85, 87, 88, 90, 92, 94, 95, 97, 98, 100,
+    };
+    uint8_t high = motor_small ? k_amp[motor_small >> 3] : 0;
+    uint8_t low  = motor_large ? k_amp[motor_large >> 3] : 0;
+
+    // Both frequencies are the ones SDL uses. The high amplitude must be even, bit 0 belongs to the
+    // frequency. The low amplitude starts from 0x40, its half steps are bit 7 of the previous byte.
+    out[0] = 0x74;
+    out[1] = (uint8_t)(high * 2);
+    out[2] = (uint8_t)(0x3D | ((low & 1) << 7));
+    out[3] = (uint8_t)(0x40 + low / 2);
 }
 
 /*

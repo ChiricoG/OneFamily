@@ -113,6 +113,7 @@ It has two parts:
 | **PC controllers in XInput mode** | USB or 2.4 GHz dongle | Yes | — | 8BitDo, GameSir, EasySMX, Flydigi, Machenike and others |
 | **Generic HID / DirectInput** | USB or 2.4 GHz dongle | Depends on the model | — | Logitech, 8BitDo, ShanWan, Betop and most PC gamepads |
 | **Nintendo Switch Pro Controller** | USB | Yes | Yes | Third-party Switch controllers too, some without vibration or motion |
+| **Nintendo Switch Pro Controller** | Bluetooth | Depends on the PS4 | Depends on the PS4 | Off by default, firmware 9.00 and later, not tested on a console yet, see [below](#switch-pro-controller-by-bluetooth) |
 | **Third-party PS4 controllers** | USB | Yes | Yes | Hori, Nacon, Razer, Brook, Qanba and others |
 | **Google Stadia** | USB | Yes | — | |
 | **DualShock 3** | USB | Yes | — | |
@@ -253,6 +254,7 @@ The app writes its settings to `/data/onefamily/onefamily.ini`. These are only i
 | `multi_usb` | `1` (default) for up to 4 USB controllers, `0` for one |
 | `disable_speaker` | `1` turns off the speaker of USB PS4 controllers. Default `0` |
 | `dualsense_search` | `1` (default) searches what the DualSense needs over Bluetooth on firmwares without a table of addresses. `0` turns it off: on those firmwares only USB controllers work |
+| `switch_pro_bluetooth` | `1` lets the Switch Pro Controller connect over Bluetooth, next to the DualSense. `2` is the same with buttons and sticks only. Default `0` = off. See [Switch Pro Controller by Bluetooth](#switch-pro-controller-by-bluetooth) |
 | `dualsense_pairing_fix` | `1` (default) for a DualSense that works right after pairing, on firmware 9.00 and 14.02. `0` turns the fix off |
 
 Every controller can also have its own file, `/data/onefamily/controllers/<VID>_<PID>.ini`. The Buttons page of the app writes it. For controllers that are not generic it has one line per changed button, for example `l3 = touchpad` or `share = none`.
@@ -298,11 +300,25 @@ The PS4 may stop, as it did with an early version on 5.05, so **do not start One
 
 Please report the result in an [issue](https://github.com/ChiricoG/OneFamily/issues), with your firmware and `onefamily.log`.
 
+### Switch Pro Controller by Bluetooth
+
+New in v1.3.2-beta1, **experimental**: nobody has tried it on a console yet. Firmware 9.00 and later.
+
+1. Add `switch_pro_bluetooth = 1` to `/data/onefamily/onefamily.ini` by FTP. A few seconds later `onefamily.log` has a line with `Switch Pro BT: ready`.
+2. On the PS4, open **Settings > Devices > Bluetooth Devices**. Hold the small **sync button** next to the USB port of the controller until its lights move, then choose it in the list.
+3. Press a button.
+
+The DualSense works as before, also at the same time, and by USB nothing changes. OneFamily first uses buttons and sticks, then asks the controller for motion sensors and vibration. If the PS4 does not let those larger messages through, it goes back to buttons and sticks after 1.5 seconds. The buttons that you changed for the controller by USB are used by Bluetooth too.
+
+If your PS4 does not have the expected code, nothing is changed, and the log says it. If the PS4 stops while the function is new, it stays off at the next start: set the line to `0`, then to `1` again to retry. To use the controller with a Nintendo Switch again, pair it there.
+
+Please report the result in issue [#154](https://github.com/ChiricoG/OneFamily/issues/154), with your firmware and `onefamily.log`.
+
 ### Help with other Bluetooth controllers
 
 New in v1.3.2-beta1.
 
-OneFamily may support more Bluetooth controllers in the future, such as the Switch Pro or the Xbox Series. A small check tells what your console can do. It only reads and changes nothing.
+OneFamily may support more Bluetooth controllers in the future, such as the Xbox Series. A small check tells what your console can do. It only reads and changes nothing.
 
 1. While OneFamily is running, create the empty file `/data/onefamily/bluetooth.check` by FTP. Firmware 9.00 or later.
 2. Wait for the message on the TV.

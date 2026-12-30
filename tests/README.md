@@ -97,6 +97,10 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 `bluetooth_check.c` checks the read-only Bluetooth check: it runs once for each request file, finds the second entry of the allowlist on a code image with the places of FW 9.00, reads the Low Energy bit of the chip, and does not show bytes that are not the features of a chip. Build it like `bthid_context.c`, with `daemon/src/translator.c`. It cannot tell what a real console answers.
 
+## Switch Pro Controller over Bluetooth host test (Issue #154)
+
+`switch_pro_bt.c` runs the whole Bluetooth driver with a simulated `/dev/bt`, a Switch Pro Controller, a DualSense and the real bytes of FW 9.00 around the second vendor. It checks that nothing changes while the function is off, that `057E:2009` and no other controller is accepted, that nothing is changed when one place is not as expected, both controllers at the same time, the change to full reports and the way back when the kernel drops them, buttons that stay held without new reports, vibration, rest mode, the crash guard, and the extra comparison of FW 13.52. Build it like `bthid_context.c`, with `-fno-sanitize=alignment`, `daemon/src/translator.c` and `-lm`, then run it alone and with `crash`. `VERBOSE=1` prints the log. It cannot tell whether a real console pairs with the controller.
+
 ## Search of the DualSense places host test
 
 `allowlist_search.c` checks the search on firmwares without a table: it finds the places of every table on an example kernel, also below 9.00 and across two blocks, and changes nothing when one is missing, in doubt, or when the kernel is not recognized. It also checks the crash guard, rest mode and a start without a restart of the console. Build it like `bthid_context.c`, with `daemon/src/translator.c`. It cannot tell if a kernel below 9.00 has these places.

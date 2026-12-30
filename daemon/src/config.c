@@ -50,6 +50,7 @@ void daemon_config_init_defaults(DaemonConfig *cfg) {
     cfg->dualsense_game_audio = 0;
     cfg->dualsense_pairing_fix = 1;
     cfg->dualsense_search = 1;
+    cfg->switch_pro_bluetooth = 0;
 }
 
 void config_init_defaults(PluginConfig *cfg) {
@@ -265,6 +266,9 @@ void daemon_config_load(DaemonConfig *cfg) {
                 cfg->dualsense_pairing_fix = parse_int(val, 1) ? 1 : 0;
             } else if (str_case_eq(key, "dualsense_search")) {
                 cfg->dualsense_search = parse_int(val, 1) ? 1 : 0;
+            } else if (str_case_eq(key, "switch_pro_bluetooth")) {
+                int sp = parse_int(val, 0);
+                cfg->switch_pro_bluetooth = (sp == 1 || sp == 2) ? sp : 0;
             }
         }
 

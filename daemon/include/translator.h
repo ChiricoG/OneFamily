@@ -47,9 +47,15 @@ typedef struct {
  */
 void translator_init(TranslatorConfig* config);
 
-// Select which USB controller the motion fusion state belongs to (0 .. USB_MAX_CONTROLLERS - 1)
+// Select which controller the motion fusion state belongs to: USB first, then the Switch Pro Controllers over
+// Bluetooth. Returns the one selected before.
 #define USB_MAX_CONTROLLERS 4
-void translator_select(int device);
+#define TRANSLATOR_BT       USB_MAX_CONTROLLERS
+#define TRANSLATOR_DEVICES  (USB_MAX_CONTROLLERS + 4)
+int translator_select(int device);
+
+// Four bytes of a Switch Pro Controller vibration report, for one side of the controller
+void encode_switch_rumble(uint8_t* out, uint8_t motor_large, uint8_t motor_small);
 
 // A new controller was connected as the selected device: forget the motion state of the last one.
 void translator_motion_reset(void);

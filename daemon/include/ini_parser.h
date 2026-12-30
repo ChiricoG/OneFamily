@@ -83,6 +83,8 @@ typedef struct {
     int                 dualsense_game_audio;     // 1 = game sound on the controller speaker, FW 9.00 with the GoldHEN plugin (Issue #154). Default 0
     int                 dualsense_pairing_fix;    // 1 = automatic pairing fix on FW 9.00 (default), 0 = off
     int                 dualsense_search;         // 1 = on firmwares without a table, search the places that accept the DualSense (default), 0 = off
+
+    int                 switch_pro_bluetooth;     // 1 = the Switch Pro Controller can connect over Bluetooth, next to the DualSense, 2 = buttons and sticks only. Default 0 = off
 } PluginConfig;
 
 // Global configuration instance

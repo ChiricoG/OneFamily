@@ -137,6 +137,8 @@ static void group(uint32_t base, int shift, int products) { // next to the compa
         cmp(want[2 * i] - 0x1C, 0x054C); cmp(want[2 * i] - 0x12, 0x05C4); cmp(want[2 * i], 0x044F); cmp(want[2 * i] + 0xB, 0x06F8);
         if (i < products) cmp(want[2 * i + 1], 0x1000);
     }
+    // The sixth place, which saves the keys of Low Energy controllers (seen on 9.00): the search must not take it
+    if (base + 0xCD92 + 0x100 < TEXT) { cmp(base + 0xCD92, 0x044F); cmp(base + 0xCD92 + 0xB, 0x06F8); cmp(base + 0xCD92 + 0x58, 0x1000); }
 }
 static int boot(void) { // the console starts, and OneFamily with it. -1 = Bluetooth is off
     all_log[0] = 0; last_note[0] = 0; synced = notified = entries = reads = patches = registers = bt_opens = 0;

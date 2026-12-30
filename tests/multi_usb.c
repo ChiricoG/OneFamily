@@ -308,7 +308,7 @@ int main(void) {
     usb_driver_send_rumble_slot(3, 255, 255); usb_driver_send_rumble_slot(-1, 255, 255); assert(bus[0].writes == w0 && bus[1].writes == w1 + 1);
 
     // The list for the Companion App has every controller, in the order of the virtual pads. Unchanged = not written again
-    assert(listed_pads() == 2 && strstr(status, "fw_bcd = 0x0900\nexperimental_extended = 1\nbluetooth_ready = 1\nbluetooth_search = 1\nextended_verified = 0\npairing_fix = 3\n"));
+    assert(listed_pads() == 2 && strstr(status, "fw_bcd = 0x0900\nexperimental_extended = 1\nbluetooth_ready = 1\nbluetooth_search = 1\nswitch_pro_bluetooth = 0\nextended_verified = 0\npairing_fix = 3\n"));
     bt_pad = (AppLinkPad){ .slot = 0, .type = "dualsense", .name = "DualSense", .bluetooth = true, .battery = 40 };
     assert(listed_pads() == 3); bt_pad.slot = -1; assert(listed_pads() == 3);
     assert(strstr(strstr(status, "type = xbox360"), "slot = 0\nplayer = 0\nuser_id = 0x00000000\nuser = \ntype = dualsense"));   // not used yet: last

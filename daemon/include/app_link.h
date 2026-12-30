@@ -36,6 +36,8 @@ typedef struct {
     bool bluetooth;             // /dev/bt is open: a DualSense can connect
     int search;                 // SEARCH_* in bt_driver.c: 0 = firmware with a table, 1 = found, 2 = not found, 3 = turned off in the
                                 // INI file, 4 = off after a crash, 5 = the kernel cannot be read, 6 = no crash guard
+    int switch_pro;             // SWITCH_* in bt_driver.c: 0 = turned off, 1 = on, 2 = place not found, 3 = firmware too old,
+                                // 4 = off after a crash, 5 = could not be turned on
     bool verified;              // Extended mode was confirmed on this firmware
     int pairing_fix;            // 0 = not used on this firmware, 1 = on, 2 = turned off in the INI file,
                                 // 3 = off until the next start, the console stopped with it, 4 = could not be turned on

@@ -31,6 +31,12 @@ All notable changes to the OneFamily project are documented in this file.
   - **Safer from 9.00 on**: The kernel is changed only if all five places, each with its product, are where they are expected. Before, the nearest one was taken. OneFamily no longer calls two functions of the kernel at an estimated address, which is wrong on 9.00.
   - **Crash guard**: If the PS4 stops in the first 30 seconds, the next start is without Bluetooth, and the one after tries once more. After a second time it stays off for this version. Only for the first start of each version.
   - **Turn it off**: `dualsense_search = 0` in `/data/onefamily/onefamily.ini`. Firmwares with a table (9.00, 11.00, 12.50, 13.02, 13.50, 13.52, 14.00, 14.02) do not use the search.
+- **Switch Pro Controller by Bluetooth, Experimental**: It connects to the PS4 without a cable, also together with a DualSense. **Off by default**: `switch_pro_bluetooth = 1` in `/data/onefamily/onefamily.ini`, firmware 9.00 and later (#154, thanks to @MaCHeaMaRoBi for the check on a console).
+  - **How**: The kernel accepts a second type of controller next to the one that OneFamily gives to the DualSense. It is changed only if it is found beside all five places of the DualSense, and put back when OneFamily closes. The DualSense and USB controllers work as before in every case.
+  - **Buttons and sticks first**: Then OneFamily asks for motion sensors and vibration. If the PS4 does not let these larger messages through, it goes back to buttons and sticks. `switch_pro_bluetooth = 2` does not ask.
+  - **Same settings as by USB**: Changed buttons, Switch layout, deadzone and shortcuts.
+  - **Crash guard**: If the PS4 stops in the 30 seconds after the change or after a connection, the function stays off until you turn it off and on.
+- **DualSense on 13.52**: One more place of the kernel compares the product of the controller, and OneFamily did not know it on this firmware. Now it is changed too, only if the comparison is there. It may help a DualSense that was already connected when OneFamily starts.
 - **Bluetooth Check**: Create the empty file `/data/onefamily/bluetooth.check` and the log shows if the Bluetooth chip supports Low Energy, and if the kernel has room for a second type of controller next to the DualSense. It only reads. For the work on other Bluetooth controllers (#154).
 - **Motion Sensors Without Drift**: When a controller lies still for 2 seconds, OneFamily measures the error of its gyroscope and removes it, so the aim no longer moves by itself. For the DualSense in Extended mode, the Switch Pro Controller and third-party PS4 controllers. A line with `motion drift corrected` in the log shows the values.
 
@@ -38,6 +44,7 @@ All notable changes to the OneFamily project are documented in this file.
 - **Windows Build**: `build_app.ps1` did not compile `health.cpp`, so the Companion App could not be linked.
 
 ### Known Limits
+- **Switch Pro Controller by Bluetooth**: Not tested on a console. The PS4 may not show the controller in its list, or may refuse it.
 - **DualSense Edge**: The PS4 still refuses it over Bluetooth (`0x802F3701` in the log), so it does not work. The README and earlier notes said that it did, which was wrong. Its back and Fn buttons are ready for when it can connect.
 - **DualShock 4 in games only**: On the home screen, in the PS4 menus and in the Companion App the controller stays as it is.
 - **Extra buttons**: Not in Safe mode of the DualSense, where the controller does not send them. The paddles of the Xbox Elite controllers are not supported.

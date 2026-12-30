@@ -329,12 +329,12 @@ static const RemapButtonDef s_extra_btns[] = {
     { "fn_right",   DS4_EXTRA_FN_RIGHT }
 };
 
-// DualSense and DualSense Edge over Bluetooth
+// Bluetooth: DualSense, DualSense Edge, Switch Pro
 static struct {
     ButtonRemapRule rules[MAX_REMAP_RULES];
     int count;
     bool exists;
-} s_bt_remap, s_bt_edge_remap;
+} s_bt_remap, s_bt_edge_remap, s_bt_switch_remap;
 
 static bool remap_str_eq(const char* a, const char* b) {
     if (!a || !b) return false;
@@ -469,6 +469,7 @@ static void load_controller_remap_ini(uint16_t vid, uint16_t pid) {
 void usb_driver_load_remap_for_bt(void) {
     s_bt_remap.exists = load_controller_remap_ini_into(0x054C, SONY_DUALSENSE_PID, s_bt_remap.rules, &s_bt_remap.count);
     s_bt_edge_remap.exists = load_controller_remap_ini_into(0x054C, SONY_DUALSENSE_EDGE_PID, s_bt_edge_remap.rules, &s_bt_edge_remap.count);
+    s_bt_switch_remap.exists = load_controller_remap_ini_into(SWITCH_PRO_VID, SWITCH_PRO_PID, s_bt_switch_remap.rules, &s_bt_switch_remap.count);
 }
 
 // All rules see the original state, so two buttons can be swapped. L2/R2 are analog too: the value has to
@@ -498,6 +499,10 @@ static void apply_remap_rules(const ButtonRemapRule *rules, int count, OrbisPadD
 // ButtonProfile::load() of the Companion App makes the same choice.
 void usb_driver_apply_bt_remap(OrbisPadData* ds4, uint16_t pid) {
     if (!ds4) return;
+    if (pid == SWITCH_PRO_PID) {
+        apply_remap_rules(s_bt_switch_remap.rules, s_bt_switch_remap.count, ds4);
+        return;
+    }
     bool edge = false;
     if (pid == SONY_DUALSENSE_EDGE_PID) edge = s_bt_edge_remap.exists; // before, both models had one file
     else if (pid == 0) edge = s_bt_remap.count == 0;                   // model not known: the file that has rules
@@ -1749,31 +1754,6 @@ static int scan_and_open(void) {
 
     p_sceUsbdFreeDeviceList(list);
     return found ? 0 : -1;
-}
-
-static void encode_switch_rumble(uint8_t* out, uint8_t motor_large, uint8_t motor_small) {
-    if (motor_large == 0 && motor_small == 0) {
-        out[0] = 0x00;
-        out[1] = 0x01;
-        out[2] = 0x40;
-        out[3] = 0x40;
-        return;
-    }
-    // Amplitude steps of the controller (0-100, logarithmic) for 32 levels of motor speed.
-    // Step 100 is the strongest safe value (Linux hid-nintendo joycon_rumble_amplitudes).
-    static const uint8_t k_amp[32] = {
-        7, 11, 14, 17, 22, 26, 30, 35, 41, 46, 50, 54, 58, 61, 65, 68,
-        71, 73, 76, 78, 80, 82, 85, 87, 88, 90, 92, 94, 95, 97, 98, 100,
-    };
-    uint8_t high = motor_small ? k_amp[motor_small >> 3] : 0;
-    uint8_t low  = motor_large ? k_amp[motor_large >> 3] : 0;
-
-    // Both frequencies are the ones SDL uses. The high amplitude must be even, bit 0 belongs to the
-    // frequency. The low amplitude starts from 0x40, its half steps are bit 7 of the previous byte.
-    out[0] = 0x74;
-    out[1] = (uint8_t)(high * 2);
-    out[2] = (uint8_t)(0x3D | ((low & 1) << 7));
-    out[3] = (uint8_t)(0x40 + low / 2);
 }
 
 static void send_device_rumble(int port, uint8_t large_motor, uint8_t small_motor);
