@@ -119,13 +119,14 @@ It has two parts:
 | **Arcade encoders for two players** | USB | — | — | Player 2 joins with the first button press |
 | **PS2 adapter for two controllers** | USB | Yes | — | `0810:0001`, see below |
 | **Mouse and keyboard** | USB | — | — | Off by default, not tested on a console yet, see [below](#mouse-and-keyboard) |
-| **DualSense and DualSense Edge** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later |
+| **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later |
 
 The original DualShock 4 is left to the PS4, which already supports it. Its buttons, deadzones and vibration can be changed in games, see [Original DualShock 4](#original-dualshock-4).
 
 **Not supported today**
 - DualSense over USB: the cable only charges it.
-- Bluetooth controllers other than the DualSense, and Bluetooth mice and keyboards.
+- DualSense Edge: the PS4 refuses it over Bluetooth (`0x802F3701` in the log). Earlier versions of this page said that it worked, which was wrong.
+- Other Bluetooth controllers, and Bluetooth mice and keyboards.
 - Joy-Cons and the Switch 2 Pro Controller.
 - Paddles of the Xbox Elite controllers.
 
@@ -150,9 +151,8 @@ New in v1.3.2-beta1, not tested on a console yet. Some controllers have buttons 
 | :--- | :--- |
 | Xbox Series X\|S by USB, and licensed controllers with a Share button | Share |
 | DualSense, Extended mode | Mute |
-| DualSense Edge, Extended mode | Mute, two back buttons, two Fn buttons |
 
-They do nothing until you choose: in the Companion App open **Controllers**, choose the controller, press **Cross** and go down to **Extra buttons**. They work in addition to the other buttons, so with Cross on a back button the Cross button still works too. The DualSense Edge has its own settings.
+They do nothing until you choose: in the Companion App open **Controllers**, choose the controller, press **Cross** and go down to **Extra buttons**. They work in addition to the other buttons, so with Cross on the Share button of an Xbox controller, Cross still works too.
 
 ### Original DualShock 4
 

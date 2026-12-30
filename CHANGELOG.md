@@ -21,21 +21,18 @@ All notable changes to the OneFamily project are documented in this file.
 - **Extra Buttons**: Buttons that a DualShock 4 does not have can now do something: Companion App > Controllers > Cross > Extra buttons. They do nothing until you choose, and nothing is taken away from the other buttons.
   - **Xbox Series**: The Share button, by USB. Also on licensed controllers that have one.
   - **DualSense in Extended mode**: Mute. The setting "Mute Button" of the DualSense page still works, and a choice in Buttons comes first.
-  - **DualSense Edge in Extended mode**: Mute, the two back buttons and the two Fn buttons.
-  - **Files**: In `/data/onefamily/controllers/`, for example `back_left = cross`. Names: `xbox_share`, `mute`, `back_left`, `back_right`, `fn_left`, `fn_right`.
+  - **Files**: In `/data/onefamily/controllers/`, for example `mute = cross`. Names: `xbox_share`, `mute`.
 - **Diagnostics Page**: A new tab of the Companion App for when something does not work.
   - **Checks**: The payload, the automatic start, the firmware, the DualSense, the controllers, the game plugins and the last problem in the log, each with what to do.
   - **Report**: Cross writes `/data/onefamily/report.txt`, one file to attach to an issue: checks, settings, changed buttons and logs. The names of the PS4 users and the Bluetooth addresses are hidden.
   - **Log**: Triangle shows it on the TV, all lines or only the problems.
 - **Motion Sensors Without Drift**: When a controller lies still for 2 seconds, OneFamily measures the error of its gyroscope and removes it, so the aim no longer moves by itself. For the DualSense in Extended mode, the Switch Pro Controller and third-party PS4 controllers. A line with `motion drift corrected` in the log shows the values.
 
-### Changed
-- **DualSense Edge**: In Extended mode it has its own name and its own buttons (`054C_0DF2.ini`). Until you change them it keeps the ones it shared with the DualSense.
-
 ### Fixed
 - **Windows Build**: `build_app.ps1` did not compile `health.cpp`, so the Companion App could not be linked.
 
 ### Known Limits
+- **DualSense Edge**: The PS4 still refuses it over Bluetooth (`0x802F3701` in the log), so it does not work. The README and earlier notes said that it did, which was wrong. Its back and Fn buttons are ready for when it can connect.
 - **DualShock 4 in games only**: On the home screen, in the PS4 menus and in the Companion App the controller stays as it is.
 - **Extra buttons**: Not in Safe mode of the DualSense, where the controller does not send them. The paddles of the Xbox Elite controllers are not supported.
 - **Typing with the keyboard**: While mouse and keyboard are used as a controller, the PS4 cannot use them. Turn it off, then plug them in again.
