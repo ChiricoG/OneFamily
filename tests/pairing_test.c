@@ -178,8 +178,11 @@ int main(int argc, char **argv) {
     assert(s_refresh.active && s_refresh.automatic && writes == 1 && pair_pending && !notified);
     pairing_test_poll(now += 30000000); assert(!pair_pending); pairing_test_restore(); assert(!memcmp(image, before, sizeof image));
     image[0x5A2AE3] ^= 1; START(0x1402); pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes);
-    // Other firmwares: never by itself
-    build(0x5A1B41, 0x5A22C8, 0x5A404F); START(0x1250); s_refresh.tried = false; pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes && shown() == 0);
+    // FW 12.50: the same (Issue #120)
+    build(0x5A1B41, 0x5A22C8, 0x5A404F); START(0x1250); s_refresh.tried = false; pairing_test_poll(now += 3000000); assert(s_refresh.active && s_refresh.automatic && writes == 1 && pair_pending && !notified);
+    pairing_test_restore(); assert(!s_refresh.active && !pair_pending && !memcmp(image + 0x5A1B41, "\x0F\x84\x81\x07\x00\x00", 6));
+    // On any other firmware it is only on request
+    build(0x5A1B41, 0x5A22C8, 0x5A404F); START(0x1200); s_refresh.tried = false; pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes && shown() == 0);
     // File that cannot be deleted (last: it turns the check off)
     g_daemon_config.dualsense_pairing_fix = 0; build(0x5A2E81, 0x5A3608, 0x5A538F); stuck = true; ask(0x0900); assert(!s_refresh.active && !writes && count("cannot delete") == 1);
     puts("pairing_test: OK");

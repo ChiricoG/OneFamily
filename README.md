@@ -282,7 +282,7 @@ The app writes its settings to `/data/onefamily/onefamily.ini`. These are only i
 | `multi_usb` | `1` (default) for up to 4 USB controllers, `0` for one |
 | `disable_speaker` | `1` turns off the speaker of USB PS4 controllers. Default `0` |
 | `dualsense_search` | `1` (default) searches what the DualSense needs over Bluetooth on firmwares without a table of addresses. `0` turns it off: on those firmwares only USB controllers work |
-| `dualsense_pairing_fix` | `1` (default) for a DualSense that works right after pairing, on firmware 9.00 and 14.02. `0` turns the fix off |
+| `dualsense_pairing_fix` | `1` (default) for a DualSense that works right after pairing, on firmware 9.00, 12.50 and 14.02. `0` turns the fix off |
 
 Every controller can also have its own file, `/data/onefamily/controllers/<VID>_<PID>.ini`. The Buttons page of the app writes it. For controllers that are not generic it has one line per changed button, for example `l3 = touchpad` or `share = none`.
 
@@ -313,7 +313,7 @@ Open the Companion App: if OneFamily is not running, it shows what is missing. T
 Sometimes the controller connects and then sends nothing ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)).
 
 **Right after pairing:**
-- **Firmware 9.00 and 14.02:** fixed since v1.3.1 (9.00 since v1.3.0), nothing to do.
+- **Firmware 9.00, 12.50 and 14.02:** fixed, nothing to do. 12.50 since v1.3.2, 14.02 since v1.3.1, 9.00 since v1.3.0.
 - **Other firmwares:** the fix is still a test. While OneFamily is running, create the empty file `/data/onefamily/pairing.test` by FTP and wait for the message, then remove the DualSense from the Bluetooth devices and pair it again. It lasts until the PS4 restarts. It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
 
 **When it reconnects:** this can be a separate problem, not solved yet. Hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.

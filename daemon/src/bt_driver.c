@@ -5175,7 +5175,7 @@ static void disconnect_test_poll(uint64_t now_us) {
 //   E8 rel32 E9 rel32  call ... / jmp exit
 //   target: 0F B6 F1 48 89 C7 31 D2 E8 rel32 E9 rel32   ; state machine, then jmp exit
 //
-// The target does nothing else. On FW 9.00 two people confirmed that it works, so it is on by default there
+// The target does nothing else. On FW 9.00, 12.50 and 14.02 people confirmed that it works, so it is on by default there
 // (dualsense_pairing_fix = 0 turns it off). On the other firmwares PAIR_REQUEST_FILE turns it on until the console
 // restarts or OneFamily stops.
 #define PAIR_REQUEST_FILE "/data/onefamily/pairing.test"
@@ -5363,7 +5363,7 @@ static void pairing_test_restore(void) {
 
 // Firmwares where the change worked on a console
 static bool pairing_fix_firmware(void) {
-    return s_current_fw_bcd == 0x0900 || s_current_fw_bcd == 0x1402;
+    return s_current_fw_bcd == 0x0900 || s_current_fw_bcd == 0x1250 || s_current_fw_bcd == 0x1402;
 }
 
 // There it is on by itself, once for each start of Bluetooth

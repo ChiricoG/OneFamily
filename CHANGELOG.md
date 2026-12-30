@@ -62,6 +62,7 @@ All notable changes to the OneFamily project are documented in this file.
 - **Motion Sensors Without Drift**: When a controller lies still for 2 seconds, OneFamily measures the error of its gyroscope and removes it, so the aim no longer moves by itself. For the DualSense in Extended mode, the Switch Pro Controller and third-party PS4 controllers. A line with `motion drift corrected` in the log shows the values.
 
 ### Fixed
+- **DualSense Right After Pairing on FW 12.50 ([#120](https://github.com/ChiricoG/OneFamily/issues/120))**: The fix is now on by default there too. It worked with a CFI-ZCT1W and a CFI-ZCT2W (@ezecernadas). `dualsense_pairing_fix = 0` in `/data/onefamily/onefamily.ini` turns it off. A CFI-ZCT2W that does not reconnect after it was turned off is a separate problem, not solved yet.
 - **ShanWan, Betop and Logitech Gamepads**: The lines for the axes in the file of the controller (`rx = rz`, `invert_ry = 1`) had no effect on these controllers (IDs that start with 2563 or 20BC, and four Logitech models).
 - **Generic Gamepads Without an Rz Axis**: The profiles that come with the app put half of the right stick on a trigger, and L2 and R2 on the stick. Now such a controller keeps the sticks and triggers that it describes.
 - **Switch Capture Button**: It clicks the touchpad also on controllers that send short reports, as on the Switch Pro. The Buttons page now shows it, so you can move it.
