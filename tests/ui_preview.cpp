@@ -137,9 +137,10 @@ int main(int argc, char** argv) {
     ui.set_health(running());
 
     // Settings
+    for (int option = 2; option >= 0; option--) { cfg.switch_bluetooth = option; SHOW(TAB_SETTINGS, 5, 0, pad, NULL, empty, option == 1 ? "settings_switch_on" : option ? "settings_switch_basic" : "settings_switch_off"); }
     SHOW(TAB_SETTINGS, 0, 0, pad, NULL, empty, "settings_top");
     cfg.back_button_index = 1; up.m_state = UPDATER_UPDATE_AVAILABLE;
-    SHOW(TAB_SETTINGS, 7, 100, pad, "Settings saved & active!", empty, "settings_bottom_toast_update");
+    SHOW(TAB_SETTINGS, 8, 100, pad, "Settings saved & active!", empty, "settings_bottom_toast_update");
     up.m_state = UPDATER_IDLE;
 
     // Tester
@@ -197,6 +198,12 @@ int main(int argc, char** argv) {
         v.row = ACT_COUNT + 2; v.dialog = ControllersView::ASSIGN; v.dialogTotal = 300; v.dialogFrames = 240; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, "dialog_extra");
     }
     PadStatus sw = xbox; sw.type = "switch_pro"; sw.name = "Nintendo Switch Pro Controller";
+    {
+        ControllersView v; v.selected = 0;
+        PadStatus s = sw, d = ds; s.name = "Switch Pro Controller"; s.vid = 0x057E; s.pid = 0x2009; s.bluetooth = s.motion = s.vibration = true; s.battery = 75; s.slot = s.player = 1; d.slot = d.player = 2;
+        PadCard c; c.pad = s; v.cards.push_back(c); c.pad = d; v.cards.push_back(c);
+        SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, "controllers_switch_bluetooth");
+    }
     HidStatus crowded; crowded.guide_action = 1; crowded.swap_triggers = true;
     view.pad = sw; view.profile.load(sw, crowded); view.profile.assign(ACT_TOUCHPAD, 2); view.row = 13;
     SHOW(TAB_CONTROLLERS, 0, 100, pad, "Save first: go back with Circle, then try the buttons", view, "buttons_switch_toast");
@@ -388,6 +395,14 @@ int main(int argc, char** argv) {
         if (search == 4) { page.view.row = 2; DSHOW("diagnostics_search"); page.view.row = 0; }
     }
     pads.status.bluetooth_ready = 1; pads.status.bluetooth_search = 0;
+    cfg.switch_bluetooth = 1; page.firmware = pads.status.fw_bcd = 0x0900; pads.status.extended_verified = 1;
+    for (int state = -1; state <= 4; state++) { // Switch Pro by Bluetooth
+        pads.status.switch_bluetooth = state;
+        PADS(ds, xbox); ALL_ROWS();
+        pads.cards.clear(); pads.status.pads.clear(); ALL_ROWS();
+        if (state == 1 || state == 3) { page.view.row = 4; DSHOW(state == 1 ? "diagnostics_switch_ready" : "diagnostics_switch_crash"); page.view.row = 0; }
+    }
+    cfg.switch_bluetooth = 0;
     page.checking = true; page.view.logPath.clear(); ALL_ROWS(); page.shownFrames = 1; ALL_ROWS();
     (void)!system(("rm -rf '" + g_root + "'").c_str());
     }

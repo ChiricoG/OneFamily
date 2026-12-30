@@ -54,9 +54,8 @@ static bool     s_ext_blocked = false;   // Extended (Experimental) crashed the 
 #define SWITCH_OFF       0
 #define SWITCH_ON        1
 #define SWITCH_MISSING   2  // the second vendor is not beside all five places
-#define SWITCH_FIRMWARE  3  // below 9.00
-#define SWITCH_CRASHED   4  // the console stopped with it
-#define SWITCH_FAILED    5  // refused by the kernel, or no crash guard
+#define SWITCH_CRASHED   3  // the console stopped with it
+#define SWITCH_FAILED    4  // refused by the kernel, or no crash guard
 static int s_switch_state = SWITCH_OFF;
 static int s_switch_reg_count = 0;
 
@@ -2196,6 +2195,11 @@ static long switch_command(BtDevice *dev, uint8_t command, uint8_t value) {
     return switch_send(dev, out, sizeof(out));
 }
 
+// Below 9.00 nothing was ever sent to a controller, the DualSense is in Safe Mode there: only listen
+static bool switch_only_listen(void) {
+    return g_daemon_config.switch_pro_bluetooth == 2 || s_current_fw_bcd < 0x0900;
+}
+
 static void switch_setup(BtDevice *dev, uint64_t now_us) {
     static const struct { uint8_t command, value; } steps[SW_SETUP_STEPS] = {
         { 0x03, 0x30 },  // full reports
@@ -2204,7 +2208,7 @@ static void switch_setup(BtDevice *dev, uint64_t now_us) {
         { 0x30, 0x01 },  // player lights
     };
     if (!dev->is_switch || !dev->connected) return;
-    if (dev->sw_basic || g_daemon_config.switch_pro_bluetooth == 2) {
+    if (dev->sw_basic || switch_only_listen()) {
         // Back to short reports. The controller keeps the mode until it is turned off, so ask more than once
         if (dev->sw_basic && dev->sw_tries < 3 && now_us - dev->sw_sent_us >= 50000ULL) {
             dev->sw_sent_us = now_us;
@@ -2942,7 +2946,8 @@ void bt_driver_poll_step(void) {
 // Guillemot 06F8, with two products in a row:
 //     cmp vid, 0x06F8 / jne refuse / add pid, 0x1FAF / cmp pid(16 bits), 2 / jb accept
 // Confirmed on a console with FW 9.00 by @MaCHeaMaRoBi. OneFamily writes 057E and -2009 there, so 057E:2009 is accepted
-// and the DualSense stays where it is. The place is looked for beside each place of the DualSense, never guessed.
+// and the DualSense stays where it is. The place is looked for beside each place of the DualSense, never guessed. Below
+// 9.00 nobody has seen it: if it is not the same code, nothing is changed.
 #define SECOND_PLACES    5
 #define SECOND_NEAR      0x30
 #define SECOND_VENDOR    0x06F8U
@@ -2953,6 +2958,7 @@ void bt_driver_poll_step(void) {
 struct SecondRequest {
     int restore;
     uint32_t lock_off, unlock_off;
+    uint32_t start, end;                // the code that may be read
     uint32_t first[SECOND_PLACES];      // vendor of the DualSense
     uint32_t vendor[SECOND_PLACES];     // Output
     uint32_t product[SECOND_PLACES];    // Output
@@ -2971,7 +2977,7 @@ static int find_second_vendor(const uint8_t *base, struct SecondRequest *r) {
     for (uint32_t i = 0; i < SECOND_PLACES; ++i) {
         r->wrong = i + 1;
         uint32_t first = r->first[i], found = 0;
-        if (first < AOB_SAFE_SCAN_START || first + 0x100 > AOB_SAFE_SCAN_END) return 2;
+        if (first < r->start || r->end < 0x100 || first > r->end - 0x100) return 2;
         for (uint32_t v = first + 4; v < first + SECOND_NEAR; ++v) {
             uint32_t vendor = code_u32(base + v);
             if ((vendor != SECOND_VENDOR && vendor != SWITCH_VENDOR) || !aob_is_cmp_imm(base + v)) continue;
@@ -3036,6 +3042,10 @@ static long switch_change_kernel(int restore) {
     req.restore = restore;
     req.lock_off = s_discovered_lock;
     req.unlock_off = s_discovered_unlock;
+    // Below 9.00 the places can be anywhere in the code, whose size the search has read
+    bool searched = s_current_fw_bcd < 0x0900;
+    req.start = searched ? s_search_start : (uint32_t)AOB_SAFE_SCAN_START;
+    req.end = searched ? s_search_end : (uint32_t)AOB_SAFE_SCAN_END;
     // The first of six (FW 13.52) is another check, which saves the keys of Low Energy controllers
     for (uint32_t i = 0; i < SECOND_PLACES; ++i) req.first[i] = s_allow_sites[s_allow_site_count - SECOND_PLACES + i];
     long rc = daemon_syscall(SYS_KEXEC, (long)patch_second_vendor, (long)&req, 0);
@@ -3090,11 +3100,6 @@ static void switch_start(void) {
     if (!g_daemon_config.switch_pro_bluetooth) {
         if (ext_marker_exists(SWITCH_BLOCKED_FILE)) daemon_sys_unlink(SWITCH_BLOCKED_FILE);
         s_switch_state = SWITCH_OFF;
-        return;
-    }
-    if (s_current_fw_bcd < 0x0900) {
-        s_switch_state = SWITCH_FIRMWARE;
-        daemon_log(LOG_LEVEL_INFO, "Switch Pro BT: only for FW 9.00 and later");
         return;
     }
     if (marker_is(SWITCH_BLOCKED_FILE, tag)) {

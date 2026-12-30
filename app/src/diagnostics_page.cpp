@@ -210,6 +210,10 @@ static std::string explain(const std::string& text) {
         { "/dev/bt", "the Bluetooth part had to stop or to start again." },
         { "allowlist patch failed", "a DualSense cannot connect on this firmware." },
         { "DualSense search", "Bluetooth is off for the DualSense on this firmware. See PS4 firmware on this page." },
+        { "Switch Pro BT: off after", "Switch Pro by Bluetooth is off, because the PS4 stopped with it." },
+        { "Switch Pro BT: OneFamily or", "Switch Pro by Bluetooth is off, because the PS4 stopped with it." },
+        { "no full reports", "a Switch Pro by Bluetooth has no motion sensors and vibration." },
+        { "Switch Pro BT", "Switch Pro by Bluetooth had a problem." },
         { "DualSense audio", "Game Audio had a problem." }
     };
     for (size_t i = 0; i < sizeof(KNOWN) / sizeof(KNOWN[0]); i++) {
@@ -324,7 +328,7 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
                 "Wait a few seconds after connecting. If it stays like this, create a report.");
 }
 
-static DiagItem check_controllers(const ControllersView& view, bool running) {
+static DiagItem check_controllers(const ControllersView& view, bool switchBluetooth, bool running) {
     static const char* const T = "Controllers";
     if (!running) return item(T, DIAG_OFF, "Not known", "OneFamily must run to check them.");
     std::string names;
@@ -334,6 +338,19 @@ static DiagItem check_controllers(const ControllersView& view, bool running) {
         if (!names.empty()) names += ", ";
         names += card.native ? "DualShock 4 (without OneFamily)" : card.pad.name;
         if (!card.native && !card.pad.bluetooth && card.pad.silent == 2) waiting = true;
+    }
+    // The Switch Pro by Bluetooth is off until the user turns it on: only then its state matters
+    const std::string count = names.empty() ? "" : number((long long)view.cards.size()) + " connected, ";
+    static const char* const SWITCH_VALUE = "Switch Pro only by USB";
+    switch (switchBluetooth ? view.status.switch_bluetooth : -1) {
+        case 2: return item(T, DIAG_NOTE, count + SWITCH_VALUE, "This PS4 does not have what the Switch Pro needs for Bluetooth. Nothing was changed.",
+                            "Turn off Switch Pro by Bluetooth in Settings, and use a cable. Please create a report.");
+        case 3: return item(T, DIAG_NOTE, count + SWITCH_VALUE, "Switch Pro by Bluetooth is off, because the PS4 stopped after the last try.",
+                            "Create a report. To try again, turn Switch Pro by Bluetooth off and on in Settings.");
+        case 0: case 4: return item(T, DIAG_NOTE, count + SWITCH_VALUE, "Switch Pro by Bluetooth could not be turned on.", "Restart the PS4. If it stays like this, create a report.");
+        case 1: if (names.empty()) return item(T, DIAG_OFF, "None", "Switch Pro by Bluetooth is ready.",
+                            "Hold the sync button of the controller, then choose it in the PS4: Settings > Devices > Bluetooth Devices.");
+        default: break;
     }
     if (names.empty()) {
         return item(T, DIAG_OFF, "None", "No controller was found.", "Connect one by USB. If it does not appear, create a report: the log shows how it answers.");
@@ -355,7 +372,7 @@ void DiagnosticsPage::build(const ControllersView& controllers, const AppConfig&
 
     view.items.push_back(check_firmware(fw, st, running));
     view.items.push_back(check_dualsense(fw, st, cfg.ds_bt_mode, running));
-    view.items.push_back(check_controllers(controllers, running));
+    view.items.push_back(check_controllers(controllers, cfg.switch_bluetooth != 0, running));
 
     static const char* const PLUGINS = "Game plugins";
     const bool audioOn = cfg.ds_game_audio && fw == 0x0900;

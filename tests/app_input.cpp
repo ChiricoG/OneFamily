@@ -461,6 +461,13 @@ int main() {
     s_pad[0].leftStick.y = 128; frames(5); rest(0); frames(3);
     assert(ui.card == 1 && ui.cfg.trigger_index == trigger);
     s_pad[0].leftStick.x = 255; frames(60); rest(0); frames(3); assert(ui.cfg.trigger_index > trigger); // still repeats
+    // Switch Pro by Bluetooth: three choices, written at once, and the rows below it still change their own value
+    for (int i = 0; i < 4; i++) tap(DOWN); assert(ui.card == 5 && ui.cfg.switch_bluetooth == 0); tap(LEFT); assert(ui.cfg.switch_bluetooth == 0);
+    tap(RIGHT); assert(ui.cfg.switch_bluetooth == 1 && get(INI_FILE_PATH).find("switch_pro_bluetooth = 1\n") != std::string::npos);
+    tap(RIGHT); tap(RIGHT); assert(ui.cfg.switch_bluetooth == 2); tap(LEFT); tap(LEFT); assert(ui.cfg.switch_bluetooth == 0 && ui.cfg.switch_index == 0);
+    tap(DOWN); tap(RIGHT); assert(ui.cfg.notifications_index == 1); tap(LEFT); assert(ui.cfg.notifications_index == 0);
+    tap(DOWN); tap(RIGHT); assert(ui.cfg.back_button_index == 1); tap(LEFT);
+    tap(DOWN); tap(RIGHT); assert(ui.card == 8 && ui.cfg.combo_modifier_index == 1); tap(LEFT); tap(DOWN); assert(ui.card == 0); tap(DOWN);
 
     // A PS4 menu that closes with CIRCLE does not close the app too
     s_pad[0].buttons = PAD_INTERCEPTED | CIRCLE; frames(5); s_pad[0].buttons = CIRCLE; frames(5); s_pad[0].buttons = 0; frames(3);

@@ -36,6 +36,10 @@ const std::vector<std::string> ConfigManager::SWITCH_OPTIONS = {
     "Positional", "By Letter"
 };
 
+const std::vector<std::string> ConfigManager::SWITCH_BT_OPTIONS = {
+    "Off", "On", "Buttons & Sticks Only"
+};
+
 const std::vector<std::string> ConfigManager::NOTIFICATIONS_OPTIONS = {
     "Enabled", "Disabled"
 };
@@ -190,6 +194,9 @@ bool ConfigManager::load() {
                 } else if (strcasecmp(key.c_str(), "switch_positional_layout") == 0) {
                     int v = atoi(val.c_str());
                     config.switch_index = (v != 0) ? 0 : 1; // 0=Positional (1), 1=By Letter (0)
+                } else if (strcasecmp(key.c_str(), "switch_pro_bluetooth") == 0) {
+                    int v = atoi(val.c_str());
+                    config.switch_bluetooth = v >= 0 && v < (int)SWITCH_BT_OPTIONS.size() ? v : 0;
                 } else if (strcasecmp(key.c_str(), "enable_notifications") == 0 || strcasecmp(key.c_str(), "notifications") == 0) {
                     int v = atoi(val.c_str());
                     config.notifications_index = (v != 0) ? 0 : 1; // 0=Enabled (1), 1=Disabled (0)
@@ -294,6 +301,7 @@ bool ConfigManager::save() {
         "back_button_action = %s\n"
         "disable_speaker = %d\n"
         "multi_usb = %d\n"
+        "switch_pro_bluetooth = %d\n"
         "\n"
         "[Remap]\n"
         "swap_triggers_bumpers = %d\n"
@@ -319,6 +327,7 @@ bool ConfigManager::save() {
         back_val,
         config.disable_speaker ? 1 : 0,
         config.multi_usb ? 1 : 0,
+        config.switch_bluetooth,
         swap_val,
         switch_val,
         config.combo_modifier_index,

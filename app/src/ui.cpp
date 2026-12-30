@@ -514,11 +514,13 @@ void UI::render_settings(Scene2D* scene, const AppConfig& cfg, int selectedCard)
         { ICON_SWAP, "Swap Bumpers & Triggers", "LB and RB act as triggers, LT and RT as bumpers.", TOGGLE(SWAP_OPTIONS, cfg.swap_index) },
         { ICON_VIBRATION, "Controller Vibration", "Rumble in games.", TOGGLE(RUMBLE_OPTIONS, cfg.rumble_index) },
         { ICON_LAYOUT, "Switch Controller Layout", "By position (bottom button = Cross) or by letter (A = Circle, B = Cross).", TOGGLE(SWITCH_OPTIONS, cfg.switch_index) },
+        { ICON_BLUETOOTH, "Switch Pro by Bluetooth", cfg.switch_bluetooth == 2 ? "Without motion sensors and vibration. Choose it if the controller stops answering with On." :
+            "Experimental. Hold its sync button, then pair it in the PS4 settings.", STEPS(SWITCH_BT_OPTIONS, cfg.switch_bluetooth) },
         { ICON_BELL, "System Notifications", "Pop-up messages when a controller connects or disconnects.", TOGGLE(NOTIFICATIONS_OPTIONS, cfg.notifications_index) },
         { ICON_BACK, "Back / View Button", "What the Xbox View / Back or the Switch Minus button does.", TOGGLE(BACK_BUTTON_OPTIONS, cfg.back_button_index) },
         { ICON_TOUCHPAD, "Touchpad Combo Button", "Hold it with a direction for touchpad clicks. With Deferred, Share alone still works.", STEPS(COMBO_MODIFIER_OPTIONS, cfg.combo_modifier_index) }
     };
-    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), selectedCard, CONTENT_X, CONTENT_W, 86, 340);
+    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), selectedCard, CONTENT_X, CONTENT_W, 74, 340);
 
     const Hint hints[] = {
         { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Change", true },

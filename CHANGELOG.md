@@ -31,9 +31,11 @@ All notable changes to the OneFamily project are documented in this file.
   - **Safer from 9.00 on**: The kernel is changed only if all five places, each with its product, are where they are expected. Before, the nearest one was taken. OneFamily no longer calls two functions of the kernel at an estimated address, which is wrong on 9.00.
   - **Crash guard**: If the PS4 stops in the first 30 seconds, the next start is without Bluetooth, and the one after tries once more. After a second time it stays off for this version. Only for the first start of each version.
   - **Turn it off**: `dualsense_search = 0` in `/data/onefamily/onefamily.ini`. Firmwares with a table (9.00, 11.00, 12.50, 13.02, 13.50, 13.52, 14.00, 14.02) do not use the search.
-- **Switch Pro Controller by Bluetooth, Experimental**: It connects to the PS4 without a cable, also together with a DualSense. **Off by default**: `switch_pro_bluetooth = 1` in `/data/onefamily/onefamily.ini`, firmware 9.00 and later (#154, thanks to @MaCHeaMaRoBi for the check on a console).
+- **Switch Pro Controller by Bluetooth, Experimental**: It connects to the PS4 without a cable, also together with a DualSense. **Off by default**: Companion App > Settings > Switch Pro by Bluetooth (#154, thanks to @MaCHeaMaRoBi for the check on a console).
   - **How**: The kernel accepts a second type of controller next to the one that OneFamily gives to the DualSense. It is changed only if it is found beside all five places of the DualSense, and put back when OneFamily closes. The DualSense and USB controllers work as before in every case.
-  - **Buttons and sticks first**: Then OneFamily asks for motion sensors and vibration. If the PS4 does not let these larger messages through, it goes back to buttons and sticks. `switch_pro_bluetooth = 2` does not ask.
+  - **Buttons and sticks first**: Then OneFamily asks for motion sensors and vibration. If the PS4 does not let these larger messages through, it goes back to buttons and sticks. "Buttons & Sticks Only" does not ask.
+  - **Below 9.00**: It is searched there too, next to what the DualSense needs. Buttons and sticks only.
+  - **Diagnostics**: The Controllers check says if it is ready and how to pair the controller, or why it is off.
   - **Same settings as by USB**: Changed buttons, Switch layout, deadzone and shortcuts.
   - **Crash guard**: If the PS4 stops in the 30 seconds after the change or after a connection, the function stays off until you turn it off and on.
 - **DualSense on 13.52**: One more place of the kernel compares the product of the controller, and OneFamily did not know it on this firmware. Now it is changed too, only if the comparison is there. It may help a DualSense that was already connected when OneFamily starts.

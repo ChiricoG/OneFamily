@@ -21,6 +21,7 @@ struct AppConfig {
     int back_button_index;   // 0 = Share, 1 = Touchpad Click
     int combo_modifier_index;// 0 = Share (Deferred), 1 = L3 Click, 2 = Disabled
     int disable_speaker;     // 0 = Enabled, 1 = Mute USB DS4 Speaker (INI-only)
+    int switch_bluetooth;    // Switch Pro Controller over Bluetooth: 0 = Off, 1 = On, 2 = Buttons and sticks only
     int multi_usb;           // 1 = Up to 4 USB controllers, 0 = First one only (INI-only)
 
     // [DualSense]
@@ -54,6 +55,7 @@ struct AppConfig {
         back_button_index = 0;   // Share
         combo_modifier_index = 0;// Share (Deferred)
         disable_speaker = 0;     // Enabled
+        switch_bluetooth = 0;    // Off
         multi_usb = 1;           // Enabled
         ds_bt_mode = 1;          // Extended Mode (78-byte Report 0x31)
         ds_lightbar_mode = 0;
@@ -79,6 +81,7 @@ public:
     static const std::vector<std::string> SWAP_OPTIONS;
     static const std::vector<std::string> RUMBLE_OPTIONS;
     static const std::vector<std::string> SWITCH_OPTIONS;
+    static const std::vector<std::string> SWITCH_BT_OPTIONS;
     static const std::vector<std::string> NOTIFICATIONS_OPTIONS;
     static const std::vector<std::string> BACK_BUTTON_OPTIONS;
     static const std::vector<std::string> COMBO_MODIFIER_OPTIONS;

@@ -295,10 +295,16 @@ int main(int argc, char **argv) {
     start(); ds_entries = sw_entries = 0; fd_open = 0; s_bt_registered = false; s_bt_running = false; s_bt_fd = -1; s_switch_reg_count = 0; s_switch_state = 0; bt_devices_reset(); slots_open = 0;
     assert(!original()); start(); assert(state() == SWITCH_ON); stop();
 
-    // FW 13.52: six places, the first is another check. FW 10.01: places of the search. Below 9.00: never
+    // FW 13.52: six places, the first is another check. FW 10.01: places of the search. Below 9.00: the same,
+    // anywhere in the code that was read, and no command is sent to the controller
     firmware = 0x1352; start(); assert(state() == SWITCH_ON && s_allow_site_count == 6 && logged("one more product comparison")); stop();
     firmware = 0x0505; s_search_done = true; s_search_state = SEARCH_FOUND; memcpy(s_search_places, place, sizeof place);
-    start(); assert(state() == SWITCH_FIRMWARE && !sw_entries && original()); stop();
+    s_search_start = 0; s_search_end = 0xA00000;
+    start(); assert(state() == SWITCH_ON && sw_entries == 4 && accepts(0x057E, 0x2009));
+    event(0x18, SWITCH); short_report(2, 0, 8, 0x80); run(3); assert(last_pad[0].buttons == DS4_BUTTON_CROSS && !out_count && !s_devices[0].sw_full); stop();
+    s_search_end = 0x5A8000; start(); assert(state() == SWITCH_MISSING && !sw_entries && original()); stop(); // two places are past the end
+    s_search_end = 0; start(); assert(state() == SWITCH_MISSING && original()); stop();
+    s_search_end = 0xA00000; put32(layout_900[3][3], 0x1234); start(); assert(state() == SWITCH_MISSING && !sw_entries); put32(layout_900[3][3], 0x1FAF); stop();
     firmware = 0x1001; start(); assert(state() == SWITCH_ON); stop(); firmware = 0x0900;
 
     // Crash guard, as in a new process: off after a crash, on again when the user turns it off and on
