@@ -1,5 +1,6 @@
 #include "installer.h"
 #include "file_util.h"
+#include "ds4_config.h"
 #include "config_manager.h"
 #include "health.h"
 
@@ -24,9 +25,11 @@
 #define PAYLOADS_INI_PATH          "/data/GoldHEN/payloads.ini"
 #define PAYLOADS_INI_USER_PATH     "/user/data/GoldHEN/payloads.ini"
 
-#define BUNDLED_AUDIO_PLUGIN_PATH   "/app0/assets/onefamily_audio_tap.prx"
-#define TARGET_AUDIO_PLUGIN_PATH    "/data/GoldHEN/plugins/onefamily_audio_tap.prx"
-#define TARGET_USER_AUDIO_PLUGIN_PATH "/user/data/GoldHEN/plugins/onefamily_audio_tap.prx"
+#define BUNDLED_PLUGIN_DIR          "/app0/assets/"
+#define TARGET_PLUGIN_DIR           "/data/GoldHEN/plugins/"
+#define TARGET_USER_PLUGIN_DIR      "/user/data/GoldHEN/plugins/"
+#define AUDIO_PLUGIN                "onefamily_audio_tap.prx"
+#define DS4_PLUGIN                  "onefamily_dualshock4.prx"
 #define PLUGINS_INI_PATH            "/data/GoldHEN/plugins.ini"
 #define PLUGINS_INI_USER_PATH       "/user/data/GoldHEN/plugins.ini"
 
@@ -170,19 +173,20 @@ static uint32_t installed_firmware_bcd() {
 
 enum PluginLine { PLUGIN_NONE, PLUGIN_OTHER, PLUGIN_ON, PLUGIN_COMMENTED };
 
-// What a line of plugins.ini says about our plugin: PLUGIN_NONE = blank, PLUGIN_OTHER = something else
-static PluginLine plugin_line(const std::string& line) {
+// What a line of plugins.ini says about one of our plugins: PLUGIN_NONE = blank, PLUGIN_OTHER = something else
+static PluginLine plugin_line(const std::string& line, const std::string& path) {
     size_t at = line.find_first_not_of(" \t\r");
     if (at == std::string::npos) return PLUGIN_NONE;
     bool comment = line[at] == ';' || line[at] == '#';
     if (comment) at = line.find_first_not_of(";# \t", at);
-    if (at == std::string::npos || line.compare(at, strlen(TARGET_AUDIO_PLUGIN_PATH), TARGET_AUDIO_PLUGIN_PATH) != 0) return PLUGIN_OTHER;
+    if (at == std::string::npos || line.compare(at, path.size(), path) != 0) return PLUGIN_OTHER;
     return comment ? PLUGIN_COMMENTED : PLUGIN_ON;
 }
 
 // Lists the plugin in GoldHEN's plugins.ini, or takes it out. The other lines stay as they are. A line that the user
-// commented out by hand stays commented out, unless Game Audio was just switched on (force).
-static bool update_plugins_ini(bool enable, bool force) {
+// commented out by hand stays commented out, unless the feature was just switched on (force).
+static bool update_plugins_ini(const char* plugin, bool enable, bool force) {
+    const std::string path = std::string(TARGET_PLUGIN_DIR) + plugin;
     std::string content;
     bool found = read_text_file(PLUGINS_INI_PATH, content) || read_text_file(PLUGINS_INI_USER_PATH, content);
     if (!found) {
@@ -202,7 +206,7 @@ static bool update_plugins_ini(bool enable, bool force) {
         size_t end = content.find('\n', pos);
         end = end == std::string::npos ? content.size() : end + 1;
         std::string line = content.substr(pos, end - pos);
-        PluginLine kind = plugin_line(line);
+        PluginLine kind = plugin_line(line, path);
         on |= kind == PLUGIN_ON;
         commented |= kind == PLUGIN_COMMENTED;
         if (kind != PLUGIN_ON && !(kind == PLUGIN_COMMENTED && enable)) rest += line;
@@ -211,7 +215,7 @@ static bool update_plugins_ini(bool enable, bool force) {
     if (enable ? on || (commented && !force) : !on) return true;
 
     if (enable) {
-        const std::string entry = std::string(TARGET_AUDIO_PLUGIN_PATH) + "\n";
+        const std::string entry = path + "\n";
         if (!rest.empty() && rest.back() != '\n') rest += '\n';
         std::string lower = rest;
         for (size_t i = 0; i < lower.size(); i++) lower[i] = (char)::tolower((unsigned char)lower[i]);
@@ -224,21 +228,40 @@ static bool update_plugins_ini(bool enable, bool force) {
     return w1 || w2;
 }
 
-static bool copy_audio_plugin() {
+static bool copy_plugin(const char* plugin) {
     std::vector<uint8_t> data;
-    if (!read_entire_file(BUNDLED_AUDIO_PLUGIN_PATH, data)) return false;
+    if (!read_entire_file((std::string(BUNDLED_PLUGIN_DIR) + plugin).c_str(), data)) return false;
     mkdir("/data/GoldHEN", 0777);
     mkdir("/data/GoldHEN/plugins", 0777);
     mkdir("/user/data/GoldHEN", 0777);
     mkdir("/user/data/GoldHEN/plugins", 0777);
-    bool w1 = replace_file(TARGET_AUDIO_PLUGIN_PATH, data.data(), data.size(), 0777);
-    bool w2 = replace_file(TARGET_USER_AUDIO_PLUGIN_PATH, data.data(), data.size(), 0777);
+    bool w1 = replace_file((std::string(TARGET_PLUGIN_DIR) + plugin).c_str(), data.data(), data.size(), 0777);
+    bool w2 = replace_file((std::string(TARGET_USER_PLUGIN_DIR) + plugin).c_str(), data.data(), data.size(), 0777);
     return w1 || w2;
 }
 
 bool Installer::setAudioPluginEnabled(bool enabled) {
-    if (!enabled) return update_plugins_ini(false, true);
-    return installed_firmware_bcd() == 0x0900 && copy_audio_plugin() && update_plugins_ini(true, true);
+    if (!enabled) return update_plugins_ini(AUDIO_PLUGIN, false, true);
+    return installed_firmware_bcd() == 0x0900 && copy_plugin(AUDIO_PLUGIN) && update_plugins_ini(AUDIO_PLUGIN, true, true);
+}
+
+bool Installer::setDs4PluginEnabled(bool enabled) {
+    if (!enabled) return update_plugins_ini(DS4_PLUGIN, false, true);
+    return copy_plugin(DS4_PLUGIN) && update_plugins_ini(DS4_PLUGIN, true, true);
+}
+
+bool Installer::isGamepadHelperOn() {
+    std::string content;
+    if (!read_text_file(PLUGINS_INI_PATH, content)) read_text_file(PLUGINS_INI_USER_PATH, content);
+    for (size_t pos = 0; pos < content.size();) {
+        size_t end = content.find('\n', pos);
+        if (end == std::string::npos) end = content.size();
+        std::string line = content.substr(pos, end - pos);
+        size_t at = line.find_first_not_of(" \t\r");
+        if (at != std::string::npos && line[at] != ';' && line[at] != '#' && line.find("gamepad_helper") != std::string::npos) return true;
+        pos = end + 1;
+    }
+    return false;
 }
 
 bool Installer::isPayloadUpToDate() {
@@ -497,8 +520,15 @@ InstallResult Installer::runInstallation(bool isUpdate) {
     // 6. Game audio plugin: only for users who switched Game Audio on. Otherwise plugins.ini is not touched,
     // except to take out a line left by an earlier test version
     res.audioPluginWanted = cfgMgr.getConfig().ds_game_audio && installed_firmware_bcd() == 0x0900;
-    if (res.audioPluginWanted) res.audioPluginInstalled = copy_audio_plugin() && update_plugins_ini(true, false);
-    else update_plugins_ini(false, false);
+    if (res.audioPluginWanted) res.audioPluginInstalled = copy_plugin(AUDIO_PLUGIN) && update_plugins_ini(AUDIO_PLUGIN, true, false);
+    else update_plugins_ini(AUDIO_PLUGIN, false, false);
+
+    // 7. The same for the plugin of the original DualShock 4
+    OfDs4Config ds4;
+    load_ds4_config(ds4);
+    res.ds4PluginWanted = ds4.enabled != 0;
+    if (res.ds4PluginWanted) res.ds4PluginInstalled = copy_plugin(DS4_PLUGIN) && update_plugins_ini(DS4_PLUGIN, true, false);
+    else update_plugins_ini(DS4_PLUGIN, false, false);
 
     return res;
 }

@@ -10,6 +10,7 @@
 #define main app_main
 #include "../app/src/main.cpp"
 #include "../app/src/file_util.h"
+#include "../app/src/ds4_config.h"
 #undef main
 
 std::string g_root;
@@ -25,6 +26,7 @@ int scePadRead(int h, OrbisPadData* d, int) { *d = s_pad[h]; return 1; }
 int scePadReadState(int h, OrbisPadData* d) { *d = s_pad[h]; return 0; }
 int scePadSetVibration(int h, const OrbisPadVibeParam* v) { s_vibe[h] = *v; return 0; }
 int sceUserServiceInitialize(OrbisUserServiceInitializeParams*) { return 0; }
+int sceUserServiceGetUserName(int user, char* name, size_t size) { if (user == 2) return -1; snprintf(name, size, "Name%d", user); return 0; }
 int sceUserServiceGetInitialUser(int* user) { *user = 0; return 0; }
 int sceUserServiceGetLoginUserIdList(OrbisUserServiceLoginUserIdList* l) { for (int i = 0; i < 4; i++) l->userId[i] = i; return 0; }
 
@@ -47,6 +49,10 @@ bool Installer::isPayloadUpToDate() { return s_installed; }
 InstallResult Installer::runInstallation(bool) { s_reinstalls++; return InstallResult(); }
 static int s_plugin = -1; static bool s_plugin_fails;
 bool Installer::setAudioPluginEnabled(bool on) { if (s_plugin_fails) return false; s_plugin = on; return true; }
+
+static int s_ds4_plugin = -1; static bool s_helper;
+bool Installer::setDs4PluginEnabled(bool on) { if (s_plugin_fails) return false; s_ds4_plugin = on; return true; }
+bool Installer::isGamepadHelperOn() { return s_helper; }
 
 // The payload: does it run?
 static HealthState s_health;
@@ -118,6 +124,79 @@ enum { UP = ORBIS_PAD_BUTTON_UP, DOWN = ORBIS_PAD_BUTTON_DOWN, LEFT = ORBIS_PAD_
        R3 = ORBIS_PAD_BUTTON_R3, OPTIONS = ORBIS_PAD_BUTTON_OPTIONS };
 static const uint32_t EVERY_BUTTON[] = { UP, DOWN, LEFT, RIGHT, CROSS, CIRCLE, SQUARE, TRIANGLE, L1, R1, L3, R3, OPTIONS, 1, 0x100, 0x200,
                                          0x100000, 0x10000, L1 | R1, UP | LEFT, 1 | OPTIONS };
+
+// The original DualShock 4: the settings go to the plugin in the games, the payload is never asked
+static const char DS4_INI[] = "/data/onefamily/dualshock4.ini", RELOAD[] = "/data/onefamily/onefamily.reload";
+static OfDs4Config ds4_file() { OfDs4Config c; load_ds4_config(c); return c; }
+#define TO(settings, name) (settings).to[of_ds4_button(name)]
+static void test_dualshock() {
+    sceKernelUnlink(RELOAD); sceKernelUnlink(LEARN);
+    tap(SQUARE); assert(ui.view.page == ControllersView::LIST);
+
+    // Buttons from the list. PS and Share belong to the PS4: the selection skips them
+    tap(CROSS); assert(ui.view.page == ControllersView::BUTTONS && ui.view.pad.type == "ds4" && ui.view.profile.changes() == 0);
+    for (int i = 0; i < ACT_COUNT; i++) { tap(DOWN); assert(ui.view.row != ACT_PS && ui.view.row != ACT_SHARE); }
+    for (int i = 0; i < ACT_COUNT; i++) { tap(UP); assert(ui.view.row != ACT_PS && ui.view.row != ACT_SHARE); }
+    while (ui.view.row != ACT_R2) tap(DOWN);
+    // Press the button you want: the app reads it. Every button is only an answer, the one that is still held too
+    tap(CROSS); assert(ui.view.dialog == ControllersView::ASSIGN); frames(20); assert(ui.view.dialog == ControllersView::ASSIGN);
+    s_pad[0].buttons = CIRCLE; frames(90); assert(ui.view.dialog == ControllersView::NO_DIALOG && ui.view.page == ControllersView::BUTTONS);
+    s_pad[0].buttons = 0; frames(5); assert(ui.view.page == ControllersView::BUTTONS && ui.view.profile.value(ACT_R2) == "Circle" && ui.view.profile.value(ACT_CIRCLE) == "R2");
+    tap(CROSS); tap(UP); assert(ui.view.dialog == ControllersView::NO_DIALOG && !ui.toast.empty() && ui.view.profile.value(ACT_R2) == "Circle"); frames(20);
+    tap(CROSS); frames(320); assert(ui.view.dialog == ControllersView::NO_DIALOG && ui.view.profile.value(ACT_R2) == "Circle"); frames(20);
+    tap(TRIANGLE); assert(!ui.view.profile.edited()); tap(CIRCLE); frames(40); assert(ui.view.page == ControllersView::LIST && get(DS4_INI) == "<none>");
+
+    // A broken R2: off with Left or Right. Saving offers to turn the changes on, "Not now" keeps the buttons
+    tap(CROSS); while (ui.view.row != ACT_R2) tap(DOWN);
+    while (ui.view.profile.value(ACT_R2) != "None") tap(RIGHT);
+    tap(CIRCLE); assert(ui.view.page == ControllersView::DUALSHOCK && ui.view.dialog == ControllersView::TURN_ON); frames(30);
+    tap(LEFT); tap(L1); tap(OPTIONS); assert(!s_exited && ui.view.dialog == ControllersView::TURN_ON);
+    tap(CIRCLE); frames(30); assert(ui.view.page == ControllersView::DUALSHOCK && ui.view.dialog == ControllersView::NO_DIALOG);
+    OfDs4Config c = ds4_file(); assert(!c.enabled && s_ds4_plugin == -1 && TO(c.s[0], "r2") == 0 && TO(c.s[0], "l2") == 0x100 && c.count == 1);
+
+    // Turn on: not with gamepad_helper, and only when the plugin is in place
+    s_helper = true; tap(RIGHT); assert(ui.view.dialog == ControllersView::NO_DIALOG && ui.view.ds4Conflict); s_helper = false;
+    tap(RIGHT); assert(ui.view.dialog == ControllersView::TURN_ON && !ui.view.ds4Conflict);
+    s_plugin_fails = true; tap(CROSS); frames(30); assert(!ui.view.ds4.enabled && !ds4_file().enabled); s_plugin_fails = false;
+    tap(RIGHT); tap(CROSS); frames(30); assert(ui.view.ds4.enabled && ds4_file().enabled && s_ds4_plugin == 1);
+
+    // All users first. Then one user: the same values, and the first change makes them its own
+    for (int i = 0; i < 3; i++) tap(DOWN);
+    tap(LEFT); assert(ds4_file().s[0].left == 0); tap(RIGHT); tap(RIGHT); assert(ds4_file().s[0].left == 8);
+    tap(UP); tap(UP); assert(ui.view.ds4Card == 1 && ui.view.ds4Users.size() == 4);
+    tap(RIGHT); assert(ui.view.ds4_user_name() == "Name1" && !ui.view.ds4_own() && ui.view.ds4_settings().left == 8 && ds4_file().count == 1);
+    tap(SQUARE); assert(ds4_file().count == 1);
+    tap(RIGHT); assert(ui.view.ds4_user_name() == "User 3"); tap(RIGHT); tap(RIGHT); assert(ui.view.ds4_user_name() == "Name3"); tap(LEFT); tap(LEFT);
+    for (int i = 0; i < 6; i++) tap(DOWN);
+    assert(ui.view.ds4Card == 7); tap(LEFT); c = ds4_file();
+    assert(c.count == 2 && c.s[1].user_id == 1 && c.s[1].vibration == 70 && c.s[1].left == 8 && TO(c.s[1], "r2") == 0 && c.s[0].vibration == 100);
+    // Its buttons, opened from this page, go back to this page. All users does not change
+    for (int i = 0; i < 5; i++) tap(UP);
+    tap(CROSS); assert(ui.view.page == ControllersView::BUTTONS && ui.view.profile.value(ACT_R2) == "None");
+    tap(SQUARE); tap(RIGHT); std::string cross = ui.view.profile.value(ACT_CROSS); assert(cross == "Circle" || cross != "Cross");
+    tap(CIRCLE); frames(30); assert(ui.view.page == ControllersView::DUALSHOCK && ui.view.dialog == ControllersView::NO_DIALOG);
+    c = ds4_file(); assert(TO(c.s[1], "r2") == 0x200 && TO(c.s[1], "cross") != CROSS && TO(c.s[0], "r2") == 0 && TO(c.s[0], "cross") == CROSS);
+
+    // Test mode shows what a game gets, and the app still reads the real buttons
+    tap(CROSS); tap(R3); assert(ui.view.testMode);
+    s_pad[0].buttons = CROSS; frames(5); assert(ui.pad.buttons == TO(c.s[1], "cross")); s_pad[0].buttons = 0;
+    s_pad[0].leftStick.x = 134; frames(3); assert(ui.pad.leftStick.x == 128); rest(0); frames(3);
+    tap(R3, 0, 80); assert(!ui.view.testMode); s_pad[0].buttons = R1; frames(3); assert(ui.pad.buttons == R1); s_pad[0].buttons = 0; frames(3);
+    tap(CIRCLE); frames(30);
+
+    // Back to All users. A full disk changes nothing
+    g_fail_write = true; tap(SQUARE); assert(ui.view.ds4_own()); tap(DOWN); tap(RIGHT); assert(ui.view.ds4_settings().left == 8); g_fail_write = false;
+    tap(SQUARE); assert(!ui.view.ds4_own() && ds4_file().count == 1 && !ui.toast.empty());
+    tap(CIRCLE); frames(40); assert(ui.view.page == ControllersView::LIST && ui.tab == TAB_CONTROLLERS && ui.view.cards[0].changes == 1);
+
+    // Turn off: the settings stay. A controller that goes away closes the page
+    tap(TRIANGLE); assert(ui.view.page == ControllersView::DUALSHOCK && ui.view.ds4Card == 0);
+    tap(LEFT); c = ds4_file(); assert(!c.enabled && s_ds4_plugin == 0 && c.s[0].left == 8);
+    s_pad[0].connected = 0; frames(100); assert(ui.view.page == ControllersView::LIST && ui.view.cards.empty()); rest(0); frames(100);
+    assert(ui.view.cards.size() == 1);
+    // The payload was never involved
+    assert(get(RELOAD) == "<none>" && get(LEARN) == "<none>");
+}
 
 int main() {
     char dir[] = "/tmp/onefamily-input-XXXXXX";
@@ -216,11 +295,11 @@ int main() {
     s_pad[0].buttons = PAD_INTERCEPTED | CIRCLE; frames(5); s_pad[0].buttons = CIRCLE; frames(5); s_pad[0].buttons = 0; frames(3);
     assert(!s_exited);
 
-    // Controllers: the tab is always there. The PS4's own controllers have nothing to change
+    // Controllers: the tab is always there. Here only the PS4's own controller
     tap(L1); assert(ui.tab == TAB_INFO); tap(L1); frames(100); assert(ui.tab == TAB_CONTROLLERS);
     assert(ui.view.cards.size() == 1 && ui.view.cards[0].native && ui.view.page == ControllersView::LIST);
-    tap(CROSS); assert(ui.view.page == ControllersView::LIST && !ui.toast.empty());
     tap(CIRCLE); assert(!s_exited && ui.tab == TAB_CONTROLLERS);
+    test_dualshock();
     rest(1); status(xbox(1) + SENSE); frames(120);
     assert(ui.view.cards.size() == 2 && !ui.view.cards[0].native && !ui.view.cards[1].native);
     put("/data/onefamily/onefamily.status", ""); frames(25); status(xbox(1) + SENSE); frames(25);   // read while written

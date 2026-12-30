@@ -9,7 +9,7 @@ class ControllersPage {
 public:
     ControllersView view;
 
-    ControllersPage() : missedReads(0), extraPads(0), goneReads(0), shown(false), reloadCards(true), findFrames(0), askId(0), settleFrames(0) {}
+    ControllersPage() : missedReads(0), extraPads(0), goneReads(0), shown(false), reloadCards(true), findFrames(0), askId(0), settleFrames(0), assignPressed(0), ds4Back(ControllersView::LIST) {}
 
     // About 3 times per second. connectedPads = controllers that the PS4 reports, running = the payload answers
     void poll(int connectedPads, bool running);
@@ -27,6 +27,9 @@ public:
     // moment no button is a command.
     void filter(PadInput& input);
 
+    // The buttons of an original DualShock 4 are changed only in games: its test mode shows what a game would get
+    void show_as_game(OrbisPadData& data) const;
+
 private:
     int missedReads, extraPads, goneReads;
     bool shown, reloadCards;    // the profiles are only read again while the tab is shown
@@ -34,6 +37,8 @@ private:
     int askId;
     int settleFrames;
     std::string pending;    // message of poll()
+    uint32_t assignPressed; // DualShock 4: the payload does not see its buttons, the app reads them
+    ControllersView::Page ds4Back; // where its Buttons page was opened
 
     void rebuild_cards(int nativePads);
     void close_page();
@@ -43,6 +48,13 @@ private:
     std::string update_buttons(uint32_t pressed, PadInput& input, int& leaveFrames);
     std::string update_dialog(uint32_t pressed);
     std::string update_dualsense(uint32_t pressed, ConfigManager& config);
+
+    bool is_ds4_buttons() const { return view.page == ControllersView::BUTTONS && view.pad.type == "ds4"; }
+    void load_ds4();
+    void open_ds4_buttons();
+    std::string save_ds4_buttons();
+    std::string update_ds4_dialog(uint32_t pressed);
+    std::string update_dualshock(uint32_t pressed);
 };
 
 // Vibration through the payload. Slot 1..4 = only the controller of that virtual pad, 0 = the first one on USB

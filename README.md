@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.3.1-blueviolet?style=for-the-badge" alt="Version v1.3.1"/>
+  <img src="https://img.shields.io/badge/Version-v1.3.2--beta1-blueviolet?style=for-the-badge" alt="Version v1.3.2-beta1"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -60,7 +60,7 @@ It has two parts:
 | **DualSense** | **Input Tester** |
 | <img src="assets/screenshots/08_dualsense_tab.jpg" alt="DualSense page"/> | <img src="assets/screenshots/05_tester_calibration.jpg" alt="Input Tester with vibration test and stick drift check"/> |
 | **Info and updates** | |
-| <img src="assets/screenshots/07_info_tab.jpg" alt="Info page"/> | |
+| <img src="assets/screenshots/07_info_tab.jpg" alt="Info page"/> | <img src="assets/screenshots/11_dualshock4_tab.jpg" alt="DualShock 4 page"/> |
 
 ---
 
@@ -96,6 +96,7 @@ It has two parts:
 - **Input Tester:** sticks, triggers and all buttons, vibration test, and a 3 second drift check that suggests the deadzone. Press R3 for Test Mode, where no button controls the app. Hold R3 for 1 second to leave.
 - **Controllers:** all connected controllers with their player, connection and battery. Press Square to make one vibrate and find it. A DualSense also has its own settings here, which apply to every connected DualSense.
 - **Buttons:** open it from Controllers, for any controller that OneFamily uses. Select an action, press Cross, then press the button you want. The choice applies to every controller of the same model. After saving, confirm within 10 seconds, or the old buttons come back.
+- **Original DualShock 4 (optional, only in games):** buttons, deadzones and vibration for each PS4 user. See [Original DualShock 4](#original-dualshock-4).
 - **Updates:** finds new stable versions and downloads the PKG to `/data/pkg/`. Install it from the GoldHEN Package Installer. Pre-releases are only on the [Releases](../../releases) page.
 
 ---
@@ -116,7 +117,7 @@ It has two parts:
 | **PS2 adapter for two controllers** | USB | Yes | — | `0810:0001`, see below |
 | **DualSense and DualSense Edge** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later |
 
-The original DualShock 4 is left to the PS4, which already supports it.
+The original DualShock 4 is left to the PS4, which already supports it. Its buttons, deadzones and vibration can be changed in games, see [Original DualShock 4](#original-dualshock-4).
 
 **Not supported today**
 - DualSense over USB: the cable only charges it.
@@ -136,6 +137,18 @@ The original DualShock 4 is left to the PS4, which already supports it.
 1. With the controller off, hold **Create** and **PS** until the lightbar blinks quickly.
 2. On the PS4 open **Settings > Devices > Bluetooth Devices**.
 3. Select **Wireless Controller** and confirm.
+
+### Original DualShock 4
+
+New in v1.3.2-beta1, not tested on a console yet. The PS4 reads its own controllers without OneFamily, so a GoldHEN plugin (`onefamily_dualshock4.prx`) changes what each **game** gets from them. The home screen and the PS4 menus stay as they are.
+
+1. In the Companion App open **Controllers**, choose the DualShock 4 and press **Triangle**.
+2. Turn on **Changes in Games**. Plugins must also be on in the GoldHEN settings. Then restart the game.
+3. Change the buttons, the deadzones of sticks and triggers, or the vibration. A button set to **None** does nothing in games, which helps when it is broken and is pressed by itself. PS and Share belong to the PS4 and cannot be changed.
+
+**All users** is the default for everybody. Choose a **User** to give them different settings: they follow the PS4 user, not the controller. Do not use it together with the GoldHEN plugin `gamepad_helper`, which changes the same buttons.
+
+If a game does not start or the controller behaves strangely, turn the changes off on the same page. When you report it, attach `/data/onefamily/ds4_plugin.log`.
 
 ### PS2 Adapter for Two Controllers
 
@@ -244,6 +257,7 @@ PS2 Classics on PS4 map PS2 **START** to the **right side of the DualShock 4 tou
 To prevent the OneFamily background daemon from loading on boot:
 1. Open `/data/GoldHEN/payloads.ini` via FTP or a PS4 file manager and remove (or change `= 1` to `= 0` on) the line `/data/payloads/onefamily.bin = 1`.
 2. Optionally delete `/data/payloads/onefamily.bin` and uninstall the **OneFamily Companion** app from the PS4 home screen, then reboot the console.
+3. If you used **Game Audio** or **Changes in Games**, turn them off in the app first, or remove the lines with `onefamily_` from `/data/GoldHEN/plugins.ini`.
 
 ---
 

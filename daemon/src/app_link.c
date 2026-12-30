@@ -66,10 +66,11 @@ void app_link_write_status(void) {
             const AppLinkPad *p = &pads[i];
             bool used = p->slot >= 0 && p->slot < VPAD_MAX_SLOTS;
             if ((used ? p->slot : VPAD_MAX_SLOTS) != slot) continue;
-            add(&now, "[pad]\nslot = %d\nplayer = %d\nuser = %s\ntype = %s\nname = %s\nvid = 0x%04X\npid = 0x%04X\n"
+            add(&now, "[pad]\nslot = %d\nplayer = %d\nuser_id = 0x%08X\nuser = %s\ntype = %s\nname = %s\nvid = 0x%04X\npid = 0x%04X\n"
                       "bluetooth = %d\nbattery = %d\ncharging = %d\nextended = %d\ncapacity_unsupported = %d\n"
                       "silent = %d\nwait_cross = %d\nmotion = %d\nvibration = %d\n",
-                used ? slot + 1 : 0, used ? vpad_get_assigned_slot_num(slot) : 0, used ? vpad_get_slot_user(slot) : "",
+                used ? slot + 1 : 0, used ? vpad_get_assigned_slot_num(slot) : 0,
+                used ? (unsigned)vpad_get_slot_user_id(slot) : 0u, used ? vpad_get_slot_user(slot) : "",
                 p->type, p->name, p->vid, p->pid, p->bluetooth, p->battery, p->charging, p->extended,
                 p->capacity_unsupported, p->silent, p->wait_cross, p->motion, p->vibration);
             if (p->button_defaults) {

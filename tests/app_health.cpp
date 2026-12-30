@@ -173,16 +173,16 @@ int main() {
 
     // Game audio plugin: off by default, and then plugins.ini is never touched
     #define P "/data/GoldHEN/plugins/onefamily_audio_tap.prx"
-    const char *LIST = "/data/GoldHEN/plugins.ini", *PRX = P;
+    const char *LIST = "/data/GoldHEN/plugins.ini", *PRX = P, *BUNDLED = BUNDLED_PLUGIN_DIR AUDIO_PLUGIN;
     auto set_audio = [](int on) { ConfigManager c; c.load(); c.getConfig().ds_game_audio = on; c.save(); };
     auto run = [] { return Installer::runInstallation(true); };
-    put(BUNDLED_AUDIO_PLUGIN_PATH, "plugin1"); put(LIST, "[default]\n/data/GoldHEN/plugins/other.prx\n");
+    put(BUNDLED, "plugin1"); put(LIST, "[default]\n/data/GoldHEN/plugins/other.prx\n");
     InstallResult a = run(); assert(!a.audioPluginWanted && a.isSuccess() && !there(PRX) && get(LIST) == "[default]\n/data/GoldHEN/plugins/other.prx\n");
     // Switched on: copied and listed once, the other lines stay
     assert(Installer::setAudioPluginEnabled(true) && get(PRX) == "plugin1" && get(LIST) == "[default]\n" P "\n/data/GoldHEN/plugins/other.prx\n");
     assert(Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n" P "\n/data/GoldHEN/plugins/other.prx\n");
     // An update of the app replaces the plugin, and respects a line commented out by hand
-    set_audio(1); put(BUNDLED_AUDIO_PLUGIN_PATH, "plugin2"); put(LIST, "[default]\n;" P "\n");
+    set_audio(1); put(BUNDLED, "plugin2"); put(LIST, "[default]\n;" P "\n");
     a = run(); assert(a.audioPluginWanted && a.audioPluginInstalled && get(PRX) == "plugin2" && get(LIST) == "[default]\n;" P "\n");
     assert(Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n" P "\n");      // asked by the user
     // Switched off: only our line goes
@@ -199,8 +199,23 @@ int main() {
     // Other firmware, or no plugin in the package
     g_host_sw_version = 0x12508001u; put(LIST, "[default]\n"); assert(!Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n");
     a = run(); assert(!a.audioPluginWanted && get(LIST) == "[default]\n"); g_host_sw_version = 0x09008031u;
-    sceKernelUnlink(BUNDLED_AUDIO_PLUGIN_PATH); a = run(); assert(a.audioPluginWanted && !a.audioPluginInstalled && a.isSuccess());
+    sceKernelUnlink(BUNDLED); a = run(); assert(a.audioPluginWanted && !a.audioPluginInstalled && a.isSuccess());
     assert(!Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n");
+
+    // Plugin of the original DualShock 4: the same, on every firmware, next to the other one
+    #define Q "/data/GoldHEN/plugins/onefamily_dualshock4.prx"
+    auto set_ds4 = [](int on) { OfDs4Config c; load_ds4_config(c); c.enabled = on; assert(save_ds4_config(c)); };
+    put(BUNDLED_PLUGIN_DIR DS4_PLUGIN, "ds4-1"); g_host_sw_version = 0x12508001u; set_audio(0); put(LIST, "[default]\n" P "\n/x.prx\n");
+    assert(Installer::setDs4PluginEnabled(true) && get(Q) == "ds4-1" && get(LIST) == "[default]\n" Q "\n" P "\n/x.prx\n");
+    a = run(); assert(!a.ds4PluginWanted && get(LIST) == "[default]\n/x.prx\n");                  // both are off in the settings
+    set_ds4(1); put(BUNDLED_PLUGIN_DIR DS4_PLUGIN, "ds4-2"); a = run();
+    assert(a.ds4PluginWanted && a.ds4PluginInstalled && a.isSuccess() && get(Q) == "ds4-2" && get(LIST) == "[default]\n" Q "\n/x.prx\n");
+    put(LIST, "[default]\n;" Q "\n"); a = run(); assert(a.ds4PluginInstalled && get(LIST) == "[default]\n;" Q "\n");
+    put(LIST, "[default]\n" Q "\n/x.prx\n"); assert(Installer::setDs4PluginEnabled(false) && get(LIST) == "[default]\n/x.prx\n");
+    sceKernelUnlink(BUNDLED_PLUGIN_DIR DS4_PLUGIN); assert(!Installer::setDs4PluginEnabled(true) && get(LIST) == "[default]\n/x.prx\n");
+    struct { const char* text; bool on; } helper[] = { { "[default]\n/data/GoldHEN/plugins/gamepad_helper.prx\n", true }, { "[CUSA00419]\r\n  /user/data/gamepad_helper.prx", true },
+        { "[default]\n; /data/GoldHEN/plugins/gamepad_helper.prx\n#gamepad_helper\n", false }, { "[default]\n" Q "\n", false }, { "", false } };
+    for (auto& h : helper) { put(LIST, h.text); put("/user/data/GoldHEN/plugins.ini", h.text); assert(Installer::isGamepadHelperOn() == h.on); }
     puts("app_health: OK");
     return 0;
 }

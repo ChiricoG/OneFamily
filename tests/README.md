@@ -75,7 +75,7 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 `app_config.cpp` checks the settings and controller profiles written by the Companion App: swapped buttons, defaults, names of the buttons for every type of controller, lines that must stay in the file and the way back to the old buttons. It needs no SDK: `tests/host` replaces the console functions.
 
 ```sh
-g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src tests/app_config.cpp -o /tmp/onefamily-app
+g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src -Iinclude tests/app_config.cpp -o /tmp/onefamily-app
 /tmp/onefamily-app
 ```
 
@@ -91,6 +91,20 @@ g++ -std=c++14 -g -w -fsanitize=address,undefined -DGRAPHICS_USES_FONT -Itests/h
     app/src/controllers_page.cpp -o /tmp/onefamily-input
 ASAN_OPTIONS=detect_leaks=0 /tmp/onefamily-input
 ```
+
+## Original DualShock 4 host test
+
+`ds4_plugin.c` runs the whole GoldHEN plugin, with its real hook code, on simulated ScePad functions: buttons, deadzones and vibration for each user, controllers of OneFamily that must not change, one ScePad function used inside another, another plugin that was there first, and the settings file (`include/onefamily_ds4.h`) that the app writes. Without AddressSanitizer: the hooks need memory close to the code.
+
+```sh
+G=plugin/goldhen_sdk
+gcc -std=gnu11 -O1 -g -w -no-pie -fcf-protection=none -fsanitize=undefined -fno-sanitize=alignment -D__FINAL__=1 \
+    -Iplugin -Iinclude -I$G/include -idirafter "$OO_PS4_TOOLCHAIN/include" -idirafter "$OO_PS4_TOOLCHAIN/include/orbis/_types" \
+    tests/ds4_plugin.c $G/source/Detour.c $G/source/HDE64.c -o /tmp/onefamily-ds4
+/tmp/onefamily-ds4
+```
+
+On a console, check with a DualShock 4 in a game that a button set to None does nothing, that an Xbox controller of another user is not changed, that turning the changes off brings everything back, and `/data/onefamily/ds4_plugin.log`: every hook should be 1.
 
 ## Is OneFamily running?
 

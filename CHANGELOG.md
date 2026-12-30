@@ -2,6 +2,23 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [v1.3.2-beta1] - Pre-release (2026-12-30)
+
+> Settings for the original DualShock 4, for the first time. Not tested on a console yet: please report how it works, with your firmware and the name of the game.
+
+### Added
+- **Original DualShock 4, Only in Games**: Until now OneFamily left this controller to the PS4. A new GoldHEN plugin, `onefamily_dualshock4.prx`, changes what games get from it. **Off by default**: Companion App > Controllers > DualShock 4 > Triangle > Changes in Games, with plugins on in the GoldHEN settings, then restart the game.
+  - **Buttons**: Move a button, or set it to None, for example when R2 is broken and is pressed by itself. PS and Share belong to the PS4 and cannot be changed.
+  - **Deadzones and vibration**: Separate deadzones for the left stick, right stick, L2 and R2, and less or no vibration.
+  - **For each PS4 user**: "All users" is the default for everybody. Choose a user to give them different settings. They follow the PS4 user, not the controller.
+  - **Other controllers**: The ones that OneFamily uses keep their own settings and are not changed twice.
+  - **Files**: Settings in `/data/onefamily/dualshock4.ini`, log of the last game in `/data/onefamily/ds4_plugin.log`.
+
+### Known Limits
+- **Games only**: On the home screen, in the PS4 menus and in the Companion App the controller stays as it is.
+- **gamepad_helper**: This GoldHEN plugin changes the same buttons. The app does not turn the changes on while it is in `plugins.ini`.
+- **After the update, restart the PS4**: The plugin changes nothing while an older OneFamily is still running with a controller connected.
+
 ## [v1.3.1] - Official Release (2026-12-30)
 
 > Fixes for the first reports on v1.3.0. Checked with simulated controllers only, not on a console.

@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <string>
 #include <vector>
+#include "onefamily_ds4.h"
 
 // One controller, as the payload describes it in onefamily.status (daemon/src/app_link.c)
 struct PadStatus {
@@ -80,6 +81,8 @@ public:
 
     ButtonProfile();
     void load(const PadStatus& pad, const HidStatus& settings);
+    void load(const OfDs4Settings& settings);       // the original DualShock 4: other file, no payload
+    void store(OfDs4Settings& settings) const;
 
     // Writes the file and tells the payload. The old file can be brought back with restore().
     bool save();

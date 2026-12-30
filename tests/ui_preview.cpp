@@ -39,7 +39,8 @@ static void finish(Scene2D* scene, const char* name) {
     // A dialog covers the page: only its own texts count, from the title on
     if (strncmp(name, "dialog_", 7) == 0) {
         size_t title = 0;
-        while (title < s_boxes.size() && s_boxes[title].text.compare(0, 9, "Press the") != 0 && s_boxes[title].text.compare(0, 8, "Keep the") != 0) title++;
+        while (title < s_boxes.size() && s_boxes[title].text.compare(0, 9, "Press the") != 0 && s_boxes[title].text.compare(0, 8, "Keep the") != 0 &&
+               s_boxes[title].text.compare(0, 11, "Turn on the") != 0) title++;
         assert(title < s_boxes.size());
         s_boxes.erase(s_boxes.begin(), s_boxes.begin() + title);
     }
@@ -94,7 +95,7 @@ int main(int argc, char** argv) {
     TesterState tester;
     tester.slotConnected[0] = tester.slotConnected[1] = true;
     PkgUpdater up;
-    up.m_latestVersion = "v1.3.2-beta12";
+    up.m_latestVersion = "v1.3.3-beta12";
 
     // Controllers: long names, four pads, a DualSense that sends nothing
     PadStatus twin;
@@ -173,6 +174,26 @@ int main(int argc, char** argv) {
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dialog_keep");
     view.dialog = ControllersView::NO_DIALOG;
 
+    // The original DualShock 4, which the PS4 reads without OneFamily
+    ControllersView own; own.selected = 1;
+    { PadCard c; c.pad = xbox; c.pad.slot = c.pad.player = 1; own.cards.push_back(c); c = PadCard(); c.native = true; own.cards.push_back(c); }
+    Ds4User users[3] = { { 0, "All users" }, { 0x10000001, "Player_Name_16ch" }, { 0x10000002, "Player 2" } };
+    own.ds4Users.assign(users, users + 3);
+    SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "controllers_ds4_off");
+    own.page = ControllersView::DUALSHOCK; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "ds4_off");
+    own.dialog = ControllersView::TURN_ON; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "dialog_turn_on"); own.dialog = ControllersView::NO_DIALOG;
+    own.ds4.enabled = 1; own.ds4.s[0].left = 12; own.ds4.s[0].vibration = 70; own.ds4.s[0].to[of_ds4_button("r2")] = 0; own.ds4Card = 2;
+    SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "ds4_all_users");
+    own.ds4User = 1; own.ds4Card = 1; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "ds4_user_same");
+    of_ds4_add(&own.ds4, 0x10000001)->r2 = 20; of_ds4_own(&own.ds4, 0x10000001)->to[of_ds4_button("l3")] = 0; own.ds4Card = 2;
+    SHOW(TAB_CONTROLLERS, 0, 100, pad, "On. Restart the game. Plugins must be on in the GoldHEN settings", own, "ds4_user_own_toast");
+    SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "ds4_user_own");
+    own.ds4Conflict = true; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "ds4_conflict");
+    own.page = ControllersView::LIST; own.cards[1].changes = 1; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "controllers_ds4_on");
+    own.page = ControllersView::BUTTONS; own.pad = PadStatus(); own.pad.type = "ds4"; own.pad.name = "DualShock 4"; own.row = ACT_R2;
+    own.profile.load(own.ds4_settings()); SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "buttons_ds4");
+    own.dialog = ControllersView::ASSIGN; own.dialogTotal = 300; own.dialogFrames = 240; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "dialog_assign_ds4");
+
     // DualSense
     view.page = ControllersView::DUALSENSE; view.status = HidStatus(); view.status.pads.push_back(ds); view.dsCard = 1;
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_single");
@@ -226,6 +247,11 @@ int main(int argc, char** argv) {
     res.isUpdate = true;
     ui.render_wizard(scene, res, 0);
     finish(scene, "wizard_update");
+    res.ds4PluginWanted = true; ui.render_wizard(scene, res, 0);
+    finish(scene, "wizard_ds4_error");
+    res.ds4PluginInstalled = res.audioPluginWanted = res.audioPluginInstalled = true; ui.render_wizard(scene, res, 0);
+    finish(scene, "wizard_two_plugins");
+    res.ds4PluginWanted = res.audioPluginWanted = false;
     res.autobootConfigured = false; res.detailMessage = "Failed to configure /data/GoldHEN/payloads.ini";
     ui.render_wizard(scene, res, 0);
     finish(scene, "wizard_autorun_error");

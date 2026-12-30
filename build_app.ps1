@@ -83,16 +83,6 @@ $TAP_CFLAGS = @(
     "-I$GOLDHEN_DIR/include",
     "-I$PROJECT/include"
 )
-$TAP_OBJ = "$PLUGIN_OBJ/onefamily_audio_tap.o"
-& clang @TAP_CFLAGS -o $TAP_OBJ "$PLUGIN_DIR/onefamily_audio_tap.c"
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Failed to compile onefamily_audio_tap.c"
-    exit 1
-}
-
-$PLUGIN_ELF = "$PROJECT/bin/onefamily_audio_tap.elf"
-$PLUGIN_OELF = "$PROJECT/bin/onefamily_audio_tap.oelf"
-$PLUGIN_PRX = "$PROJECT/bin/onefamily_audio_tap.prx"
 $PLUGIN_LDFLAGS = @(
     "-m", "elf_x86_64",
     "-pie",
@@ -101,18 +91,27 @@ $PLUGIN_LDFLAGS = @(
     "--eh-frame-hdr",
     "-L$TOOLCHAIN/lib"
 )
-& ld.lld @PLUGIN_LDFLAGS $CRT_OBJ $TAP_OBJ @SDK_OBJS -lSceLibcInternal -lkernel -lSceSysmodule -o $PLUGIN_ELF
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Failed to link DualSense audio plugin"
-    exit 1
+foreach ($name in @("onefamily_audio_tap", "onefamily_dualshock4")) {
+    $obj = "$PLUGIN_OBJ/$name.o"
+    $out = "$PROJECT/bin/$name"
+    & clang @TAP_CFLAGS -o $obj "$PLUGIN_DIR/$name.c"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to compile $name.c"
+        exit 1
+    }
+    & ld.lld @PLUGIN_LDFLAGS $CRT_OBJ $obj @SDK_OBJS -lSceLibcInternal -lkernel -lSceSysmodule -o "$out.elf"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to link $name"
+        exit 1
+    }
+    & $CREATE_FSELF -in "$out.elf" -out "$out.oelf" --lib "$out.prx" --paid 0x3800000000000011
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to create $name.prx"
+        exit 1
+    }
+    Copy-Item "$out.prx" "$APP_DIR/assets/$name.prx" -Force
+    Write-Host "Copied $name.prx to app/assets/$name.prx"
 }
-& $CREATE_FSELF -in "$PLUGIN_ELF" -out "$PLUGIN_OELF" --lib "$PLUGIN_PRX" --paid 0x3800000000000011
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Failed to create dualsense audio plugin PRX"
-    exit 1
-}
-Copy-Item $PLUGIN_PRX "$APP_DIR/assets/onefamily_audio_tap.prx" -Force
-Write-Host "Copied onefamily_audio_tap.prx to app/assets/onefamily_audio_tap.prx"
 
 Write-Host "=== Synchronizing Version Header ==="
 & "$PYTHON" "$PROJECT/scripts/generate_version.py"

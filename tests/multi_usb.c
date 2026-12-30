@@ -57,6 +57,7 @@ uint64_t sceKernelGetProcessTime(void) { return now; }
 void vpad_set_rumble_callback(vpad_rumble_cb_t cb) { rumble = cb; }
 int vpad_get_assigned_slot_num(int slot) { return slot + 1; }
 const char *vpad_get_slot_user(int slot) { return "User"; }
+int32_t vpad_get_slot_user_id(int slot) { return 0x10000001 + slot; }
 const char *vpad_get_assigned_user(void) { return "User"; }
 bool vpad_slot_is_active(int slot) { return slot >= 0 && pads[slot].active; }
 int vpad_slot_open_dev(VPadSource source, uint64_t key, int *slot) {
@@ -246,7 +247,7 @@ int main(void) {
     assert(listed_pads() == 2 && strstr(status, "fw_bcd = 0x0900\nexperimental_extended = 1\n"));
     bt_pad = (AppLinkPad){ .slot = 0, .type = "dualsense", .name = "DualSense", .bluetooth = true, .battery = 40 };
     assert(listed_pads() == 3); bt_pad.slot = -1; assert(listed_pads() == 3);
-    assert(strstr(strstr(status, "type = xbox360"), "slot = 0\nplayer = 0\nuser = \ntype = dualsense"));   // not used yet: last
+    assert(strstr(strstr(status, "type = xbox360"), "slot = 0\nplayer = 0\nuser_id = 0x00000000\nuser = \ntype = dualsense"));   // not used yet: last
     int writes = status_writes; get_status(); assert(status_writes == writes); bt_pad.battery = 39; get_status(); assert(status_writes == writes + 1);
     bt_pad = (AppLinkPad){0};
 

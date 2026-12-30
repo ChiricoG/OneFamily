@@ -382,6 +382,30 @@ void ButtonProfile::load(const PadStatus& pad, const HidStatus& settings) {
     cycle_action = -1;
 }
 
+void ButtonProfile::load(const OfDs4Settings& settings) {
+    PadStatus pad;
+    pad.type = "ds4";
+    generic = from_template = false;
+    analog_left = analog_right = -1;
+    set_names(pad, HidStatus()); // the settings of the payload do not reach this controller
+    names[bit_source(ACTIONS[ACT_PS].ds4_bit) - 1].clear();
+    names[bit_source(ACTIONS[ACT_SHARE].ds4_bit) - 1].clear();
+    for (int i = 0; i < MAX_SOURCES; i++) target[i] = defaults[i] = has_source(i + 1) ? 1u << i : 0;
+    for (int i = 0; i < OF_DS4_BUTTONS; i++) {
+        int source = bit_source(OF_DS4_NAMES[i].bit);
+        if (has_source(source)) target[source - 1] = settings.to[i];
+    }
+    copy(loaded, target);
+    cycle_action = -1;
+}
+
+void ButtonProfile::store(OfDs4Settings& settings) const {
+    for (int i = 0; i < OF_DS4_BUTTONS; i++) {
+        int source = bit_source(OF_DS4_NAMES[i].bit);
+        if (has_source(source)) settings.to[i] = target[source - 1];
+    }
+}
+
 int ButtonProfile::first_source(int action) const {
     for (int i = 0; i < MAX_SOURCES; i++) {
         if (has_source(i + 1) && (target[i] & ACTIONS[action].ds4_bit)) return i + 1;

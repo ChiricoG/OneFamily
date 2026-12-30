@@ -1,8 +1,10 @@
 #include "controllers_page.h"
 #include "installer.h"
+#include "ds4_config.h"
 
 #include <fcntl.h>
 #include <string.h>
+#include <orbis/UserService.h>
 #include <orbis/libkernel.h>
 
 static const int ASSIGN_FRAMES = 300;   // 5 s
@@ -57,7 +59,8 @@ void ControllersPage::poll(int connectedPads, bool running) {
     bool found = view.page == ControllersView::LIST;
     for (size_t i = 0; i < view.cards.size() && !found; i++) {
         const PadCard& card = view.cards[i];
-        if (view.page == ControllersView::BUTTONS) found = card.pad.same_as(view.pad);
+        if (view.page == ControllersView::DUALSHOCK || is_ds4_buttons()) found = card.native;
+        else if (view.page == ControllersView::BUTTONS) found = !card.native && card.pad.same_as(view.pad);
         else found = card.pad.is_dualsense() && card.pad.bluetooth;
     }
     goneReads = found ? 0 : goneReads + 1;
@@ -96,7 +99,10 @@ void ControllersPage::rebuild_cards(int nativePads) {
         }
         view.cards.push_back(card);
     }
+    if (nativePads > 0 && shown && reloadCards) load_ds4();
     if (shown) reloadCards = false;
+    ButtonProfile ds4;
+    ds4.load(view.ds4.s[0]);
     int firstNative = (int)view.cards.size(), oldNative = -1;
     for (size_t o = 0; o < old.size(); o++) {
         if (old[o].native && oldNative < 0) oldNative = (int)o;
@@ -104,6 +110,7 @@ void ControllersPage::rebuild_cards(int nativePads) {
     for (int i = 0; i < nativePads && view.cards.size() < 4; i++) {
         PadCard card;
         card.native = true;
+        card.changes = ds4.changes();
         if (oldNative >= 0 && view.selected == oldNative + i) selected = firstNative + i;
         view.cards.push_back(card);
     }
@@ -111,7 +118,7 @@ void ControllersPage::rebuild_cards(int nativePads) {
 }
 
 void ControllersPage::close_page() {
-    if (view.dialog == ControllersView::ASSIGN) ask_for_button(askId, 0);
+    if (view.dialog == ControllersView::ASSIGN && !is_ds4_buttons()) ask_for_button(askId, 0);
     view.dialog = ControllersView::NO_DIALOG;
     view.page = ControllersView::LIST;
     view.testMode = false;
@@ -134,6 +141,11 @@ void ControllersPage::stop() {
 void ControllersPage::filter(PadInput& input) {
     // While the app waits for a button, nothing is a command
     if (settleFrames <= 0 && view.dialog != ControllersView::ASSIGN) return;
+    if (settleFrames <= 0 && is_ds4_buttons()) {
+        assignPressed |= input.pressed;
+        input.pressed = input.nav = input.held = 0;
+        return;
+    }
     if (settleFrames > 0) settleFrames--;
     int slot = input.activeSlot;
     input = PadInput();
@@ -152,6 +164,7 @@ std::string ControllersPage::update(uint32_t pressed, PadInput& input, int& leav
     std::string result;
     if (view.page == ControllersView::LIST) result = update_list(pressed);
     else if (view.page == ControllersView::DUALSENSE) result = update_dualsense(pressed, config);
+    else if (view.page == ControllersView::DUALSHOCK) result = view.dialog != ControllersView::NO_DIALOG ? update_ds4_dialog(pressed) : update_dualshock(pressed);
     else if (view.dialog != ControllersView::NO_DIALOG) result = update_dialog(pressed);
     else result = update_buttons(pressed, input, leaveFrames);
     return result.empty() ? message : result;
@@ -165,7 +178,16 @@ std::string ControllersPage::update_list(uint32_t pressed) {
 
     const PadCard card = *view.current();
     if (card.native) {
-        return (pressed & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_SQUARE)) ? "OneFamily does not control this controller" : "";
+        if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+            load_ds4();
+            ds4Back = ControllersView::LIST;
+            open_ds4_buttons();
+        } else if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+            load_ds4();
+            view.ds4Card = 0;
+            view.page = ControllersView::DUALSHOCK;
+        }
+        return "";
     }
     if (pressed & ORBIS_PAD_BUTTON_CROSS) {
         open_buttons(card);
@@ -194,12 +216,16 @@ std::string ControllersPage::update_buttons(uint32_t pressed, PadInput& input, i
         if (!view.testMode && (pressed & ORBIS_PAD_BUTTON_R3) && view.profile.edited()) return "Save first: go back with Circle, then try the buttons";
         if (update_test_mode(view.testMode, leaveFrames, input) || view.testMode) return "";
     }
-    if (pressed & ORBIS_PAD_BUTTON_UP) view.row = (view.row + ACT_COUNT - 1) % ACT_COUNT;
-    if (pressed & ORBIS_PAD_BUTTON_DOWN) view.row = (view.row + 1) % ACT_COUNT;
+    int move = ((pressed & ORBIS_PAD_BUTTON_DOWN) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_UP) ? 1 : 0);
+    if (move != 0) {
+        do view.row = (view.row + ACT_COUNT + move) % ACT_COUNT;
+        while (is_ds4_buttons() && (view.row == ACT_PS || view.row == ACT_SHARE)); // the PS4 keeps these two
+    }
     if (pressed & ORBIS_PAD_BUTTON_LEFT) view.profile.cycle(view.row, -1);
     if (pressed & ORBIS_PAD_BUTTON_RIGHT) view.profile.cycle(view.row, 1);
 
     if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+        if (is_ds4_buttons()) return save_ds4_buttons();
         if (!view.profile.edited()) {
             close_page();
             return "";
@@ -209,10 +235,11 @@ std::string ControllersPage::update_buttons(uint32_t pressed, PadInput& input, i
         view.dialogFrames = view.dialogTotal = KEEP_FRAMES;
         settleFrames = SETTLE_FRAMES;
     } else if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-        if (view.pad.slot == 0) return "This controller is not used by a player yet";
+        if (view.pad.slot == 0 && !is_ds4_buttons()) return "This controller is not used by a player yet";
         view.dialog = ControllersView::ASSIGN;
         view.dialogFrames = view.dialogTotal = ASSIGN_FRAMES;
-        ask_for_button(++askId, view.pad.slot);
+        assignPressed = 0;
+        if (!is_ds4_buttons()) ask_for_button(++askId, view.pad.slot);
     } else if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
         view.profile.reset_defaults();
         return "Default buttons. Go back to save them";
@@ -227,12 +254,14 @@ std::string ControllersPage::update_dialog(uint32_t pressed) {
     view.dialogFrames--;
     if (view.dialog == ControllersView::ASSIGN) {
         int source = 0;
-        bool answered = view.dialogFrames % 3 == 0 && get_asked_button(askId, source);
+        bool ds4 = is_ds4_buttons();
+        bool answered = ds4 ? assignPressed != 0 : view.dialogFrames % 3 == 0 && get_asked_button(askId, source);
+        if (ds4 && answered) while (!(assignPressed >> source++ & 1)) {} // the lowest bit, counted from 1
         if (!answered && view.dialogFrames > 0) return "";
         view.dialog = ControllersView::NO_DIALOG;
         settleFrames = SETTLE_FRAMES / 4;
         if (!answered) {
-            ask_for_button(askId, 0);
+            if (!ds4) ask_for_button(askId, 0);
             return "No button was pressed, nothing changed";
         }
         if (!view.profile.has_source(source)) return "This button cannot be changed";
@@ -299,4 +328,154 @@ std::string ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& c
     config.save();
     notify_daemon_reload();
     return "";
+}
+
+// =============================================================================
+// Original DualShock 4. OneFamily does not read it: the plugin in the game uses these settings
+// =============================================================================
+static const int PERCENTS[] = { 0, 5, 8, 10, 12, 15, 20, 25, 30, 40, 50 };
+static const int VIBRATIONS[] = { 0, 35, 70, 100 };
+
+// The next value of the list, also from a value that somebody wrote by hand
+static uint8_t next_value(const int* list, int count, int value, int step) {
+    if (step > 0) {
+        for (int i = 0; i < count; i++) if (list[i] > value) return (uint8_t)list[i];
+    } else {
+        for (int i = count - 1; i >= 0; i--) if (list[i] < value) return (uint8_t)list[i];
+    }
+    return (uint8_t)value;
+}
+
+void ControllersPage::show_as_game(OrbisPadData& data) const {
+    if (is_ds4_buttons() && view.testMode) of_ds4_apply(&view.ds4_settings(), &data);
+}
+
+void ControllersPage::load_ds4() {
+    load_ds4_config(view.ds4);
+    view.ds4Conflict = Installer::isGamepadHelperOn();
+    int32_t selected = view.ds4User > 0 ? view.ds4Users[view.ds4User].id : 0;
+    view.ds4User = 0;
+    view.ds4Users.assign(1, Ds4User());
+    view.ds4Users[0].id = 0;
+    view.ds4Users[0].name = "All users";
+    OrbisUserServiceLoginUserIdList list;
+    if (sceUserServiceGetLoginUserIdList(&list) != 0) return;
+    for (int i = 0; i < 4; i++) {
+        if (list.userId[i] == ORBIS_USER_SERVICE_USER_ID_INVALID || list.userId[i] == 0) continue;
+        Ds4User user;
+        char name[32] = { 0 };
+        user.id = list.userId[i];
+        user.name = sceUserServiceGetUserName(user.id, name, sizeof(name) - 1) == 0 && name[0] ? std::string(name) : "User " + std::to_string(i + 1);
+        if (user.id == selected) view.ds4User = (int)view.ds4Users.size();
+        view.ds4Users.push_back(user);
+    }
+}
+
+void ControllersPage::open_ds4_buttons() {
+    view.pad = PadStatus();
+    view.pad.type = "ds4";
+    view.pad.name = "DualShock 4";
+    view.profile = ButtonProfile();
+    view.profile.load(view.ds4_settings());
+    view.row = 0;
+    view.testMode = false;
+    view.dialog = ControllersView::NO_DIALOG;
+    view.page = ControllersView::BUTTONS;
+}
+
+std::string ControllersPage::save_ds4_buttons() {
+    bool edited = view.profile.edited();
+    if (edited) {
+        OfDs4Config before = view.ds4;
+        OfDs4Settings* settings = of_ds4_add(&view.ds4, view.ds4Users[view.ds4User].id);
+        if (settings) view.profile.store(*settings);
+        if (!settings || !save_ds4_config(view.ds4)) {
+            view.ds4 = before;
+            return "The buttons could not be saved";
+        }
+    }
+    if (ds4Back == ControllersView::LIST && (!edited || view.ds4.enabled)) {
+        close_page();
+    } else {
+        view.page = ControllersView::DUALSHOCK;
+        settleFrames = SETTLE_FRAMES / 4;
+        if (edited && !view.ds4.enabled && !view.ds4Conflict) view.dialog = ControllersView::TURN_ON;
+    }
+    reloadCards = true;
+    return !edited ? "" : view.ds4.enabled ? "Saved. Restart the game to use the new buttons" : "Saved. They work when the changes in games are on";
+}
+
+std::string ControllersPage::update_ds4_dialog(uint32_t pressed) {
+    if (!(pressed & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE))) return "";
+    view.dialog = ControllersView::NO_DIALOG;
+    settleFrames = SETTLE_FRAMES / 4;
+    if (!(pressed & ORBIS_PAD_BUTTON_CROSS)) return "";
+    if (!Installer::setDs4PluginEnabled(true)) return "The plugin could not be installed";
+    view.ds4.enabled = 1;
+    if (!save_ds4_config(view.ds4)) {
+        view.ds4.enabled = 0;
+        Installer::setDs4PluginEnabled(false);
+        return "The settings could not be saved";
+    }
+    return "On. Restart the game. Plugins must be on in the GoldHEN settings";
+}
+
+std::string ControllersPage::update_dualshock(uint32_t pressed) {
+    enum { TURN = 0, USER, BUTTONS, LEFT, RIGHT, L2, R2, VIBRATION, CARDS }; // same order as UI::render_dualshock
+    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+        close_page();
+        return "";
+    }
+    if (pressed & ORBIS_PAD_BUTTON_UP) view.ds4Card = (view.ds4Card + CARDS - 1) % CARDS;
+    if (pressed & ORBIS_PAD_BUTTON_DOWN) view.ds4Card = (view.ds4Card + 1) % CARDS;
+
+    int step = ((pressed & ORBIS_PAD_BUTTON_RIGHT) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_LEFT) ? 1 : 0);
+    if (view.ds4Card == BUTTONS && ((pressed & ORBIS_PAD_BUTTON_CROSS) || step > 0)) {
+        ds4Back = ControllersView::DUALSHOCK;
+        open_ds4_buttons();
+        return "";
+    }
+    OfDs4Config before = view.ds4;
+    if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && view.ds4_own()) {
+        of_ds4_remove(&view.ds4, view.ds4Users[view.ds4User].id);
+        if (save_ds4_config(view.ds4)) return view.ds4_user_name() + " uses the settings of All users again";
+        view.ds4 = before;
+        return "The settings could not be saved";
+    }
+    if (step == 0) return "";
+
+    if (view.ds4Card == TURN) {
+        if (!view.ds4.enabled) {
+            view.ds4Conflict = Installer::isGamepadHelperOn();
+            if (view.ds4Conflict) return "Take gamepad_helper out of plugins.ini first";
+            view.dialog = ControllersView::TURN_ON;
+            return "";
+        }
+        view.ds4.enabled = 0;
+        bool saved = save_ds4_config(view.ds4), removed = Installer::setDs4PluginEnabled(false);
+        if (!saved && !removed) view.ds4 = before; // one of the two is enough
+        return saved || removed ? "Off. Restart the game" : "The settings could not be saved";
+    }
+    if (view.ds4Card == USER) {
+        int next = view.ds4User + step;
+        if (next >= 0 && next < (int)view.ds4Users.size()) view.ds4User = next;
+        return "";
+    }
+    if (view.ds4Card == BUTTONS) return "";
+
+    OfDs4Settings changed = view.ds4_settings();
+    uint8_t* values[CARDS] = { NULL, NULL, NULL, &changed.left, &changed.right, &changed.l2, &changed.r2, &changed.vibration };
+    uint8_t& value = *values[view.ds4Card];
+    uint8_t old = value;
+    if (view.ds4Card == VIBRATION) value = next_value(VIBRATIONS, 4, value, step);
+    else value = next_value(PERCENTS, sizeof(PERCENTS) / sizeof(PERCENTS[0]), value, step);
+    if (value == old) return "";
+    OfDs4Settings* settings = of_ds4_add(&view.ds4, view.ds4Users[view.ds4User].id); // the first change makes them its own
+    if (settings) {
+        changed.user_id = settings->user_id;
+        *settings = changed;
+    }
+    if (settings && save_ds4_config(view.ds4)) return "";
+    view.ds4 = before;
+    return "The settings could not be saved";
 }

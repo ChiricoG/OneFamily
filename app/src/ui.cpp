@@ -478,6 +478,9 @@ void UI::render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int sele
         if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers);
     } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::DUALSENSE) {
         render_dualsense(scene, cfg, controllers.dsCard, controllers.status);
+    } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::DUALSHOCK) {
+        render_dualshock(scene, controllers);
+        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers);
     } else if (currentTabId == TAB_CONTROLLERS) {
         render_controllers(scene, controllers);
     } else {
@@ -761,7 +764,8 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
         IconId icon = ICON_OK;
         Color color = COLOR_GREEN;
         const char* text = "Working";
-        if (card.native) { icon = ICON_INFO; color = COLOR_TEXT_DIM; text = "Used by the PS4 without OneFamily"; }
+        if (card.native && view.ds4.enabled) { text = "Your changes are on in games"; }
+        else if (card.native) { icon = ICON_INFO; color = COLOR_TEXT_DIM; text = "Used by the PS4 without OneFamily"; }
         else if (pad.silent == 1) { icon = ICON_FAIL; color = COLOR_RED; text = "Connected, but it sends nothing"; }
         else if (pad.wait_cross) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Hold Cross on a pad to start"; }
         else if (pad.silent == 2) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Press a button to check it"; }
@@ -791,10 +795,34 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
                        "OneFamily is not running, so it cannot use any controller. The Info page says what to do.",
                        fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
     } else if (current->native) {
-        draw_card(scene, x, y, w, CONTENT_H);
+        struct { const char* label; std::string value; Color color; } details[] = {
+            { "Changes in games", view.ds4.enabled ? "On" : "Off", view.ds4.enabled ? COLOR_GREEN : COLOR_TEXT_DIM },
+            { "Buttons, all users", changes_text(current->changes), current->changes ? COLOR_BLUE_BRIGHT : COLOR_WHITE },
+            { "Users with own settings", format("%d", view.ds4.count - 1), COLOR_WHITE }
+        };
+        int h = 104 + 3 * 52;
+        draw_card(scene, x, y, w, h);
         draw_card_title(scene, ICON_INFO, "DualShock 4", x, y, w);
-        draw_paragraph(scene, "The PS4 uses this controller directly. OneFamily does not touch it, so there is nothing to change here.",
-                       fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
+        for (int i = 0; i < 3; i++) {
+            int lineY = y + 94 + i * 52;
+            draw_text(scene, details[i].label, fontCardDesc, x + PAD, lineY, 250, COLOR_TEXT_DIM);
+            draw_text_right(scene, details[i].value, fontValue, x + w - PAD, lineY, 220, details[i].color);
+            if (i < 2) scene->DrawRectangle(x + PAD, lineY + 26, w - 2 * PAD, 1, COLOR_CARD_BORDER);
+        }
+        y += h + GAP;
+        h = CONTENT_Y + CONTENT_H - y;
+        draw_card(scene, x, y, w, h);
+        draw_card_title(scene, ICON_REMAP, "What you can do", x, y, w);
+        draw_button(scene, BTN_CROSS, x + PAD + 16, y + 98);
+        draw_text(scene, "Change buttons", fontValue, x + PAD + 52, y + 85, w - 2 * PAD - 52, COLOR_WHITE);
+        draw_text(scene, "Move a button, or turn it off", fontFooter, x + PAD + 52, y + 111, w - 2 * PAD - 52, COLOR_TEXT_DIM);
+        draw_button(scene, BTN_TRIANGLE, x + PAD + 16, y + 170);
+        draw_text(scene, "DualShock 4 settings", fontValue, x + PAD + 52, y + 157, w - 2 * PAD - 52, COLOR_WHITE);
+        draw_text(scene, "Deadzones and vibration", fontFooter, x + PAD + 52, y + 183, w - 2 * PAD - 52, COLOR_TEXT_DIM);
+        draw_paragraph(scene, "Only for games. On the home screen and in the menus the controller stays as it is.",
+                       fontFooter, x + PAD, y + h - 92, w - 2 * PAD, 28, COLOR_YELLOW);
+        hints[hintCount++] = Hint{ BTN_CROSS, BTN_NONE, "Buttons", true };
+        hints[hintCount++] = Hint{ BTN_TRIANGLE, BTN_NONE, "DualShock 4", true };
     } else {
         const PadStatus& pad = current->pad;
         bool settings = pad.is_dualsense() && pad.bluetooth;
@@ -872,13 +900,13 @@ void UI::render_silent_help(Scene2D* scene, int x, int y, int w, bool certain) {
 void UI::render_buttons(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData, int leaveFrames) {
     const ButtonProfile& profile = view.profile;
     bool testMode = view.testMode;
-    draw_page_title(scene, "Buttons", "For every controller of this model.", CONTENT_W - TEST_CARD_W - PAD);
+    draw_page_title(scene, "Buttons", view.pad.type == "ds4" ? "For the original PS4 controllers, only in games." : "For every controller of this model.", CONTENT_W - TEST_CARD_W - PAD);
     draw_test_mode(scene, testMode, leaveFrames, "Press R3 to try the buttons");
 
     int cy = CONTENT_Y + 26, changes = profile.changes();
     draw_card(scene, CONTENT_X, CONTENT_Y, CONTENT_W, 52);
-    draw_icon(scene, view.pad.bluetooth ? ICON_BLUETOOTH : ICON_USB, CONTENT_X + PAD + 16, cy, COLOR_BLUE_BRIGHT);
-    draw_text(scene, view.pad.name + "   \xE2\x80\xA2   " + player_name(view.pad), fontValue, CONTENT_X + PAD + 48, cy, 900, COLOR_WHITE);
+    draw_icon(scene, view.pad.type == "ds4" ? ICON_TESTER : view.pad.bluetooth ? ICON_BLUETOOTH : ICON_USB, CONTENT_X + PAD + 16, cy, COLOR_BLUE_BRIGHT);
+    draw_text(scene, view.pad.name + "   \xE2\x80\xA2   " + (view.pad.type == "ds4" ? view.ds4_user_name() : player_name(view.pad)), fontValue, CONTENT_X + PAD + 48, cy, 900, COLOR_WHITE);
     draw_text_right(scene, changes == 0 ? std::string("Default buttons") : changes == 1 ? std::string("1 button changed") : format("%d buttons changed", changes),
                     fontCardDesc, CONTENT_X + CONTENT_W - PAD, cy, 360, changes ? COLOR_BLUE_BRIGHT : COLOR_TEXT_DIM);
 
@@ -892,6 +920,13 @@ void UI::render_buttons(Scene2D* scene, const ControllersView& view, const Orbis
     for (int i = 0; i < ACT_COUNT; i++) {
         int x = CONTENT_X + (i / rows) * (colW + GAP), y = gridY + (i % rows) * (rowH + rowGap);
         bool selected = !testMode && view.row == i;
+        if (view.pad.type == "ds4" && (i == ACT_PS || i == ACT_SHARE)) {   // the PS4 keeps these two, games never see them
+            draw_card(scene, x, y, colW, rowH, false);
+            draw_button(scene, rowButtons[i], x + PAD + 41, y + rowH / 2, 90);
+            draw_text(scene, ButtonProfile::ACTIONS[i].display_name, fontCardTitle, x + PAD + 104, y + rowH / 2, 240, COLOR_OFF);
+            draw_text_right(scene, "Used by the PS4", fontCardDesc, x + colW - PAD, y + rowH / 2, valueW, COLOR_TEXT_DIM);
+            continue;
+        }
         if (testMode && (padData.buttons & ButtonProfile::ACTIONS[i].ds4_bit)) {
             draw_panel(scene, x, y, colW, rowH, 14, COLOR_GREEN_CARD, COLOR_GREEN, 2);
         } else {
@@ -928,12 +963,25 @@ void UI::render_dialog(Scene2D* scene, const ControllersView& view) {
     if (view.dialog == ControllersView::ASSIGN) {
         draw_icon(scene, ICON_REMAP, cx, y + 66, COLOR_BLUE_BRIGHT);
         draw_text_centered(scene, std::string("Press the button for ") + ButtonProfile::ACTIONS[view.row].display_name, fontTitle, cx, y + 128, w - 60, COLOR_WHITE);
-        draw_text_centered(scene, format("Use the controller of Player %d. Only this press is read, it does not control the app.", view.pad.player),
+        draw_text_centered(scene, view.pad.type == "ds4" ? std::string("Only this press is read, it does not control the app.") :
+                           format("Use the controller of Player %d. Only this press is read, it does not control the app.", view.pad.player),
                            fontCardDesc, cx, y + 186, w - 60, COLOR_TEXT);
         draw_bar(scene, x + 120, y + 240, w - 240, 10, percent, COLOR_BLUE_BRIGHT);
         draw_text_centered(scene, format(seconds == 1 ? "Closes in %d second, nothing changes" : "Closes in %d seconds, nothing changes", seconds),
                            fontFooter, cx, y + 280, w - 80, COLOR_TEXT_DIM);
         draw_text_centered(scene, "Now: " + view.profile.value(view.row), fontValue, cx, y + 338, w - 80, COLOR_TEXT);
+        return;
+    }
+    if (view.dialog == ControllersView::TURN_ON) {
+        draw_icon(scene, ICON_TESTER, cx, y + 66, COLOR_BLUE_BRIGHT);
+        draw_text_centered(scene, "Turn on the changes in games?", fontTitle, cx, y + 128, w - 80, COLOR_WHITE);
+        draw_text_centered(scene, "OneFamily adds a small GoldHEN plugin that starts with every game.", fontCardDesc, cx, y + 182, w - 60, COLOR_TEXT);
+        draw_text_centered(scene, "Restart the game that is open now to use it.", fontCardDesc, cx, y + 212, w - 60, COLOR_TEXT);
+        draw_text_centered(scene, "If a game does not start any more, turn it off here.", fontCardDesc, cx, y + 256, w - 60, COLOR_YELLOW);
+        draw_button(scene, BTN_CROSS, cx - 160, y + 334);
+        draw_text(scene, "Turn on", fontValue, cx - 132, y + 334, 120, COLOR_WHITE);
+        draw_button(scene, BTN_CIRCLE, cx + 40, y + 334);
+        draw_text(scene, "Not now", fontValue, cx + 68, y + 334, 160, COLOR_WHITE);
         return;
     }
     draw_icon(scene, ICON_REMAP, cx, y + 66, COLOR_BLUE_BRIGHT);
@@ -946,6 +994,64 @@ void UI::render_dialog(Scene2D* scene, const ControllersView& view) {
     draw_text(scene, "Keep", fontValue, cx - 132, y + 344, 100, COLOR_WHITE);
     draw_button(scene, BTN_CIRCLE, cx + 40, y + 344);
     draw_text(scene, "Old buttons", fontValue, cx + 68, y + 344, 160, COLOR_WHITE);
+}
+
+void UI::render_dualshock(Scene2D* scene, const ControllersView& view) {
+    draw_page_title(scene, "DualShock 4", "For the original PS4 controllers, only in games.", CONTENT_W);
+    const OfDs4Settings& s = view.ds4_settings();
+    const bool own = view.ds4_own() != NULL;
+    ButtonProfile buttons;
+    buttons.load(s);
+    struct Pct { static std::string text(int v) { return v ? format("%d%%", v) : std::string("As in the game"); } };
+    #define PERCENT(v) Pct::text(v), v > 0, v < 50, NULL, -1
+    const SettingRow rows[] = {
+        { ICON_TESTER, "Changes in Games", "Restart the game after you change this.", view.ds4.enabled ? "On" : "Off", true, true, NULL, -1 },
+        { ICON_PLAYERS, "User", view.ds4User == 0 ? "Every PS4 user without own settings." : own ? "This user has own settings." : "Same as All users until a change.",
+          view.ds4_user_name(), view.ds4User > 0, view.ds4User + 1 < (int)view.ds4Users.size(), NULL, -1 },
+        { ICON_REMAP, "Buttons", "Move them, or turn off a broken one.", changes_text(buttons.changes()), false, true, NULL, -1 },
+        { ICON_DEADZONE, "Left Stick Deadzone", "Raise it if the left stick drifts.", PERCENT(s.left) },
+        { ICON_DEADZONE, "Right Stick Deadzone", "Raise it if the right stick drifts.", PERCENT(s.right) },
+        { ICON_TRIGGER, "L2 Deadzone", "Ignores the first part of the trigger.", PERCENT(s.l2) },
+        { ICON_TRIGGER, "R2 Deadzone", "Raise it if R2 is pressed by itself.", PERCENT(s.r2) },
+        { ICON_VIBRATION, "Vibration Strength", "Less vibration also saves battery.", s.vibration == 0 ? "Off" : s.vibration < 50 ? "Weak" : s.vibration < 100 ? "Medium" : "Full", s.vibration > 0, s.vibration < 100, NULL, -1 }
+    };
+    const int listW = 860;
+    #undef PERCENT
+    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), view.ds4Card, CONTENT_X, listW, 84, 330);
+
+    int x = CONTENT_X + listW + GAP, w = CONTENT_X + CONTENT_W - x, y = CONTENT_Y, h = 330;
+    draw_card(scene, x, y, w, h);
+    draw_card_title(scene, ICON_INFO, "Where it works", x, y, w);
+    struct { bool yes; const char* title; const char* desc; } where[] = {
+        { true, "Games", "All the settings of this page" },
+        { false, "Home screen and menus", "The PS4 reads the controller there" },
+        { false, "Other controllers", "They have their own settings" }
+    };
+    for (int i = 0; i < 3; i++) {
+        int cy = y + 104 + i * 80;
+        draw_icon(scene, where[i].yes ? ICON_OK : ICON_FAIL, x + PAD + 16, cy, where[i].yes ? COLOR_GREEN : COLOR_OFF);
+        draw_text(scene, where[i].title, fontValue, x + PAD + 48, cy - 14, w - 2 * PAD - 48, COLOR_WHITE);
+        draw_text(scene, where[i].desc, fontFooter, x + PAD + 48, cy + 14, w - 2 * PAD - 48, COLOR_TEXT_DIM);
+    }
+    y += h + GAP; h = CONTENT_Y + CONTENT_H - y;
+    if (view.ds4Conflict) {
+        draw_panel(scene, x, y, w, h, 14, COLOR_YELLOW_CARD, COLOR_YELLOW, 2);
+        draw_card_title(scene, ICON_INFO, "Another plugin is on", x, y, w);
+        draw_paragraph(scene, "gamepad_helper changes the same buttons. Use only one of the two.", fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_paragraph(scene, "Remove its line from /data/GoldHEN/plugins.ini, or turn the changes off here.", fontCardDesc, x + PAD, y + 196, w - 2 * PAD, 30, COLOR_TEXT);
+    } else {
+        draw_card(scene, x, y, w, h);
+        draw_card_title(scene, view.ds4.enabled ? ICON_OK : ICON_INFO, view.ds4.enabled ? "On" : "Off", x, y, w);
+        draw_paragraph(scene, view.ds4.enabled ? "New games use these settings. Restart a game that is already open." :
+                       "Games read the controller directly. Turn it on to use your settings.", fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_paragraph(scene, "Plugins must be on in the GoldHEN settings. If a game does not start, turn this off.", fontFooter, x + PAD, y + h - 120, w - 2 * PAD, 28, COLOR_YELLOW);
+    }
+    Hint hints[4] = { { BTN_ARROWS, BTN_NONE, "Change", true } };
+    int count = 1;
+    if (view.ds4Card == 2) hints[count++] = Hint{ BTN_CROSS, BTN_NONE, "Open", true };
+    if (own) hints[count++] = Hint{ BTN_SQUARE, BTN_NONE, "Same as All users", false };
+    hints[count++] = Hint{ BTN_CIRCLE, BTN_NONE, "Back", true };
+    draw_footer(scene, ICON_TESTER, view.ds4.enabled ? "On in games" : "Off", "Settings follow the PS4 user, not the controller", view.ds4.enabled ? COLOR_GREEN : COLOR_TEXT_DIM, hints, count);
 }
 
 // =============================================================================
@@ -1151,7 +1257,7 @@ void UI::render_wizard(Scene2D* scene, const InstallResult& res, int frameID) {
                     res.isUpdate ? "Restart the PS4 to use the new version." : "Restart the PS4 to start using your controllers.", CONTENT_W);
 
     int x = MARGIN_L, w = MARGIN_R - MARGIN_L, y = CONTENT_Y;
-    int count = res.audioPluginWanted ? 4 : 3, h = 106 + count * 64;
+    int count = 3 + (res.audioPluginWanted ? 1 : 0) + (res.ds4PluginWanted ? 1 : 0), step = count > 4 ? 44 : 64, h = 106 + count * step;
     draw_card(scene, x, y, w, h);
     draw_text(scene, "What was done", fontCardTitle, x + PAD + 8, y + 42, w - 80, COLOR_WHITE);
     struct { bool ok; const char* name; const char* good; const char* bad; } steps[] = {
@@ -1159,10 +1265,13 @@ void UI::render_wizard(Scene2D* scene, const InstallResult& res, int frameID) {
         { res.configCreated, "Settings", res.isUpdate ? "Your settings were kept (/data/onefamily/onefamily.ini)" : "Created in /data/onefamily/onefamily.ini", "The settings file could not be created" },
         { res.autobootConfigured, "Automatic start", res.isUpdate ? "Listed in /data/GoldHEN/payloads.ini" : "Added to /data/GoldHEN/payloads.ini", "Could not be added to /data/GoldHEN/payloads.ini" },
         { res.audioPluginInstalled, "Game audio", "Plugin copied to /data/GoldHEN/plugins/onefamily_audio_tap.prx",
+          "The plugin could not be copied to /data/GoldHEN/plugins" },
+        { res.ds4PluginInstalled, "DualShock 4", "Plugin copied to /data/GoldHEN/plugins/onefamily_dualshock4.prx",
           "The plugin could not be copied to /data/GoldHEN/plugins" }
     };
+    if (!res.audioPluginWanted) steps[3] = steps[4];
     for (int i = 0; i < count; i++) {
-        int cy = y + 106 + i * 64;
+        int cy = y + 106 + i * step;
         bool skipped = i > 0 && !res.payloadCopied; // the installer stops when it cannot copy the payload
         Color color = steps[i].ok ? COLOR_GREEN : COLOR_RED;
         if (skipped) draw_ring(scene, x + PAD + 22, cy, 12, 2, COLOR_OFF);

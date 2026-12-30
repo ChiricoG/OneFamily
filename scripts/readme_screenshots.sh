@@ -29,4 +29,5 @@ info_uptodate 07_info_tab
 dualsense_single 08_dualsense_tab
 health_not_started 09_not_running
 controllers_dualsense 10_controllers
+ds4_all_users 11_dualshock4_tab
 LIST
