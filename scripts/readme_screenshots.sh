@@ -34,4 +34,6 @@ link_done 15_connected
 ds4_all_users 11_dualshock4_tab
 diagnostics_problems 12_diagnostics
 kbm_test 13_mouse_keyboard
+settings_edge 16_dualsense_edge
+controllers_joycon3 17_joycon
 LIST

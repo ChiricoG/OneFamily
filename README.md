@@ -4,13 +4,13 @@
 
 <h1 align="center">OneFamily</h1>
 <p align="center">
-  <b>Universal USB & Bluetooth (DualSense) Controller Daemon & Companion App for PlayStation 4</b><br>
+  <b>Use almost any controller on your PlayStation 4, by USB or Bluetooth</b><br>
   <i>"No more console war - we are a family!"</i>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.3.2--beta1-blueviolet?style=for-the-badge" alt="Version v1.3.2-beta1"/>
+  <img src="https://img.shields.io/badge/Version-v1.4.0--beta1-blueviolet?style=for-the-badge" alt="Version v1.4.0-beta1"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -20,17 +20,24 @@
   <a href="https://paypal.me/chiricogdev"><img src="assets/donate.svg" alt="Donate with PayPal" width="230"/></a>
 </p>
 
+<p align="center">
+  <a href="#quick-start--installation"><b>Install it</b></a> &nbsp;•&nbsp;
+  <a href="#controller-guides"><b>Controller guides</b></a> &nbsp;•&nbsp;
+  <a href="#supported-controllers"><b>Is my controller supported?</b></a> &nbsp;•&nbsp;
+  <a href="#troubleshooting"><b>Something does not work</b></a>
+</p>
+
 ---
 
 ## Table of Contents
 
 - [Overview](#overview)
-- [Screenshots](#screenshots)
-- [Key Features](#key-features)
-- [Supported Controllers](#supported-controllers)
-- [System Requirements](#system-requirements)
 - [Quick Start / Installation](#quick-start--installation)
+- **[🎮 Controller Guides](#controller-guides): how to connect and set up each controller**
+- [Supported Controllers](#supported-controllers)
+- [The Companion App](#the-companion-app)
 - [Troubleshooting](#troubleshooting)
+- [Advanced Settings](#advanced-settings)
 - [Bug Reports & Requesting New Controllers](#bug-reports--requesting-new-controllers)
 - [Building from Source](#building-from-source)
 - [Support the Project](#support-the-project)
@@ -41,167 +48,212 @@
 
 ## Overview
 
-**OneFamily** lets you use almost any controller on a jailbroken PlayStation 4 with **GoldHEN**: Xbox, Nintendo Switch Pro, Google Stadia, DualShock 3, PC gamepads and arcade encoders over USB, and the PS5 **DualSense** over Bluetooth. Xbox, Switch Pro and Joy-Con controllers can also connect over Bluetooth.
+**OneFamily** lets you use the controller you like on a jailbroken PlayStation 4 with **GoldHEN**: Xbox, Nintendo Switch, PS5 DualSense, Google Stadia, DualShock 3, PC gamepads, arcade sticks, and also a mouse and keyboard.
 
-It has two parts:
+- **It works everywhere:** in games, on the home screen, in the quick menu and at the user login. For the PS4 each controller is a normal DualShock 4.
+- **Up to 4 players**, each with a different controller, by USB and by Bluetooth together.
+- **Plug and play:** connect, disconnect or swap controllers at any time, also during a game.
+- **One app for everything:** the Companion App installs OneFamily, connects and tests the controllers, and changes their buttons.
 
-- **The daemon** runs in the background and shows each controller to the PS4 as a virtual DualShock 4. It works everywhere, not only in some games: home screen, quick menu, user login, settings and local multiplayer.
-- **The Companion App** installs the daemon, changes the settings, tests the controllers and remaps their buttons.
+| Your controllers in one place | Change any button |
+| :---: | :---: |
+| <img src="assets/screenshots/10_controllers.jpg" alt="List of the connected controllers"/> | <img src="assets/screenshots/06_buttons.jpg" alt="Buttons of an Xbox controller"/> |
+
+> [!NOTE]
+> **This is v1.4.0-beta1, a test version.** The functions marked **New** are complete, but most of them were checked only with simulated controllers, not on a real PS4. If one does not work, please open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App. The latest stable version is on the [Releases](../../releases/latest) page.
 
 ---
 
-## Screenshots
+## Quick Start / Installation
+
+<a id="system-requirements"></a>
+
+**You need** a PS4 with firmware **5.05 to 14.02** and **GoldHEN 2.4b18.10 or newer** (2.4b18.12 or newer recommended).
+
+1. Download `onefamily_companion.pkg` from the [Releases](../../releases) page and install it with the GoldHEN Package Installer.
+2. Open **OneFamily Companion** and press **Cross**. It installs everything for you.
+3. On the PS4 check that **Settings > GoldHEN > PayLoader > Enable AutoRun** is on.
+4. Turn the PS4 off and on again, then start GoldHEN. The message **"OneFamily Daemon ... Active"** appears.
+5. Connect your controller. Choose its [guide](#controller-guides) below.
 
 <p align="center">
-  <b>OneFamily starts with GoldHEN</b><br>
-  <img src="assets/screenshots/02_daemon_notification.jpg" width="85%" alt="OneFamily message on the PS4 home screen"/>
+  <img src="assets/screenshots/02_daemon_notification.jpg" width="70%" alt="OneFamily message on the PS4 home screen"/>
 </p>
 
-| Setup | Settings |
+**To update:** install the new PKG, **open the app once** so that it replaces the old version, then restart the PS4. Your settings are kept.
+
+> [!IMPORTANT]
+> Versions of GoldHEN older than 2.4b18.10 cannot start OneFamily by themselves, and do not assign controllers to a user correctly.
+
+OneFamily was also reported to work with **nexHEN** ([#140](https://github.com/ChiricoG/OneFamily/issues/140)): load `onefamily.bin` there like other payloads.
+
+---
+
+<a id="controller-guides"></a>
+
+## 🎮 Controller Guides
+
+> [!TIP]
+> **Find your controller here, open its guide and follow the steps.** Install OneFamily first: [Quick Start](#quick-start--installation).
+
+| I want to use... | How it connects | Guide |
+| :--- | :--- | :--- |
+| Xbox, Switch Pro, Stadia, DualShock 3, PC or arcade controller | USB cable or its 2.4 GHz dongle | [**Controllers by USB**](#controllers-by-usb) |
+| PS5 DualSense | Bluetooth | [**DualSense**](#dualsense) |
+| PS5 DualSense Edge | Bluetooth | [**DualSense Edge**](#dualsense-edge) (New) |
+| Xbox Series, Xbox One, Elite 2 | Bluetooth | [**Xbox by Bluetooth**](#xbox-controllers-by-bluetooth) (New) |
+| Switch Pro, Joy-Con | Bluetooth | [**Switch by Bluetooth**](#switch-controllers-by-bluetooth) (New) |
+| My original DualShock 4, with other buttons or a drifting stick | As always | [**Original DualShock 4**](#original-dualshock-4) (New) |
+| Mouse and keyboard | USB | [**Mouse and Keyboard**](#mouse-and-keyboard) (New) |
+
+**And then:** [more players](#playing-with-more-people) • [PS button and touchpad on every controller](#ps-button-and-touchpad-on-every-controller) • [change the buttons](#change-the-buttons) • [extra buttons](#extra-buttons) • [fix a stick](#fix-a-stick)
+
+### Controllers by USB
+
+For Xbox 360, One and Series, Switch Pro, Stadia, DualShock 3, third-party PS4 controllers, arcade sticks and most PC gamepads.
+
+1. Connect the cable, or the 2.4 GHz dongle of the controller, to the PS4.
+2. If the controller has a mode switch, choose **PC**, **X** or **XInput**.
+3. Press a button. The PS4 asks who uses the controller.
+
+**Good to know**
+- The **Guide / Home** button is the PS button: tap for the home screen, hold for the quick menu.
+- The wireless receiver of the Xbox 360 works with its first controller only.
+- **Switch Pro:** the buttons follow their position, so the bottom one is Cross. To follow the letters, change **Settings > Switch Controller Layout**.
+- If a button does the wrong thing, [change it](#change-the-buttons). If a stick moves the wrong way, [fix it](#fix-a-stick).
+
+**If it does not work,** open **Controllers** in the Companion App. If your controller is not in the list, tell us its name: [Requesting Support for a New Controller](#requesting-support-for-a-new-controller).
+
+### DualSense
+
+By Bluetooth. A cable only charges it.
+
+1. With the controller off, hold **Create** and **PS** until the light blinks quickly.
+2. On the PS4 open **Settings > Devices > Bluetooth Devices**, choose **Wireless Controller** and confirm.
+3. Press a button on it and choose a user. The next time, just press **PS**.
+
+**Vibration, motion sensors, touchpad, lights and adaptive triggers** need firmware **9.00 or later** and **Extended** mode: Companion App > **Controllers** > **Triangle** > **Bluetooth Mode**.
+
+<p align="center">
+  <img src="assets/screenshots/08_dualsense_tab.jpg" width="75%" alt="DualSense page of the Companion App"/>
+</p>
+
+On the same page:
+- **Adaptive triggers:** *Hair Trigger*, *Continuous Resistance*, *Vibration / Bow* or *End-Stop Resistance*.
+- **Lights** and the **Mute button**.
+- **Game Audio (only firmware 9.00):** sounds that a game sends to the controller, for example phone calls in GTA V, play on the DualSense. Turn it on, turn on plugins in the GoldHEN settings too, then restart the game.
+
+**Good to know**
+- These settings are for every connected DualSense.
+- If the aim moves by itself, lay the controller on a table for a few seconds. OneFamily measures the drift and removes it.
+
+**If it does not work:** [no buttons respond](#dualsense-connects-but-no-buttons-respond) • [it stays in Safe Mode](#dualsense-stays-in-safe-mode-even-when-extended-is-saved) • [firmware below 9.00](#dualsense-by-bluetooth-below-firmware-900)
+
+### DualSense Edge
+
+**New.** The PS4 accepts only the normal DualSense, so this model has its own switch.
+
+1. In the Companion App set **Settings > DualSense Edge** to **On**.
+2. With the controller off, hold **Create** and **PS** until the light blinks quickly.
+3. On the PS4 open **Settings > Devices > Bluetooth Devices** and choose it.
+
+<p align="center">
+  <img src="assets/screenshots/16_dualsense_edge.jpg" width="75%" alt="DualSense Edge turned on in the Settings page"/>
+</p>
+
+From here it works like a [DualSense](#dualsense), also next to one. The two back buttons and the two Fn buttons can do what you want: see [Extra Buttons](#extra-buttons).
+
+**If it does not work,** open **Diagnostics** and look at **DualSense**. If your PS4 does not have what the Edge needs, nothing is changed. If the PS4 stopped, the setting stays off: turn it off and on to try again.
+
+### Xbox Controllers by Bluetooth
+
+**New.** For Xbox Series X|S, Xbox One and Elite 2, on firmware **9.00 or later**. No adapter is needed.
+
+**The first time**
+1. Save and close your game. If the controller was never updated, update it once with the **Xbox Accessories** app on a PC.
+2. Turn the controller on and hold the small button at the top until the Xbox logo blinks fast.
+3. In the Companion App open **Controllers > Connect by Bluetooth** and press **Cross** to search. It lasts up to 30 seconds.
+4. When your controller appears, press **Cross** to connect it, then press a button on it.
+
+| Search | Connected |
 | :---: | :---: |
-| <img src="assets/screenshots/03_setup_guide.jpg" alt="Setup page"/> | <img src="assets/screenshots/04_settings_tab.jpg" alt="Settings page"/> |
-| **Controllers** | **Buttons** |
-| <img src="assets/screenshots/10_controllers.jpg" alt="List of the connected controllers"/> | <img src="assets/screenshots/06_buttons.jpg" alt="Buttons of an Xbox controller"/> |
-| **DualSense** | **Input Tester** |
-| <img src="assets/screenshots/08_dualsense_tab.jpg" alt="DualSense page"/> | <img src="assets/screenshots/05_tester_calibration.jpg" alt="Input Tester with vibration test and stick drift check"/> |
-| **Info and updates** | **DualShock 4** |
-| <img src="assets/screenshots/07_info_tab.jpg" alt="Info page"/> | <img src="assets/screenshots/11_dualshock4_tab.jpg" alt="DualShock 4 page"/> |
-| **Connect an Xbox controller by Bluetooth** | **Connected** |
 | <img src="assets/screenshots/14_connect_bluetooth.jpg" alt="Search for Xbox controllers nearby"/> | <img src="assets/screenshots/15_connected.jpg" alt="The steps of the connection, all done"/> |
-| **Diagnostics and bug report** | **Mouse and keyboard** |
-| <img src="assets/screenshots/12_diagnostics.jpg" alt="Diagnostics page"/> | <img src="assets/screenshots/13_mouse_keyboard.jpg" alt="Mouse and keyboard page"/> |
 
----
+**After that,** just press the Xbox button: the PS4 connects it by itself while OneFamily is running.
 
-## Key Features
+**Good to know**
+- Buttons, sticks, triggers and vibration work, and the Share button [can do what you want](#extra-buttons). The battery level is not shown.
+- The app sets **More Bluetooth Controllers** to **Xbox Series**. A DualSense keeps working next to it, a Switch controller by Bluetooth does not: one brand at a time.
+- To use the controller with an Xbox or a PC again, pair it there.
+- Phones and other devices nearby are only counted. Their names and addresses are not shown and not saved.
 
-> **v1.3.2-beta1:** the functions marked **New** are complete, but not confirmed on a console yet. If one does not work, open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App.
+**Older Xbox One S:** with its first software it uses another kind of Bluetooth. Set **Settings > More Bluetooth Controllers** to **Xbox One**, then connect it on the PS4 in **Settings > Devices > Bluetooth Devices**. The same goes for controllers that connect as one (some 8BitDo, GuliKit and GameSir models).
 
-**Controllers**
-- **Up to 4 controllers by USB and up to 4 by Bluetooth**, with at most 4 virtual controllers in total. Each one can be used by a different PS4 user.
-- **Plug and play:** connect, disconnect or swap controllers at any time, also during a game.
-- **Vibration** with separate strong and light motors.
-- **Motion sensors** of the DualSense, the Switch Pro Controller and third-party PS4 controllers. If the aim moves by itself, lay the controller on a table for a few seconds: OneFamily measures the drift and removes it, each time you connect the controller.
-- **Guide / Home button** works as the PS button: tap for the home screen, hold for the quick menu.
-- **Shortcuts** for controllers without a PS button or a touchpad. Hold **Share** (Back, View, Minus or Select) and press:
+**If it does not work,** the app says what to do. If the PS4 stopped, turn **More Bluetooth Controllers** off and on to try again.
 
-  | With Share | Result |
-  | :--- | :--- |
-  | D-pad Down | PS button |
-  | D-pad Up, or Options / Start | Touchpad click in the middle |
-  | D-pad Left or L1 | Touchpad click on the left |
-  | D-pad Right or R1 | Touchpad click on the right |
-  | Right stick | Touchpad swipe |
+### Switch Controllers by Bluetooth
 
-  Share alone still works. The button can be changed to L3, or the shortcuts turned off, in Settings.
+**New.** For the Switch Pro Controller and Joy-Con.
 
-**DualSense over Bluetooth**
-- Buttons, sticks, triggers and touchpad click from firmware 9.00 on. Older firmwares: see [below](#dualsense-by-bluetooth-below-firmware-900).
-- With **Extended mode**: vibration, touchpad, motion sensors, lightbar, player lights, battery level and adaptive triggers (*Hair Trigger*, *Continuous Resistance*, *Vibration / Bow*, *End-Stop Resistance*). See [the firmware table](#bluetooth-and-firmware).
-- **Game audio (firmware 9.00, optional):** sounds that a game sends to the controller speaker, for example phone calls in GTA V, play on the DualSense. It is off by default: turn on **Game Audio** in the DualSense settings of the Companion App and plugins in the GoldHEN settings, then restart the game. Tested with GTA V.
+1. In the Companion App set **Settings > More Bluetooth Controllers** to **Nintendo**.
+2. Hold the sync button until the lights move: on the Switch Pro next to the USB port, on a Joy-Con between **SL** and **SR**.
+3. On the PS4 open **Settings > Devices > Bluetooth Devices**, choose the controller and press a button.
 
-**More controllers over Bluetooth (New)**
-- **Xbox Series, Xbox One and Elite 2:** connect them in the Companion App. See [Xbox Controllers by Bluetooth](#xbox-controllers-by-bluetooth).
-- **Switch Pro and Joy-Con**, together or one sideways. See [Switch Controllers by Bluetooth](#switch-controllers-by-bluetooth).
-- They work together with a DualSense and with controllers by USB.
+**With Joy-Con there is one more step,** as on the Nintendo Switch. Press two buttons to choose how you hold them:
 
-**Companion App**
-- **Setup:** installs the daemon and adds it to the GoldHEN AutoRun list. After an update it replaces the old daemon and keeps your settings.
-- **Running check:** when OneFamily is not running, the app tells what was checked and what to do.
-- **Settings:** stick deadzone (0 to 25%), trigger sensitivity, swapped bumpers and triggers, vibration, Switch button layout, notifications, Back / View button, shortcut button, More Bluetooth Controllers, DualSense Edge. Changes apply at once.
-- **Input Tester:** sticks, triggers and all buttons, vibration test, and a 3 second drift check that suggests the deadzone. Press R3 for Test Mode, where no button controls the app. Hold R3 for 1 second to leave.
-- **Connect by Bluetooth (New):** finds the Xbox controllers nearby and connects the one you choose. On the Controllers page.
-- **Controllers:** all connected controllers with their player, connection and battery. Press Square to make one vibrate and find it. A DualSense also has its own settings here, which apply to every connected DualSense.
-- **Buttons:** open it from Controllers, for any controller that OneFamily uses. Select an action, press Cross, then press the button you want. The choice applies to every controller of the same model. After saving, confirm within 10 seconds, or the old buttons come back.
-- **Sticks (New):** for generic gamepads, at the bottom of their Buttons page. If a stick moves the wrong way, select it, press Cross, push it up and then to the right. Try it, then keep it within 15 seconds, or the old setting comes back.
-- **Original DualShock 4 (New, optional, only in games):** buttons, deadzones and vibration for each PS4 user. See [Original DualShock 4](#original-dualshock-4).
-- **Diagnostics (New):** what works, what does not and what to do, and one report file for a bug report. See [Reporting Bugs](#reporting-bugs).
-- **Mouse and keyboard (New, optional, by USB):** together they are one player, in games and in the PS4 menus. See [Mouse and Keyboard](#mouse-and-keyboard).
-- **Updates:** finds new stable versions and downloads the PKG to `/data/pkg/`. Install it from the GoldHEN Package Installer. Pre-releases are only on the [Releases](../../releases) page.
+| Press | You get |
+| :---: | :--- |
+| **L + R** | Left and right Joy-Con together, as one controller |
+| **SL + SR** | One Joy-Con sideways, for one player. It has no D-pad, right stick, Share, touchpad and R3 |
 
----
+<p align="center">
+  <img src="assets/screenshots/17_joycon.jpg" width="75%" alt="Controllers page: the app asks how you hold the Joy-Con"/>
+</p>
 
-## Supported Controllers
+To change it, turn the Joy-Con off with its small round button and on again, then press the other two buttons in the first 10 seconds.
 
-| Controller | Connection | Vibration | Motion | Notes |
-| :--- | :---: | :---: | :---: | :--- |
-| **Xbox Series X\|S, Xbox One, Elite** | USB | Yes | — | Official and licensed (PowerA, PDP, Razer, Hori, Nacon, GameSir and others) |
-| **Xbox 360** | USB | Yes | — | Wired, and the wireless receiver (first controller only) |
-| **PC controllers in XInput mode** | USB or 2.4 GHz dongle | Yes | — | 8BitDo, GameSir, EasySMX, Flydigi, Machenike and others |
-| **Generic HID / DirectInput** | USB or 2.4 GHz dongle | Depends on the model | — | Logitech, 8BitDo, ShanWan, Betop and most PC gamepads |
-| **Nintendo Switch Pro Controller** | USB | Yes | Yes | Third-party Switch controllers too, some without vibration or motion. Capture clicks the touchpad |
-| **Nintendo Switch Pro Controller** | Bluetooth | If the PS4 allows it | If the PS4 allows it | New. See [below](#switch-controllers-by-bluetooth) |
-| **Joy-Con, together or one sideways** | Bluetooth | If the PS4 allows it | If the PS4 allows it | New. See [below](#switch-controllers-by-bluetooth) |
-| **Xbox Series X\|S, Xbox One, Elite 2** | Bluetooth | Yes | — | New. Firmware 9.00 and later, connected from the app. See [below](#xbox-controllers-by-bluetooth) |
-| **Xbox One S with its first software** | Bluetooth | Yes, from 9.00 | — | New. Also controllers that connect as one (some 8BitDo, GuliKit and GameSir models) |
-| **Third-party PS4 controllers** | USB | Yes | Yes | Hori, Nacon, Razer, Brook, Qanba and others |
-| **Google Stadia** | USB | Yes | — | |
-| **DualShock 3** | USB | Yes | — | |
-| **Arcade encoders for two players** | USB | — | — | Player 2 joins with the first button press |
-| **PS2 adapter for two controllers** | USB | Yes | — | `0810:0001`, see below |
-| **Mouse and keyboard** | USB | — | — | New. Off by default, see [below](#mouse-and-keyboard) |
-| **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later. Below 9.00: New, buttons only |
-| **DualSense Edge** | Bluetooth | Extended mode | Extended mode | New. Off by default, see [below](#dualsense-edge) |
+**Good to know**
+- Motion sensors and vibration work if your PS4 lets them through. Otherwise OneFamily goes back to buttons and sticks.
+- A DualSense keeps working next to them, an Xbox controller by Bluetooth does not: one brand at a time.
+- To use the controller with a Nintendo Switch again, pair it there.
 
-The original DualShock 4 is left to the PS4, which already supports it. Its buttons, deadzones and vibration can be changed in games, see [Original DualShock 4](#original-dualshock-4).
-
-**Not supported today**
-- DualSense and DualSense Edge over USB: the cable only charges them.
-- Other controllers over Bluetooth, and Xbox controllers over Bluetooth below firmware 9.00: use a cable.
-- Mice and keyboards over Bluetooth.
-- Joy-Con 2 and the Switch 2 Pro Controller.
-- Paddles of the Xbox Elite controllers.
-
-<a id="dualsense-and-firmware"></a>
-
-### Bluetooth and Firmware
-
-USB controllers work the same on every supported firmware. Bluetooth depends on it:
-
-| PS4 firmware | DualSense | Xbox controllers | Switch Pro, Joy-Con |
-| :--- | :--- | :--- | :--- |
-| 9.00, 10.01, 12.50, 13.02, 13.04, 13.50, 13.52 | All functions (Extended mode) | Yes (New) | Buttons and sticks, then motion and vibration if the PS4 allows it (New) |
-| Other versions from 9.00 to 14.02 | All functions (New). If they do not work on your PS4, [Safe Mode](#dualsense-stays-in-safe-mode-even-when-extended-is-saved): buttons, sticks, triggers and touchpad click | The same | The same |
-| 5.05 to 8.52 | Safe mode, only if OneFamily finds what it needs (New). [Read this first](#dualsense-by-bluetooth-below-firmware-900) | No, use a cable | Only where the DualSense works too: no motion and no vibration (New) |
-
-OneFamily changes the Bluetooth of the PS4 only if it finds everything it needs in the system, otherwise nothing is changed. The Diagnostics page of the Companion App tells what works on your PS4.
-
-**Pairing a DualSense** (others: [Xbox](#xbox-controllers-by-bluetooth), [Switch](#switch-controllers-by-bluetooth))
-1. With the controller off, hold **Create** and **PS** until the lightbar blinks quickly.
-2. On the PS4 open **Settings > Devices > Bluetooth Devices**.
-3. Select **Wireless Controller** and confirm.
-
-### Extra Buttons
-
-**New in v1.3.2.** Some controllers have buttons that a DualShock 4 does not have:
-
-| Controller | Extra buttons |
-| :--- | :--- |
-| Xbox Series X\|S, and licensed controllers with a Share button | Share |
-| DualSense, Extended mode | Mute |
-| DualSense Edge, Extended mode | Mute, the two back buttons, the two Fn buttons |
-
-They do nothing until you choose: in the Companion App open **Controllers**, choose the controller, press **Cross** and go down to **Extra buttons**. They work in addition to the other buttons, so with Cross on the Share button of an Xbox controller, Cross still works too.
+**If it does not work:** if a controller stops answering, choose **Nintendo, Simple** (buttons and sticks only). If the PS4 stopped, turn **More Bluetooth Controllers** off and on to try again. **Diagnostics** says if this PS4 has what is needed.
 
 ### Original DualShock 4
 
-**New in v1.3.2.** The PS4 reads its own controllers without OneFamily, so a GoldHEN plugin (`onefamily_dualshock4.prx`) changes what each **game** gets from them. The home screen and the PS4 menus stay as they are.
+**New.** The PS4 uses its own controller without OneFamily, so there is nothing to connect. But you can change its buttons, deadzones and vibration **in games**. Useful for a broken button or a drifting stick.
 
 1. In the Companion App open **Controllers**, choose the DualShock 4 and press **Triangle**.
-2. Turn on **Changes in Games**. Plugins must also be on in the GoldHEN settings. Then restart the game.
-3. Change the buttons, the deadzones of sticks and triggers, or the vibration. A button set to **None** does nothing in games, which helps when it is broken and is pressed by itself. PS and Share belong to the PS4 and cannot be changed.
+2. Turn on **Changes in Games**. Plugins must also be on in the GoldHEN settings.
+3. Change what you want, then restart the game.
 
-**All users** is the default for everybody. Choose a **User** to give them different settings: they follow the PS4 user, not the controller. Do not use it together with the GoldHEN plugin `gamepad_helper`, which changes the same buttons.
+<p align="center">
+  <img src="assets/screenshots/11_dualshock4_tab.jpg" width="75%" alt="DualShock 4 page of the Companion App"/>
+</p>
 
-If a game does not start or the controller behaves strangely, turn the changes off on the same page. When you report it, attach `/data/onefamily/ds4_plugin.log`.
+**Examples**
+- **A button that is pressed by itself:** open **Buttons** and set it to **None**.
+- **A stick that drifts:** raise its **Deadzone**.
+- **Too much vibration:** choose **Medium**, **Weak** or **Off**.
+
+**Good to know**
+- **All users** is for everybody. Choose a **User** to give them different settings: they follow the PS4 user, not the controller.
+- The home screen and the PS4 menus stay as they are. PS and Share cannot be changed.
+- Do not use it together with the GoldHEN plugin `gamepad_helper`, which changes the same buttons.
+
+**If a game does not start,** turn the changes off on the same page. When you report it, attach `/data/onefamily/ds4_plugin.log`.
 
 ### Mouse and Keyboard
 
-**New in v1.3.2.** A USB mouse and a USB keyboard work together as **one** virtual DualShock 4. One wireless receiver for both is fine too. It is off by default.
+**New.** A USB mouse and a USB keyboard together are **one** controller. One wireless receiver for both is fine too.
 
 1. In the Companion App open **Controllers > Mouse and keyboard** and turn on **Use as a Controller**.
-2. Press a key or click. Only now they join as a player, and the PS4 asks who uses the controller. That first key does nothing else.
-3. Set **Mouse Speed** with **Try the aim** on the same page (press R3). If slow movements do nothing in a game, raise **Deadzone of the Game**.
+2. Press a key or click. Only now they join as a player, and the PS4 asks who uses the controller.
+3. Set **Mouse Speed**, and press **R3** on the same page to try the aim.
+
+<p align="center">
+  <img src="assets/screenshots/13_mouse_keyboard.jpg" width="75%" alt="Mouse and keyboard page"/>
+</p>
 
 | Keys | Action | Keys | Action |
 | :--- | :--- | :--- | :--- |
@@ -217,14 +269,23 @@ All of them can be changed on the **Keys** page, also to the side buttons or the
 
 **Good to know**
 - **One player, one controller:** if you choose the user of your DualShock 4, the mouse and the keyboard take its place. Press PS on the DualShock 4 to go back. Choose another user or a guest to play as a second player.
+- **Slow movements do nothing in a game?** Raise **Deadzone of the Game**.
 - **Typing on the PS4 stops** while this is on. To type again, turn it off, then unplug the keyboard and plug it in again. F12 only pauses.
 - **Games with their own mouse and keyboard support**, such as Final Fantasy XIV, work better with this off.
-- **The aim is still a stick for the game:** it has the highest turning speed of a stick, so a very quick movement turns less than on a PC. Aim assist stays on.
+- **The aim is still a stick for the game,** so a very quick movement turns less than on a PC. Aim assist stays on.
 - **Online games** can forbid it. Use it at your own risk.
 
-The settings are in `/data/onefamily/kbm.ini`.
+<a id="several-usb-controllers-at-the-same-time"></a>
 
-### PS2 Adapter for Two Controllers
+### Playing with More People
+
+Just connect the next controller and choose another user or a guest. **At most 4 players**, by USB and Bluetooth in any mix.
+
+- **Which controller is which?** In the Companion App open **Controllers**, choose one and press **Square**: it vibrates.
+- **Two-player arcade boards:** player 2 joins with the first button press.
+- **PS2 adapter for two controllers:** hold **Cross for half a second** on each controller to join. More in the details below.
+
+<a id="ps2-adapter-for-two-controllers"></a>
 
 <details>
 <summary><b>Twin USB Joystick (0810:0001, experimental)</b></summary>
@@ -245,60 +306,126 @@ For PS, press Select first and then Down. Releasing Select before Down suppresse
 
 </details>
 
----
+<a id="ps2-classics-games-start--select-on-ps3-xbox-switch-or-hid-controllers"></a>
 
-## System Requirements
+### PS Button and Touchpad on Every Controller
 
-| | Minimum | Notes |
+No PS button or touchpad on your controller? Hold **Share** (Back, View, Minus or Select) and press:
+
+| Share + | Result | In PS2 Classics games |
 | :--- | :--- | :--- |
-| **PS4 firmware** | 5.05 to 14.02 | Bluetooth: 9.00 or later, only a part below. See [the table](#bluetooth-and-firmware) |
-| **GoldHEN** | **2.4b18.10** | 2.4b18.12 or newer recommended |
+| D-pad Down | PS button | |
+| D-pad Right or R1 | Touchpad click on the right | **START** |
+| D-pad Left or L1 | Touchpad click on the left | **SELECT** |
+| D-pad Up, or Options / Start | Touchpad click in the middle | |
+| Right stick | Touchpad swipe | |
 
-Any exploit that starts GoldHEN works. OneFamily was also reported to work with **nexHEN** ([#140](https://github.com/ChiricoG/OneFamily/issues/140)): load `onefamily.bin` there like other payloads.
+Share alone still works. To use L3 instead, or to turn this off, change **Settings > Touchpad Combo Button**.
 
-> [!IMPORTANT]
-> **GoldHEN 2.4b18.10 or newer is required.** Older versions cannot start payloads by themselves (AutoRun), and have a bug that stops controllers from being assigned to a user. Also turn on **Settings > GoldHEN > PayLoader > Enable AutoRun**.
+### Change the Buttons
+
+For every controller, except the DualShock 4 that has [its own page](#original-dualshock-4).
+
+1. In the Companion App open **Controllers**, choose the controller and press **Cross**.
+2. Choose an action, press **Cross**, then press the button you want for it.
+3. Press **Circle** to save, then confirm within 10 seconds. Without an answer the old buttons come back.
+
+The change is for every controller of the same model.
+
+### Extra Buttons
+
+**New.** Some controllers have buttons that a DualShock 4 does not have. They do nothing until you choose.
+
+| Controller | Extra buttons |
+| :--- | :--- |
+| Xbox Series X\|S, and licensed controllers with a Share button | Share |
+| DualSense, Extended mode | Mute |
+| DualSense Edge, Extended mode | Mute, the two back buttons, the two Fn buttons |
+
+1. In the Companion App open **Controllers**, choose the controller and press **Cross**.
+2. Go down to **Extra buttons**, choose what each one does with **left** and **right**, then press **Circle** to save.
+
+The other buttons stay as they are: with Cross on the Share button, the Cross button still works too.
+
+### Fix a Stick
+
+- **It moves by itself (drift):** open **Input Tester** and press **Triangle**. The drift check lasts 3 seconds and suggests the right deadzone. You can also change it in **Settings > Stick Deadzone**.
+- **It moves the wrong way, on a generic gamepad (New):** open **Controllers**, choose the controller, press **Cross** and go down to **Sticks**. Choose the stick, press **Cross**, push it up and then to the right. Try it, then keep it within 15 seconds, or the old setting comes back.
+
+<p align="center">
+  <img src="assets/screenshots/05_tester_calibration.jpg" width="75%" alt="Input Tester with vibration test and stick drift check"/>
+</p>
 
 ---
 
-## Quick Start / Installation
+## Supported Controllers
 
-1. Download `onefamily_companion.pkg` from the [Releases](../../releases) page and install it with the GoldHEN Package Installer.
-2. Open **OneFamily Companion**. It installs the daemon and adds it to AutoRun.
-3. Check that **Settings > GoldHEN > PayLoader > Enable AutoRun** is on.
-4. Turn the PS4 off and on again, then start GoldHEN. The message **"OneFamily Daemon ... Active"** appears.
-5. Connect your controller.
+| Controller | Connection | Vibration | Motion | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| **Xbox Series X\|S, Xbox One, Elite** | USB | Yes | — | Official and licensed (PowerA, PDP, Razer, Hori, Nacon, GameSir and others) |
+| **Xbox Series X\|S, Xbox One, Elite 2** | Bluetooth | Yes | — | **New.** Firmware 9.00 and later. [Guide](#xbox-controllers-by-bluetooth) |
+| **Xbox One S with its first software** | Bluetooth | Yes, from 9.00 | — | **New.** Also controllers that connect as one. [Guide](#xbox-controllers-by-bluetooth) |
+| **Xbox 360** | USB | Yes | — | Wired, and the wireless receiver (first controller only) |
+| **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later. Below 9.00: **New**, buttons only. [Guide](#dualsense) |
+| **DualSense Edge** | Bluetooth | Extended mode | Extended mode | **New.** [Guide](#dualsense-edge) |
+| **DualShock 3** | USB | Yes | — | |
+| **Third-party PS4 controllers** | USB | Yes | Yes | Hori, Nacon, Razer, Brook, Qanba and others |
+| **Switch Pro Controller** | USB | Yes | Yes | Third-party ones too, some without vibration or motion. Capture clicks the touchpad |
+| **Switch Pro Controller, Joy-Con** | Bluetooth | If the PS4 allows it | If the PS4 allows it | **New.** [Guide](#switch-controllers-by-bluetooth) |
+| **PC controllers in XInput mode** | USB or 2.4 GHz dongle | Yes | — | 8BitDo, GameSir, EasySMX, Flydigi, Machenike and others |
+| **Generic HID / DirectInput** | USB or 2.4 GHz dongle | Depends on the model | — | Logitech, 8BitDo, ShanWan, Betop and most PC gamepads |
+| **Google Stadia** | USB | Yes | — | |
+| **Arcade boards for two players** | USB | — | — | Player 2 joins with the first button press |
+| **PS2 adapter for two controllers** | USB | Yes | — | `0810:0001`. [Guide](#playing-with-more-people) |
+| **Mouse and keyboard** | USB | — | — | **New.** [Guide](#mouse-and-keyboard) |
 
-**To update:** install the new PKG, **open the app once** so that it replaces the old daemon, then restart the PS4.
+**Not supported today**
+- DualSense and DualSense Edge by USB: the cable only charges them.
+- Other controllers by Bluetooth, and Xbox controllers by Bluetooth below firmware 9.00: use a cable.
+- Mice and keyboards by Bluetooth.
+- Joy-Con 2 and the Switch 2 Pro Controller.
+- Paddles of the Xbox Elite controllers.
 
-### Settings by Hand
+<a id="dualsense-and-firmware"></a>
 
-The app writes its settings to `/data/onefamily/onefamily.ini`. These are only in the file:
+### Bluetooth and Firmware
 
-| Setting | Values |
-| :--- | :--- |
-| `guide_action` | What the Guide / Home button does: `ps` (default), `share`, `touchpad` |
-| `mode` | User of the controllers: `auto` (default), `merge` (always the first user), `secondary` (second user) |
-| `multi_usb` | `1` (default) for up to 4 USB controllers, `0` for one |
-| `disable_speaker` | `1` turns off the speaker of USB PS4 controllers. Default `0` |
-| `dualsense_search` | `1` (default) searches what the DualSense needs over Bluetooth on firmwares without a table of addresses. `0` turns it off: on those firmwares only USB controllers work |
-| `dualsense_pairing_fix` | `1` (default) for a DualSense that works right after pairing, on firmware 9.00, 12.50 and 14.02. `0` turns the fix off |
+By USB everything works the same on every supported firmware. Bluetooth depends on it:
 
-Every controller can also have its own file, `/data/onefamily/controllers/<VID>_<PID>.ini`. The Buttons page of the app writes it. For controllers that are not generic it has one line per changed button, for example `l3 = touchpad` or `share = none`.
+| PS4 firmware | DualSense | Xbox controllers | Switch Pro, Joy-Con |
+| :--- | :--- | :--- | :--- |
+| 9.00, 10.01, 12.50, 13.02, 13.04, 13.50, 13.52 | All functions (Extended mode) | Yes (New) | Buttons and sticks, then motion and vibration if the PS4 allows it (New) |
+| Other versions from 9.00 to 14.02 | All functions (New). If they do not work on your PS4, [Safe Mode](#dualsense-stays-in-safe-mode-even-when-extended-is-saved): buttons, sticks, triggers and touchpad click | The same | The same |
+| 5.05 to 8.52 | Safe Mode, only if OneFamily finds what it needs (New). [Read this first](#dualsense-by-bluetooth-below-firmware-900) | No, use a cable | Only where the DualSense works too: no motion and no vibration (New) |
 
-For generic gamepads the file has every button by number, for example `button3 = square`, and it can have the axes of the sticks. This right stick has its two axes swapped, and up and down inverted:
+OneFamily changes the Bluetooth of the PS4 only if it finds everything it needs in the system, otherwise nothing is changed. The **Diagnostics** page of the Companion App tells what works on your PS4.
 
-```ini
-[Axes]
-rx = rz
-ry = z
-[Invert]
-invert_ry = 1
-```
+---
+
+<a id="screenshots"></a>
+<a id="key-features"></a>
+
+## The Companion App
+
+Press **L1** and **R1** to change page.
+
+| Settings | Diagnostics |
+| :---: | :---: |
+| <img src="assets/screenshots/04_settings_tab.jpg" alt="Settings page"/> | <img src="assets/screenshots/12_diagnostics.jpg" alt="Diagnostics page"/> |
+| **Setup** | **Info and updates** |
+| <img src="assets/screenshots/03_setup_guide.jpg" alt="Setup page"/> | <img src="assets/screenshots/07_info_tab.jpg" alt="Info page"/> |
+
+- **Settings:** deadzone, trigger sensitivity, vibration, button layout, notifications and Bluetooth controllers. Changes apply at once.
+- **Input Tester:** sticks, triggers, all buttons, vibration and drift. Press **R3** for Test Mode, where no button controls the app. Hold **R3** for 1 second to leave.
+- **Controllers:** who is connected, with player and battery. From here you connect Xbox controllers by Bluetooth, change buttons and open the settings of the DualSense, the DualShock 4 and the mouse and keyboard.
+- **Diagnostics (New):** what works, what does not and what to do. It also creates one [report file](#reporting-bugs) for a bug report.
+- **Info:** finds new stable versions and downloads them to `/data/pkg/`. Install them with the GoldHEN Package Installer. Test versions are only on the [Releases](../../releases) page.
 
 ---
 
 ## Troubleshooting
+
+**Start here:** open **Diagnostics** in the Companion App. It shows what is wrong and what to do.
 
 ### OneFamily does not start
 
@@ -308,19 +435,23 @@ Open the Companion App: if OneFamily is not running, it shows what is missing. T
   <img src="assets/screenshots/09_not_running.jpg" width="70%" alt="Page shown when OneFamily is not running"/>
 </p>
 
+### The PS4 stopped after I turned on a Bluetooth controller
+
+Turn it on again. OneFamily notices it and leaves that function off, so the PS4 starts normally. To try again, turn the setting off and on: **More Bluetooth Controllers** or **DualSense Edge**. Please also open an issue with the [report](#reporting-bugs).
+
 ### DualSense connects, but no buttons respond
 
 Sometimes the controller connects and then sends nothing ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)).
 
 **Right after pairing:**
-- **Firmware 9.00, 12.50 and 14.02:** fixed, nothing to do. 12.50 since v1.3.2, 14.02 since v1.3.1, 9.00 since v1.3.0.
+- **Firmware 9.00, 12.50 and 14.02:** fixed, nothing to do. 12.50 since v1.4.0, 14.02 since v1.3.1, 9.00 since v1.3.0.
 - **Other firmwares:** the fix is still a test. While OneFamily is running, create the empty file `/data/onefamily/pairing.test` by FTP and wait for the message, then remove the DualSense from the Bluetooth devices and pair it again. It lasts until the PS4 restarts. It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
 
 **When it reconnects:** this can be a separate problem, not solved yet. Hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.
 
 ### DualSense stays in Safe Mode even when Extended is saved
 
-Extended mode is needed for vibration, motion sensors, touchpad, lights and adaptive triggers. Since v1.3.2 it works without any change to the PS4 kernel, from firmware 9.00 on: OneFamily asks the PS4 to send one larger message to the controller, and starts the mode only if the PS4 accepts it. In Safe Mode the buttons, sticks, triggers and touchpad click still work.
+Extended mode is needed for vibration, motion sensors, touchpad, lights and adaptive triggers. Since v1.4.0 it works without any change to the PS4 kernel, from firmware 9.00 on: OneFamily asks the PS4 to send one larger message to the controller, and starts the mode only if the PS4 accepts it. In Safe Mode the buttons, sticks, triggers and touchpad click still work.
 
 The **Diagnostics** page of the Companion App tells why a DualSense is in Safe Mode:
 - **Firmware below 9.00**: only Safe Mode is available.
@@ -331,77 +462,14 @@ If it stays in Safe Mode on firmware 9.00 or later, please open an issue with th
 
 ### DualSense by Bluetooth below firmware 9.00
 
-**New in v1.3.2.** Below 9.00 the addresses in the kernel are not known. OneFamily searches them when it starts, and there are two results:
+**New.** Older firmwares are different inside. OneFamily looks for what it needs when it starts, and there are two results:
 
 - **Found:** pair the DualSense in the PS4 Bluetooth settings. Buttons, sticks and triggers work, vibration and motion sensors do not.
-- **Not found:** nothing is changed, and the DualSense works only with a cable. The Diagnostics page of the Companion App and `/data/onefamily/onefamily.log` say it.
+- **Not found:** nothing is changed, and the DualSense cannot be used. Other controllers work by USB. The Diagnostics page of the Companion App says it.
 
 The PS4 may stop, as it did with an early version on 5.05, so **do not start OneFamily while a game is open**. If it stops, turn it on again: OneFamily starts without Bluetooth, and tries once more at the next restart. After a second time it stays off. To turn the search off yourself, add `dualsense_search = 0` to `/data/onefamily/onefamily.ini`.
 
 If the DualSense is found but does not work, open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs).
-
-### DualSense Edge
-
-**New in v1.3.2.** The PS4 accepts only the normal DualSense, so this model has its own setting. It works together with a DualSense and with the brand chosen in More Bluetooth Controllers.
-
-1. In the Companion App set **Settings > DualSense Edge** to **On**.
-2. With the controller off, hold **Create** and **PS** until the light blinks quickly.
-3. On the PS4 open **Settings > Devices > Bluetooth Devices** and choose it.
-
-It works like a DualSense, and you can give the back and Fn buttons a [function](#extra-buttons).
-
-**If it does not work,** open Diagnostics and look at **DualSense**. If this PS4 does not have what the Edge needs, nothing is changed and the DualSense works as before. If the PS4 stopped, the setting stays off: turn it off and on to try again.
-
-### Xbox Controllers by Bluetooth
-
-**New in v1.3.2.** For Xbox Series X|S, Xbox One and Elite 2 controllers, on firmware 9.00 and later. The PS4 connects them with its own Bluetooth, no adapter is needed.
-
-**The first time**
-1. Save and close your game. If the controller was never updated, update it once with the **Xbox Accessories** app on a PC.
-2. Turn the controller on and hold the small button at the top until the Xbox logo blinks fast.
-3. In the Companion App open **Controllers > Connect by Bluetooth** and press **Cross** to search. It lasts up to 30 seconds.
-4. When your controller appears, press **Cross** to connect it, then press a button on it.
-
-After that, press the Xbox button: the PS4 connects it by itself while OneFamily is running. To use the controller with an Xbox or a PC again, pair it there.
-
-**Good to know**
-- Buttons, sticks, triggers and vibration work, and you can give the Share button a function. The battery level is not shown.
-- The app sets **Settings > More Bluetooth Controllers** to **Xbox Series**. A DualSense keeps working, a Switch controller by Bluetooth does not: one brand at a time.
-- Phones and other devices nearby are only counted. Their names and addresses are not shown and not saved.
-
-**An Xbox One S controller with its first software**, and controllers that connect as one, use the older kind of Bluetooth. Choose **Xbox One** in **More Bluetooth Controllers**, then connect it in the PS4: **Settings > Devices > Bluetooth Devices**.
-
-**If it does not work,** the app says what to do. If the PS4 stopped, Bluetooth for these controllers stays off: turn **More Bluetooth Controllers** off and on to try again.
-
-### Switch Controllers by Bluetooth
-
-**New in v1.3.2.** For the Switch Pro Controller and Joy-Con, together with a DualSense or alone.
-
-1. In the Companion App set **Settings > More Bluetooth Controllers** to **Nintendo**.
-2. Hold the sync button until the lights move: on the Switch Pro next to the USB port, on a Joy-Con between **SL** and **SR**.
-3. On the PS4 open **Settings > Devices > Bluetooth Devices**, choose the controller and press a button.
-
-**Joy-Con:** as on the Nintendo Switch, two buttons choose how you hold them. The PS4 asks who uses the controller only after this.
-- **L + R:** left and right Joy-Con together, as one controller.
-- **SL + SR:** one Joy-Con sideways, for one player. It has no D-pad, right stick, Share, touchpad and R3. The Buttons page shows what each button does.
-- **To change it:** turn the Joy-Con off with its small round button and on again, then press the other two buttons in the first 10 seconds.
-
-**Motion sensors and vibration** depend on the PS4: OneFamily asks the controller for them, and goes back to buttons and sticks if the PS4 does not let them through. If a controller stops answering, choose **Nintendo, Simple**: buttons and sticks only.
-
-**If it does not work,** open Diagnostics: it says if this PS4 has what is needed. If the PS4 stopped, turn **More Bluetooth Controllers** off and on to try again. To use the controller with a Nintendo Switch again, pair it there.
-
-### Several USB controllers at the same time
-
-Up to 4 USB controllers work at the same time, each as its own virtual DualShock 4. Two-player arcade encoders that expose both players in one USB interface are supported: player 2 joins on the first button press. Controllers are read in turn, so with two or more connected the latency can be a few milliseconds higher. To go back to a single controller, add `multi_usb = 0` to `/data/onefamily/onefamily.ini`.
-
-### PS2 Classics games (Start / Select on PS3, Xbox, Switch, or HID controllers)
-
-PS2 Classics on PS4 map PS2 **START** to the **right side of the DualShock 4 touchpad** and PS2 **SELECT** to the **left side of the touchpad** rather than Options/Share. Use the built-in universal touchpad zone shortcuts:
-- **Select / Share / View + R1** (or **+ D-Pad Right**) = **Right Touchpad Click** (PS2 START)
-- **Select / Share / View + L1** (or **+ D-Pad Left**) = **Left Touchpad Click** (PS2 SELECT)
-- **Select / Share / View + D-Pad Up** (or **+ Start / Options**) = **Center Touchpad Click**
-- **Select / Share / View + D-Pad Down** = **PS Button (Home / Quick Menu)**
-- **Select / Share / View + Right Stick** = **4-Way Capacitive Touchpad Swipe**
 
 ### How to temporarily disable or uninstall OneFamily
 
@@ -409,6 +477,24 @@ To prevent the OneFamily background daemon from loading on boot:
 1. Open `/data/GoldHEN/payloads.ini` via FTP or a PS4 file manager and remove (or change `= 1` to `= 0` on) the line `/data/payloads/onefamily.bin = 1`.
 2. Optionally delete `/data/payloads/onefamily.bin` and uninstall the **OneFamily Companion** app from the PS4 home screen, then reboot the console.
 3. If you used **Game Audio** or **Changes in Games**, turn them off in the app first, or remove the lines with `onefamily_` from `/data/GoldHEN/plugins.ini`.
+
+---
+
+## Advanced Settings
+
+<details>
+<summary><b>Files and settings that are not in the app</b></summary>
+
+The app writes its settings to `/data/onefamily/onefamily.ini`. These are only in the file:
+
+| Setting | Values |
+| :
+
+With two or more USB controllers connected they are read in turn, so the latency can be a few milliseconds higher. `multi_usb = 0` goes back to one.
+
+Other files in `/data/onefamily/`: `kbm.ini` (mouse and keyboard) and `dualshock4.ini` (original DualShock 4).
+
+</details>
 
 ---
 

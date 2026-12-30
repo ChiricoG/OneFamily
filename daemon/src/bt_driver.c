@@ -1676,7 +1676,7 @@ static void extended_refresh(void) {
         const char *tag = search_tag(s_current_fw_bcd);
         s_ext_proven = extended_known_firmware() || marker_is(EXT_PROVEN_FILE, tag);
         s_ext_off = !s_ext_proven && marker_is(EXT_OFF_FILE, tag);
-        daemon_sys_unlink("/data/onefamily/extended.pending"); // versions before 1.3.2
+        daemon_sys_unlink("/data/onefamily/extended.pending"); // versions before 1.4.0
         daemon_sys_unlink("/data/onefamily/extended.blocked");
         if (s_ext_off) daemon_log(LOG_LEVEL_WARN, "DualSense BT: Extended mode is off on this firmware, nothing arrived with it");
     }

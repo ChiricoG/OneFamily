@@ -285,7 +285,7 @@ static DiagItem check_firmware(uint32_t fw, const HidStatus& st, bool running) {
     if (!running || st.bluetooth_ready < 0) return item(T, DIAG_OK, name, "OneFamily must run to tell what works on this firmware.");
     switch (st.bluetooth_ready ? 0 : st.bluetooth_search) {
         case 2: case 5:
-            return item(T, DIAG_OK, name + ", only USB", "USB controllers work. A DualSense works only with a cable: OneFamily did not find what it needs for Bluetooth.");
+            return item(T, DIAG_OK, name + ", only USB", "USB controllers work. A DualSense cannot connect: OneFamily did not find what it needs for Bluetooth.");
         case 3:
             return item(T, DIAG_NOTE, name + ", only USB", "USB controllers work. The search for Bluetooth is off in onefamily.ini (dualsense_search).",
                         "Take the line dualsense_search out of onefamily.ini, then restart the PS4.");
@@ -298,7 +298,7 @@ static DiagItem check_firmware(uint32_t fw, const HidStatus& st, bool running) {
         default: break;
     }
     if (!st.bluetooth_ready) {
-        return item(T, DIAG_BAD, name + ", no Bluetooth", "The Bluetooth part of OneFamily did not start: a DualSense works only with a cable. USB controllers are not affected.",
+        return item(T, DIAG_BAD, name + ", no Bluetooth", "The Bluetooth part of OneFamily did not start, so a DualSense cannot connect. USB controllers are not affected.",
                     "Restart the PS4. If it stays like this, create a report.");
     }
     if (fw < 0x0900) return item(T, DIAG_OK, name, "USB controllers work. A DualSense by Bluetooth is experimental below 9.00: buttons, sticks and triggers.");

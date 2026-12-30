@@ -7,12 +7,12 @@
 #define ONEFAMILY_VERSION_H
 
 #define ONEFAMILY_VERSION_MAJOR     1
-#define ONEFAMILY_VERSION_MINOR     3
-#define ONEFAMILY_VERSION_PATCH     2
-#define ONEFAMILY_VERSION_RAW       "1.3.2-beta1"
-#define ONEFAMILY_VERSION_STRING    "v1.3.2-beta1"
-#define ONEFAMILY_VERSION_SFO       "01.32"
-#define ONEFAMILY_VERSION_TITLE     "New Companion App, Multi-Controller & Game Audio"
-#define ONEFAMILY_VERSION_FULL      "v1.3.2-beta1 (New Companion App, Multi-Controller & Game Audio)"
+#define ONEFAMILY_VERSION_MINOR     4
+#define ONEFAMILY_VERSION_PATCH     0
+#define ONEFAMILY_VERSION_RAW       "1.4.0-beta1"
+#define ONEFAMILY_VERSION_STRING    "v1.4.0-beta1"
+#define ONEFAMILY_VERSION_SFO       "01.40"
+#define ONEFAMILY_VERSION_TITLE     "Bluetooth Controllers, Mouse & Keyboard, Extra Buttons"
+#define ONEFAMILY_VERSION_FULL      "v1.4.0-beta1 (Bluetooth Controllers, Mouse & Keyboard, Extra Buttons)"
 
 #endif // ONEFAMILY_VERSION_H

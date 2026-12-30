@@ -416,7 +416,7 @@ int main(int argc, char** argv) {
         for (const PadStatus& p : states) { PADS(p, p, p, twin); pads.status.pairing_fix = fix; ALL_ROWS(); }
         pads.cards.clear(); pads.status.pads.clear(); ALL_ROWS();
         // The other choices of each check, a different one in each round
-        hr.state = healths[fix]; hr.runningVersion = "v1.3.2-beta12"; hr.restartKnown = false; ALL_ROWS();
+        hr.state = healths[fix]; hr.runningVersion = "v1.4.0-beta12"; hr.restartKnown = false; ALL_ROWS();
         hr = running();
         PADS(safe); cfg.ds_bt_mode = fix != 1; pads.status.extended_state = fix == 2 ? 2 : 0; pads.cards[0].pad.extended_refused = pads.status.pads[0].extended_refused = fix == 3; ALL_ROWS();
         cfg.ds_bt_mode = 1; pads.status.extended_state = 0;

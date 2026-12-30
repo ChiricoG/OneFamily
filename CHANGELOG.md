@@ -2,11 +2,11 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
-## [v1.3.2-beta1] - Pre-release (2026-12-30)
+## [v1.4.0-beta1] - Pre-release (2026-12-30)
 
-> Xbox, Switch Pro and Joy-Con controllers by Bluetooth, settings for the original DualShock 4, mouse and keyboard, extra buttons, the DualSense below firmware 9.00, and a Diagnostics page.
+> Xbox, Switch Pro, Joy-Con and DualSense Edge controllers by Bluetooth, mouse and keyboard, extra buttons, settings for the original DualShock 4, all the functions of the DualSense from firmware 9.00 on, and a Diagnostics page. The README has a new guide for each controller.
 >
-> This is a beta: the functions are complete, but checked only with simulated controllers. If something does not work, open an issue with the report of the Companion App (Diagnostics > Cross).
+> This is a beta: the functions are complete, but most of them were checked only with simulated controllers. If something does not work, open an issue with the report of the Companion App (Diagnostics > Cross).
 
 ### Added
 - **Xbox Controllers by Bluetooth**: Xbox Series, Xbox One and Elite 2 connect to the PS4 without a cable or adapter, also together with a DualSense. For firmware 9.00 and later (thanks to @MaCHeaMaRoBi for the analysis of the kernel and the tests).
@@ -60,6 +60,10 @@ All notable changes to the OneFamily project are documented in this file.
   - Thanks to @MaCHeaMaRoBi for the analysis of the kernel, and to [@z330](https://github.com/z330/AnyzBluetooth) for the results on 10.01.
 - **DualSense on 13.52**: One more place of the kernel compares the product of the controller, and OneFamily did not know it on this firmware. Now it is changed too, only if the comparison is there. It may help a DualSense that was already connected when OneFamily starts.
 - **Motion Sensors Without Drift**: When a controller lies still for 2 seconds, OneFamily measures the error of its gyroscope and removes it, so the aim no longer moves by itself. For the DualSense in Extended mode, the Switch Pro Controller and third-party PS4 controllers. A line with `motion drift corrected` in the log shows the values.
+
+### Changed
+- **README**: Rebuilt around the player. A **Controller Guides** section has the steps for each controller, and the installation comes first.
+- **Issue Template**: It asks for the report of the Diagnostics page.
 
 ### Fixed
 - **DualSense Right After Pairing on FW 12.50 ([#120](https://github.com/ChiricoG/OneFamily/issues/120))**: The fix is now on by default there too. It worked with a CFI-ZCT1W and a CFI-ZCT2W (@ezecernadas). `dualsense_pairing_fix = 0` in `/data/onefamily/onefamily.ini` turns it off. A CFI-ZCT2W that does not reconnect after it was turned off is a separate problem, not solved yet.
