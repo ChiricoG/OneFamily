@@ -140,8 +140,21 @@ struct DiagLine {
 // Search for Bluetooth Low Energy controllers, opened from the check of the controllers
 struct NearbyPad {
     std::string name, note;
+    int pick;               // for the connection, 0 = OneFamily cannot connect it
     int signal;             // 1 = weak, 2 = good, 3 = strong, 0 = not known
     bool known;
+};
+
+// Connection of one of them. Steps and errors: BLE_LINK_* and BLE_ERROR_* in daemon/include/ble_search.h
+struct LinkView {
+    enum { STEPS = 3, DONE = 4, NO_PAYLOAD = 100 };
+    int step;               // 0 = nothing, 1 to 3 = the one that runs
+    int error;              // 0 = none
+    bool unsaved;
+    int seconds, player;
+    std::string name;
+    LinkView() : step(0), error(0), unsaved(false), seconds(0), player(0) {}
+    bool runs() const { return step > 0 && step < DONE && !error; }
 };
 
 struct SearchView {
@@ -150,11 +163,15 @@ struct SearchView {
     Page page;
     int seconds, others;
     std::vector<NearbyPad> pads;
+    int row;                        // selected controller
+    std::string otherBrand;         // has to be turned off for the connection
+    LinkView link;
     std::string title, text;        // why it is not possible
     bool stopped;                   // the last search stopped the PS4
     bool untried;                   // nobody has tried it on this firmware yet
 
-    SearchView() : page(CLOSED), seconds(SECONDS), others(0), stopped(false), untried(false) {}
+    SearchView() : page(CLOSED), seconds(SECONDS), others(0), row(0), stopped(false), untried(false) {}
+    bool can_connect() const { return row < (int)pads.size() && pads[row].pick > 0; }
 };
 
 struct DiagnosticsView {
@@ -279,6 +296,7 @@ private:
     void render_dualshock(Scene2D* scene, const ControllersView& view);
     void render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard, const HidStatus& status);
     void render_diagnostics(Scene2D* scene, const DiagnosticsView& view);
+    void render_link(Scene2D* scene, const DiagnosticsView& view);
     void render_search(Scene2D* scene, const DiagnosticsView& view);
     void render_log(Scene2D* scene, const DiagnosticsView& view);
     void render_info(Scene2D* scene, const PkgUpdater* updater);

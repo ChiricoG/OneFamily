@@ -37,7 +37,7 @@ const std::vector<std::string> ConfigManager::SWITCH_OPTIONS = {
 };
 
 const std::vector<std::string> ConfigManager::MORE_BT_OPTIONS = {
-    "Off", "Nintendo", "Nintendo, Simple", "Xbox One"
+    "Off", "Nintendo", "Nintendo, Simple", "Xbox One", "Xbox Series"
 };
 
 const std::vector<std::string> ConfigManager::NOTIFICATIONS_OPTIONS = {

@@ -1,18 +1,18 @@
 /*
- * Search for Bluetooth Low Energy controllers, from FW 9.00 and only when the Companion App asks for it.
+ * Search for Bluetooth Low Energy controllers and connection of the Xbox ones, from FW 9.00 and only when the Companion
+ * App asks for it.
  *
- * The kernel can already do it, but no known part of the PS4 uses it. From the analysis of FW 9.00 by @MaCHeaMaRoBi
- * (Issue #154):
- *  - 0x5A8A50 takes a pointer to struct BleScan and turns the search on, or off when the type is 0xFF. It takes the lock
- *    of the Bluetooth driver itself. Nothing else ends the search, so OneFamily always has to.
- *  - Every advertisement is event 0x10 of /dev/bt: address and signal. Bit 48 of the address = Low Energy. The order of
- *    the bytes was not seen: the address is expected where the other events have it, the signal is searched for.
+ * The normal Bluetooth driver of the PS4 can do both. From the analysis of FW 9.00 by @MaCHeaMaRoBi (Issue #154):
+ *  - Commands of /dev/bt: 0x20046204 starts the search that the PS4 settings use, which also finds Low Energy devices,
+ *    0x20046205 ends it. 0x8008620A connects an address and pairs it, 0x8008620B disconnects it, 0x80086202 forgets it.
+ *  - Every advertisement is event 0x10: byte 1 = signal, bytes 8 to 15 = address. Bit 48 of the address = Low Energy,
+ *    bit 49 = a random one. The driver connects only public addresses.
  *  - What the device tells about itself (name, services, appearance) is kept as it arrived in a table of 16 entries in
  *    the context, see struct BleEntry. The table is never emptied. When it is full, a new device takes the place of the
- *    oldest one, so it has to be read often.
- *
- * On other firmwares the function is searched by what it does, see ble_find(). The code of the driver is the same as far
- * as it was compared (FW 9.00 and 12.50, Issue #120), only moved. If anything is different, nothing is called.
+ *    oldest one, so it has to be read often. No command gives it to a program: OneFamily reads it from the kernel.
+ *  - A connection ends with event 0x05. Byte 1 = 0: paired, the model is accepted. Otherwise bytes 4 to 7 = the error.
+ *    Then event 0x0E: the keys are saved, and the PS4 connects this controller by itself from now on.
+ * The kernel accepts the model only while bt_driver.c has the brand "Xbox Series" turned on. The buttons arrive there.
  *
  * Phones, watches and TVs nearby answer too. They are only counted: their names and addresses are never written.
  */
@@ -27,16 +27,12 @@
 #include <string.h>
 
 #define SYS_KEXEC       11
+#define SYS_IOCTL       54
 #define SYS_SYNC        36
 #define SYS_KQUEUE      362
 #define SYS_KEVENT      363
 
 #define BLE_FW          0x0900      // the places below are of this firmware, used on a console
-#define BLE_SCAN_OFF    0x5A8A50u
-#define BLE_LOCK_OFF    0x5AFF70u
-#define BLE_UNLOCK      0x80        // the unlock function is this far after the lock on all known firmwares
-#define BLE_CODE        0x100       // how far to look for the expected instructions
-#define BLE_FUNCTION    0x1A0       // size of the function
 #define BLE_FEATURES    0x18        // in the context: answer of the chip to Read Local Supported Features
 #define BLE_TABLE       0x22B58
 #define BLE_ENTRIES     16
@@ -53,17 +49,26 @@
 #define BLE_AFTER_US    2000000ULL  // after that, let the Bluetooth driver start first
 #define BLE_DEVICES     64
 
+#define BT_SEARCH       0x20046204UL
+#define BT_SEARCH_END   0x20046205UL
+#define BT_FORGET       0x80086202UL
+#define BT_CONNECT      0x8008620AUL
+#define BT_DISCONNECT   0x8008620BUL
+#define BT_BUSY         0x802F0204u // the driver is doing something else
+#define BT_KNOWN        0x802F0203u // it is already in the list of the PS4
+#define BT_LIST_FULL    0x802F0209u
+#define BT_NO_LINK      0x802F020Du
+#define BT_TOO_MANY     0x802F3401u
+#define BT_OTHER_MODEL  0x802F3403u
+#define BLE_BIT         (1ULL << 48)
+
+#define LINK_READY_US   10000000ULL // for the brand to be turned on, and for the driver to be free
+#define LINK_ANSWER_US  30000000ULL // the driver gives up after 15 s if the controller does not answer
+#define LINK_SAVE_US    5000000ULL
+#define LINK_BUTTON_US  60000000ULL
+
 #define BLE_PENDING     "/data/onefamily/ble_search.pending"
 static const char *const REQUEST[2] = { "/data/onefamily/onefamily.blesearch", "/user/data/onefamily/onefamily.blesearch" };
-
-// The first 32 bytes are answer data that the PS4 would send to others: a length and up to 31 bytes. All zero = nothing.
-struct BleScan {
-    uint8_t  answer[32];
-    uint16_t interval, window;  // in 0.625 ms
-    uint8_t  type;              // 1 = also ask for the name, 0xFF = stop
-    uint8_t  own_address;       // 0 = the public one
-};
-_Static_assert(sizeof(struct BleScan) == 0x26, "size that the kernel copies");
 
 struct BleEntry {
     uint64_t address;           // with bit 48, and bit 49 for a random one. 0 = empty
@@ -76,19 +81,16 @@ struct BleEntry {
 };
 _Static_assert(sizeof(struct BleEntry) == BLE_ENTRY, "size of an entry");
 
-enum { BLE_CHECK, BLE_SCAN, BLE_READ };
+enum { BLE_CHECK, BLE_READ };
 
 struct BleRequest {
     uint32_t what;
-    const struct BleScan *scan;
-    uint32_t context, function, lock;   // places in the kernel
+    uint32_t context;           // place in the kernel
     uint32_t table_at, table_size;      // in the context
     // Output
-    uint32_t wrong;             // 1 = no context, 2 = other code
-    int32_t  result;
+    uint32_t wrong;             // 1 = no context
     uint32_t state;             // 0x27 = idle, 0x28 = the normal search of the PS4 is running
     uint8_t  features[8];
-    uint8_t  code[32];
     uint8_t  table[BLE_WINDOW];
 };
 
@@ -100,58 +102,41 @@ struct BleArgs {
 struct BleDevice {
     uint64_t address;           // 48 bits
     int  signal;                // strongest, in dBm. 0 = not known
-    uint8_t event[8];           // the first event without the address
-    bool placed, random;        // the event says which kind of address it is
+    bool random;                // only a public address can be connected
     bool data, hid, pad, other; // other = keyboard or mouse
     uint8_t length, answer_length;
     char name[33];
     uint8_t entry[BLE_ENTRY];   // only of a controller, without the address
 };
 
-static struct { uint32_t firmware, context, function, lock; } s_places; // of this console, firmware 0 = not searched yet
+static uint32_t s_firmware, s_context;  // of this console, and where its Bluetooth driver keeps its context
 static uint32_t s_table;                // where the table is in the context, 0 = not found yet
-static BleSearchState s_state;
+static BleSearchState s_state = { .slot = -1 };
 static struct BleDevice s_devices[BLE_DEVICES];
 static int s_count, s_missed;
 static uint32_t s_events, s_used;
 static long s_table_error, s_read_error;
-static char s_shape[17];                // the first event, without its values
-static int s_fd = -1, s_queue = -1, s_stop_tries;
+static int s_fd = -1, s_queue = -1, s_stop_tries, s_starts;
 static bool s_scanning, s_no_requests;
 static uint64_t s_end_us, s_read_us, s_stop_us, s_guard_us, s_last_us;
 static struct BleRequest s_request;     // written from Ring 0
 
+static struct {
+    uint64_t address;
+    bool asked, again;          // the driver has accepted the command, and it is the second try
+    bool saved;
+    uint64_t next_us, end_us;   // of this step
+} s_link;
+
 /* ---- Ring 0 ---- */
 
-// push rbp, then a call of the lock and "mov edx, 0x26", the size of struct BleScan
-static bool ble_code_expected(const volatile uint8_t *code, uint32_t function, uint32_t lock_off) {
-    bool lock = false, size = false;
-    if (code[0] != 0x55) return false;
-    for (uint32_t i = 1; i < BLE_CODE; ++i) {
-        uint32_t value = code[i + 1] | (uint32_t)code[i + 2] << 8 | (uint32_t)code[i + 3] << 16 | (uint32_t)code[i + 4] << 24;
-        if (code[i] == 0xE8 && function + i + 5 + value == lock_off) lock = true;
-        if (code[i] == 0xBA && value == sizeof(struct BleScan)) size = true;
-    }
-    return lock && size;
-}
-
-static int ble_kernel_work(uint8_t *base, const volatile uint8_t *context, struct BleRequest *r) {
+static int ble_kernel_work(const volatile uint8_t *context, struct BleRequest *r) {
     if (r->what == BLE_CHECK) {
-        const volatile uint8_t *code = base + r->function;
-        for (uint32_t i = 0; i < sizeof(r->code); ++i) ((volatile uint8_t *)r->code)[i] = code[i];
         for (uint32_t i = 0; i < 8; ++i) ((volatile uint8_t *)r->features)[i] = context[BLE_FEATURES + i];
         r->state = *(const volatile uint32_t *)context;
-        if (!ble_code_expected(code, r->function, r->lock)) r->wrong = 2;
-    } else if (r->what == BLE_SCAN) {
-        int (*scan)(const void *) = (int (*)(const void *))(void *)(base + r->function);
-        r->result = scan(r->scan);
     } else {
-        int (*lock)(void) = (int (*)(void))(void *)(base + r->lock);
-        int (*unlock)(int) = (int (*)(int))(void *)(base + r->lock + BLE_UNLOCK);
-        int rc = lock();
-        if (rc) return rc;
+        // Without the lock of the driver: an entry that changes meanwhile is read again 0.1 s later
         for (uint32_t i = 0; i < r->table_size && i < sizeof(r->table); ++i) ((volatile uint8_t *)r->table)[i] = context[r->table_at + i];
-        unlock(0);
     }
     return 0;
 }
@@ -161,150 +146,38 @@ static int ble_kernel(void *thread, struct BleArgs *args) {
     uint32_t low, high;
     __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
     uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
-    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request ||
-        !args->request->context || !args->request->function || !args->request->lock) return 22;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request || !args->request->context) return 22;
     const volatile uint8_t *context = *(const volatile uint8_t *volatile *)(base + args->request->context);
     if (((uint64_t)context >> 48) != 0xFFFF) {
         args->request->wrong = 1;
         return 0;
     }
-    return ble_kernel_work((uint8_t *)base, context, args->request);
+    return ble_kernel_work(context, args->request);
 }
 
-static long ble_call(uint32_t what, const struct BleScan *scan) {
+static long ble_call(uint32_t what) {
     memset(&s_request, 0, sizeof(s_request)); // its pages must be there before Ring 0 writes to them
     s_request.what = what;
-    s_request.scan = scan;
-    s_request.context = s_places.context;
-    s_request.function = s_places.function;
-    s_request.lock = s_places.lock;
+    s_request.context = s_context;
     // On FW 9.00 the place of the table is known, on the others there is some space around it
-    bool exact = s_places.firmware == BLE_FW;
+    bool exact = s_firmware == BLE_FW;
     s_request.table_at = exact ? BLE_TABLE : BLE_TABLE - BLE_AROUND;
     s_request.table_size = exact ? BLE_TABLE_SIZE : BLE_WINDOW;
     return daemon_syscall(SYS_KEXEC, (long)ble_kernel, (long)&s_request, 0);
 }
 
-static long ble_scan(bool on) {
-    static struct BleScan scan;
-    memset(&scan, 0, sizeof(scan));
-    scan.interval = 0xA0;   // 30 ms of every 100: the controllers that are connected need the rest
-    scan.window = 0x30;
-    scan.type = on ? 1 : 0xFF;
-    long rc = ble_call(BLE_SCAN, &scan);
-    return rc ? rc : s_request.wrong ? -1 : s_request.result;
-}
-
-/* ---- Places in the kernel ---- */
-
 static uint32_t ble_u32(const uint8_t *p) {
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-// "mov esi, command" near the place where it is on FW 9.00. 0 = not there, or more than once
-static uint32_t ble_command(const uint8_t *code, uint32_t want, uint32_t command) {
-    uint32_t found = 0;
-    for (uint32_t i = want - 0x20; i <= want + 0x20; ++i) {
-        if (code[i] != 0xBE || ble_u32(code + i + 1) != command) continue;
-        if (found) return 0;
-        found = i;
-    }
-    return found;
+/* ---- Commands of /dev/bt ---- */
+
+static uint32_t ble_scan(bool on) {
+    return (uint32_t)daemon_syscall(SYS_IOCTL, s_fd, on ? BT_SEARCH : BT_SEARCH_END, 0L);
 }
 
-// Place that a call or a jump at this byte goes to, 0 = it is another instruction, or goes out of the driver
-static uint32_t ble_target(const uint8_t *code, uint32_t i, uint32_t function, bool jump) {
-    if (code[i] != 0xE8 && !(jump && code[i] == 0xE9)) return 0;
-    uint32_t target = function + i + 5 + ble_u32(code + i + 1);
-    return target >= BT_CODE_START && target < BT_CODE_END ? target : 0;
-}
-
-// Is this the function that turns the search on? "at" is the command 0x200B in it. Returns its start, 0 = no
-static uint32_t ble_match(uint32_t at, uint32_t known_lock, uint32_t *lock) {
-    enum { PARAMETERS = 0x149, BEFORE = 0x180 }; // on FW 9.00 0x200B is this far from the start
-    uint8_t block[BEFORE + BLE_FUNCTION + 8];
-    if (at < BT_CODE_START + BEFORE || !bt_driver_kernel_code(at - BEFORE, block, sizeof(block))) return 0;
-
-    // The function starts with push rbp / mov rbp, rsp, at a multiple of 16
-    uint32_t start = 0;
-    for (uint32_t i = 0; i <= BEFORE - PARAMETERS + 0x20; ++i) {
-        if (((at - BEFORE + i) & 15) || memcmp(block + i, "\x55\x48\x89\xE5", 4) != 0) continue;
-        start = at - BEFORE + i; // the last one: nearest to the commands
-    }
-    if (!start) return 0;
-    const uint8_t *code = block + (start - (at - BEFORE));
-
-    // It turns the search off (0x200C), sets the answer data (0x2009) and the parameters (0x200B), and turns it on
-    // (0x200C). It copies 0x26 bytes before all that.
-    uint32_t off = ble_command(code, 0xEA, 0x200C), answer = ble_command(code, 0x10F, 0x2009);
-    uint32_t parameters = at - start, on = ble_command(code, 0x16C, 0x200C), size = 0;
-    for (uint32_t i = 4; i < off; ++i) if (code[i] == 0xBA && ble_u32(code + i + 1) == sizeof(struct BleScan)) size = i;
-    if (!off || !answer || !on || !size || off >= answer || answer >= parameters || parameters >= on) return 0;
-
-    // It takes the lock and gives it back: two functions that are always this far from each other
-    *lock = 0;
-    for (uint32_t i = 4; i < BLE_CODE; ++i) {
-        uint32_t target = ble_target(code, i, start, false);
-        if (!target || target == *lock || (known_lock && target != known_lock)) continue;
-        bool unlocked = false;
-        for (uint32_t j = i + 5; j < BLE_FUNCTION && !unlocked; ++j) unlocked = ble_target(code, j, start, true) == target + BLE_UNLOCK;
-        if (!unlocked) continue;
-        if (*lock) return 0;
-        *lock = target;
-    }
-    if (!*lock) return 0;
-    daemon_log(LOG_LEVEL_INFO, "Bluetooth search: function 0x%06X, lock 0x%06X, size +0x%X, commands +0x%X +0x%X +0x%X +0x%X",
-               start, *lock, size, off, answer, parameters, on);
-    return start;
-}
-
-// Searches the function in the code of the Bluetooth driver. It only reads, and only one place may match
-static uint32_t ble_find(uint32_t known_lock, uint32_t *lock) {
-    static uint8_t block[4096];
-    uint32_t function = 0, commands = 0, matches = 0, unread = 0;
-    for (uint32_t at = BT_CODE_START; at < BT_CODE_END; at += sizeof(block) - 4) {
-        uint32_t size = BT_CODE_END - at < sizeof(block) ? BT_CODE_END - at : (uint32_t)sizeof(block);
-        if (!bt_driver_kernel_code(at, block, size)) {
-            unread++;
-            continue;
-        }
-        for (uint32_t i = 0; i + 5 <= size; ++i) {
-            if (block[i] != 0xBE || ble_u32(block + i + 1) != 0x200B) continue;
-            commands++;
-            uint32_t this_lock = 0, start = ble_match(at + i, known_lock, &this_lock);
-            if (!start) continue;
-            matches++;
-            function = start;
-            *lock = this_lock;
-        }
-    }
-    daemon_log(LOG_LEVEL_INFO, "Bluetooth search: %u functions match, %u uses of the command%s", matches, commands,
-               unread ? ", a part of the kernel could not be read" : "");
-    return matches == 1 && !unread ? function : 0;
-}
-
-// Only once: the kernel does not change. False = something is not known
-static bool ble_places(uint32_t firmware) {
-    if (s_places.firmware != firmware) {
-        uint32_t context, known_lock, lock = 0;
-        bt_driver_kernel_places(&context, &known_lock);
-        if (!context) {
-            daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the Bluetooth driver of FW 0x%04X was not found", firmware);
-            return false;
-        }
-        uint32_t function = ble_find(known_lock, &lock);
-        if (firmware == BLE_FW) { // known: it shows if the search can be trusted
-            bool same = function == BLE_SCAN_OFF && lock == BLE_LOCK_OFF;
-            daemon_log(same ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "Bluetooth search: %s the known place", same ? "this is" : "the result is not");
-            function = BLE_SCAN_OFF;
-            lock = BLE_LOCK_OFF;
-        }
-        s_places.firmware = firmware;
-        s_places.context = context;
-        s_places.function = function;
-        s_places.lock = lock;
-    }
-    return s_places.function != 0;
+static uint32_t ble_command(unsigned long command, uint64_t address) {
+    return (uint32_t)daemon_syscall(SYS_IOCTL, s_fd, command, (long)&address);
 }
 
 /* ---- Files ---- */
@@ -326,7 +199,7 @@ static bool ble_guard_write(void) {
 }
 
 // The request is deleted before anything else, so a crash can never repeat the search. False = no request
-static bool ble_take_request(int *id, bool *start) {
+static bool ble_take_request(int *id, char command[16], int *number) {
     char text[32] = { 0 };
     int n = 0;
     for (int i = 0; i < 2 && n <= 0; ++i) {
@@ -339,12 +212,15 @@ static bool ble_take_request(int *id, bool *start) {
     for (int i = 0; i < 2; ++i) daemon_sys_unlink(REQUEST[i]);
     char *next = NULL;
     *id = (int)strtol(text, &next, 10);
-    *start = strcmp(next, " start\n") == 0;
-    if (*start) daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
+    if (*next == ' ') next++;
+    size_t length = strcspn(next, " \n");
+    snprintf(command, 16, "%.*s", length < 16 ? (int)length : 0, next);
+    *number = (int)strtol(next + length, NULL, 10);
+    if (strcmp(command, "stop") != 0) daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
     if (!ble_exists(REQUEST[0]) && !ble_exists(REQUEST[1])) return true;
     daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the request cannot be deleted, no search until the next start of OneFamily");
     s_no_requests = true;
-    *start = false;
+    command[0] = 0;
     return true;
 }
 
@@ -379,31 +255,26 @@ static struct BleDevice *ble_device(uint64_t address) {
     return d;
 }
 
-static void ble_event(const uint8_t *event) {
+static uint64_t ble_address(const uint8_t *event) {
     uint64_t address = 0;
-    for (unsigned i = 0; i < 6; ++i) address |= (uint64_t)event[8 + i] << (8 * i);
-    // Event 0x10 is only for Low Energy. Event 0x01 is also for normal Bluetooth, where the last two bytes are 0
-    const bool placed = (event[14] == 1 || event[14] == 3) && event[15] == 0;
-    if ((event[0] != 0x10 && event[0] != 0x01) || (event[0] == 0x01 && !placed)) return;
-    if (!s_events++) {
-        for (int i = 0; i < 16; ++i) s_shape[i] = !event[i] ? '0' : event[i] >= 0x9C && event[i] <= 0xEC ? 's' : 'x';
-    }
-    if (!address) return;
-    struct BleDevice *d = ble_device(address);
+    for (unsigned i = 0; i < 8; ++i) address |= (uint64_t)event[8 + i] << (8 * i);
+    return address;
+}
+
+static void ble_found(const uint8_t *event) {
+    const uint64_t address = ble_address(event);
+    if ((event[0] != 0x10 && event[0] != 0x01) || !(address & BLE_BIT)) return; // event 0x01 is also for normal Bluetooth
+    s_events++;
+    struct BleDevice *d = ble_device(address & 0xFFFFFFFFFFFFULL);
     if (!d) return;
-    if (!d->event[0]) memcpy(d->event, event, sizeof(d->event));
-    if (placed) {
-        d->placed = true;
-        d->random = event[14] == 3;
-    }
-    // Where the signal is, is not known: it is the only byte that can be one, from -100 to -20 dBm
-    int signal = 0, places = 0;
-    for (int i = 1; i < 16; ++i) {
-        if ((i >= 8 && i < 14) || event[i] < 0x9C || event[i] > 0xEC) continue;
-        signal = (int8_t)event[i];
-        places++;
-    }
-    if (places == 1 && (!d->signal || signal > d->signal)) d->signal = signal;
+    d->random = (address >> 49) & 1;
+    const int signal = (int8_t)event[1];
+    if (event[0] == 0x10 && signal < 0 && (!d->signal || signal > d->signal)) d->signal = signal;
+}
+
+// The driver connects only public addresses, and bt_driver.c knows only the reports of the Xbox controllers
+static bool ble_can_connect(const struct BleDevice *d) {
+    return !d->random && ble_is_controller(d) && ble_contains(d->name, "xbox");
 }
 
 static bool ble_same(const uint8_t *at, uint64_t address, bool reversed) {
@@ -475,11 +346,11 @@ static uint32_t ble_find_table(const uint8_t *window) {
 }
 
 static void ble_read_table(void) {
-    long rc = ble_call(BLE_READ, NULL);
+    long rc = ble_call(BLE_READ);
     s_table_error = rc ? rc : s_request.wrong ? -1 : 0;
     if (s_table_error) return;
     s_used = 0;
-    uint32_t table = s_places.firmware == BLE_FW ? BLE_TABLE : ble_find_table(s_request.table);
+    uint32_t table = s_firmware == BLE_FW ? BLE_TABLE : ble_find_table(s_request.table);
     if (table) s_table = table;
     for (uint32_t i = 0; table && i < BLE_ENTRIES; ++i) {
         struct BleEntry e;
@@ -502,6 +373,8 @@ static void ble_publish(void) {
         bool own_name = d->name[0] != 0;
         s_state.pads[s_state.count].name = own_name ? d->name : "";
         s_state.pads[s_state.count].signal = !d->signal ? 0 : d->signal > -60 ? 3 : d->signal > -78 ? 2 : 1;
+        s_state.pads[s_state.count].pick = i + 1; // it does not change while others are found
+        s_state.pads[s_state.count].can_connect = ble_can_connect(d);
         s_state.count++;
     }
     s_state.others = s_count - controllers;
@@ -512,18 +385,15 @@ static void ble_log_result(void) {
     for (int i = 0; i < s_count; ++i) data += s_devices[i].data;
     daemon_log(LOG_LEVEL_INFO, "Bluetooth search: %d controllers, %d other devices, %u reports, details of %d devices, %u of %d entries used%s",
                controllers, s_state.others, s_events, data, s_used, BLE_ENTRIES, s_missed ? ", more devices than it can count" : "");
-    // For a search that finds less than it should: what was missing, without the values
-    if (s_events) daemon_log(LOG_LEVEL_INFO, "  first event: %s (0 = zero, s = can be the signal, x = other)", s_shape);
     if (s_table_error || s_read_error) daemon_log(LOG_LEVEL_WARN, "Bluetooth search: reading failed, table %ld, events %ld", s_table_error, s_read_error);
     int shapes = 0;
     for (int i = 0; i < s_count; ++i) {
         const struct BleDevice *d = &s_devices[i];
-        char hex[2 * BLE_ENTRY + 1] = "", event[17];
-        for (int b = 0; b < 8; ++b) snprintf(event + 2 * b, 3, d->placed ? "%02X" : "..", d->event[b]);
+        char hex[2 * BLE_ENTRY + 1] = "";
         if (ble_is_controller(d)) {
             for (int b = 0; b < BLE_ENTRY; ++b) snprintf(hex + 2 * b, 3, "%02X", d->entry[b]);
-            daemon_log(LOG_LEVEL_INFO, "  controller: %s, signal %d, %s address, event %s, details %s", d->name[0] ? d->name : "no name",
-                       d->signal, !d->placed ? "unknown" : d->random ? "random" : "public", event, hex);
+            daemon_log(LOG_LEVEL_INFO, "  controller: %s, signal %d, %s address, details %s", d->name[0] ? d->name : "no name",
+                       d->signal, d->random ? "random" : "public", hex);
         } else if (d->data && shapes++ < BLE_ENTRIES) {
             // Nothing that says whose device it is
             daemon_log(LOG_LEVEL_INFO, "  other device: %d and %d bytes, name of %d characters, input device: %s",
@@ -543,7 +413,7 @@ static void ble_close(void) {
 }
 
 // A second /dev/bt only for these events: the queue of the DualSense is not filled with them
-static bool ble_listen(void) {
+static bool ble_listen(uint64_t mask) {
     struct {
         uint64_t ident;
         short    filter;
@@ -552,7 +422,6 @@ static bool ble_listen(void) {
         long     data;
         void    *udata;
     } change = { 0, -1 /* EVFILT_READ */, 1 /* EV_ADD */, 0, 0, NULL };
-    uint64_t mask = 1UL << 0x01 | 1UL << 0x10;
     s_fd = daemon_sys_open("/dev/bt", 2 /* O_RDWR */, 0);
     if (s_fd < 0) return false;
     s_queue = (int)daemon_syscall(SYS_KQUEUE, 0, 0, 0);
@@ -563,36 +432,43 @@ static bool ble_listen(void) {
     return false;
 }
 
-static void ble_read_events(void) {
-    for (int n = 0; n < 16; ++n) {
+static void ble_read_events(void (*handle)(const uint8_t *event)) {
+    for (int n = 0; n < 16 && s_fd >= 0; ++n) { // an event can end the connection
         struct { long seconds, nanoseconds; } timeout = { 0, 0 };
         uint8_t event[32], buffer[256];
         if (daemon_sys_call6(SYS_KEVENT, s_queue, 0, 0, (long)event, 1, (long)&timeout) <= 0) return;
         int count = daemon_sys_read(s_fd, buffer, sizeof(buffer));
         if (count < 0 && count != -35 /* -EAGAIN */ && count != -4 /* -EINTR */) s_read_error = count;
         if (count <= 0) return;
-        for (int pos = 0; pos + 16 <= count; pos += 16) ble_event(buffer + pos);
+        for (int pos = 0; pos + 16 <= count; pos += 16) handle(buffer + pos);
     }
 }
 
+// /dev/bt stays open until the search has ended
 static void ble_try_stop(uint64_t now_us) {
-    long rc = ble_scan(false);
+    uint32_t rc = ble_scan(false);
     s_scanning = rc != 0 && ++s_stop_tries < 5;
     s_stop_us = now_us + 1000000ULL;
-    if (rc) daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the kernel did not end it (%ld)%s", rc, s_scanning ? ", trying again" : "");
+    if (rc) daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the driver did not end it (0x%08X)%s", rc, s_scanning ? ", trying again" : "");
     else daemon_log(LOG_LEVEL_INFO, "Bluetooth search: ended");
+    if (!s_scanning) ble_close();
+}
+
+// Somebody else ended it, for example the Bluetooth page of the PS4 settings: start it again
+static void ble_search_event(const uint8_t *event) {
+    if (event[0] != 0x02) ble_found(event);
+    else if (++s_starts < 5) ble_scan(true);
 }
 
 static void ble_finish(uint64_t now_us, bool now) {
     s_stop_tries = 0;
     if (now) {
-        ble_read_events();
+        ble_read_events(ble_found);
         ble_read_table();
         ble_try_stop(now_us);
     } else {
         s_stop_us = now_us + BLE_AFTER_US;
     }
-    ble_close();
     s_guard_us = now_us + BLE_GUARD_US;
     s_state.state = BLE_DONE;
     s_state.seconds = 0;
@@ -602,16 +478,13 @@ static void ble_finish(uint64_t now_us, bool now) {
 
 // Everything before the search: it only reads
 static int ble_prepare(uint32_t firmware) {
-    if (!ble_places(firmware)) {
-        daemon_log(LOG_LEVEL_WARN, "Bluetooth search: not possible on this console, nothing was called");
-        return BLE_OTHER_CODE;
-    }
-    long rc = ble_call(BLE_CHECK, NULL);
+    uint32_t lock;
+    s_firmware = firmware;
+    bt_driver_kernel_places(&s_context, &lock);
+    long rc = s_context ? ble_call(BLE_CHECK) : -1;
     const uint8_t *f = s_request.features;
     if (rc != 0 || s_request.wrong) {
-        char hex[2 * sizeof(s_request.code) + 1];
-        for (size_t i = 0; i < sizeof(s_request.code); ++i) snprintf(hex + 2 * i, 3, "%02X", s_request.code[i]);
-        daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the kernel is not as expected (%ld, %u), nothing was called. Code: %s", rc, s_request.wrong, hex);
+        daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the Bluetooth driver of FW 0x%04X was not found (%ld), nothing was called", firmware, rc);
         return BLE_OTHER_CODE;
     }
     // Every chip that can drive a DualShock 4 has the first ones: if not, these are not the features. They are not shown
@@ -623,7 +496,7 @@ static int ble_prepare(uint32_t firmware) {
                f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
     if (!(f[4] & 0x40)) return BLE_NO_CHIP;
 
-    if (!ble_listen()) {
+    if (!ble_listen(1UL << 0x01 | 1UL << 0x02 | 1UL << 0x10)) {
         daemon_log(LOG_LEVEL_WARN, "Bluetooth search: /dev/bt cannot be read, not started");
         return BLE_FAILED;
     }
@@ -653,17 +526,154 @@ static int ble_start(uint64_t now_us) {
     daemon_log(LOG_LEVEL_INFO, "Bluetooth search: starting, 30 s");
     daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
     s_guard_us = ~0ULL;
-    long rc = ble_scan(true);
+    uint32_t rc = ble_scan(true);
     if (rc != 0) {
-        daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the kernel refused it (%ld)", rc);
+        daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the driver refused it (0x%08X)", rc);
         s_guard_us = now_us + BLE_GUARD_US;
         ble_close();
         return BLE_FAILED;
     }
     s_scanning = true;
+    s_starts = 0;
     s_end_us = now_us + BLE_SEARCH_US;
     s_read_us = now_us + BLE_READ_US;
     return BLE_SEARCHING;
+}
+
+/* ---- Connection ---- */
+
+static bool link_runs(void) {
+    return s_state.link >= BLE_LINK_CONNECT && s_state.link <= BLE_LINK_BUTTONS && !s_state.link_error;
+}
+
+static void link_step(int step, uint64_t end_us) {
+    s_state.link = step;
+    s_link.end_us = end_us;
+}
+
+static void link_end(uint64_t now_us, int error) {
+    s_state.link_error = error;
+    s_state.seconds = 0;
+    if (error && s_link.asked) ble_command(BT_DISCONNECT, s_link.address); // nothing stays half connected
+    if (error) daemon_log(LOG_LEVEL_WARN, "Bluetooth connection: not connected, step %d, reason %d", s_state.link, error);
+    s_link.asked = false;
+    ble_close();
+    s_guard_us = now_us + BLE_GUARD_US;
+}
+
+static int link_error_of(uint32_t rc) {
+    return rc == BT_BUSY ? BLE_ERROR_BUSY : rc == BT_LIST_FULL || rc == BT_NO_LINK || rc == BT_TOO_MANY ? BLE_ERROR_FULL :
+           rc == BT_OTHER_MODEL ? BLE_ERROR_MODEL : BLE_ERROR_REFUSED;
+}
+
+// An old pairing that the controller does not know anymore can be the reason: forget it and try once more
+static void link_refused(uint64_t now_us, uint32_t rc) {
+    const int error = link_error_of(rc);
+    if (error != BLE_ERROR_REFUSED || s_link.again) {
+        link_end(now_us, error);
+        return;
+    }
+    if (s_link.asked) ble_command(BT_DISCONNECT, s_link.address);
+    s_link.again = true;
+    s_link.asked = false;
+    s_link.next_us = now_us + 1000000ULL; // the driver ends the old connection first
+    link_step(BLE_LINK_CONNECT, now_us + LINK_READY_US);
+}
+
+static void link_event(const uint8_t *event) {
+    // In the first step before the command, these are events of an old connection
+    if (!s_link.asked || (ble_address(event) & ~(1ULL << 49)) != s_link.address || !link_runs()) return;
+    const uint32_t value = ble_u32(event + 4);
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth connection: event 0x%02X, status %u, value 0x%08X", event[0], event[1], value);
+    if (event[0] == 0x05 && event[1] == 0 && s_state.link == BLE_LINK_CONNECT) {
+        link_step(BLE_LINK_SAVE, s_last_us + LINK_SAVE_US);
+    } else if (event[0] == 0x05 && event[1] == 0x04 && !value) {
+        link_end(s_last_us, BLE_ERROR_NO_ANSWER);
+    } else if (event[0] == 0x05 && event[1]) {
+        link_refused(s_last_us, value);
+    } else if (event[0] == 0x0E) {
+        s_link.saved = true;
+    } else if (event[0] == 0x06) {
+        if (s_state.link == BLE_LINK_CONNECT) link_refused(s_last_us, 0);
+        else link_end(s_last_us, BLE_ERROR_LOST);
+    }
+}
+
+static void link_ask(uint64_t now_us) {
+    const int brand = bt_driver_low_energy_state();
+    if (brand >= 0 && brand != 1) {
+        link_end(now_us, BLE_ERROR_KERNEL);
+        return;
+    }
+    uint32_t rc = BT_BUSY;
+    if (brand == 1) {
+        if (!bt_driver_low_energy_guard()) {
+            link_end(now_us, BLE_ERROR_KERNEL);
+            return;
+        }
+        if (s_link.again) {
+            uint32_t forgotten = ble_command(BT_FORGET, s_link.address);
+            daemon_log(LOG_LEVEL_INFO, "Bluetooth connection: old pairing removed = 0x%08X, trying again", forgotten);
+        }
+        rc = ble_command(BT_CONNECT, s_link.address);
+        if (rc != BT_BUSY) daemon_log(LOG_LEVEL_INFO, "Bluetooth connection: command = 0x%08X", rc);
+    }
+    if (rc == 0) {
+        s_link.asked = true;
+        link_step(BLE_LINK_CONNECT, now_us + LINK_ANSWER_US);
+    } else if (rc != BT_BUSY) {
+        link_refused(now_us, rc);
+    }
+}
+
+static void link_poll(uint64_t now_us) {
+    ble_read_events(link_event);
+    if (!link_runs()) return;
+    if (s_state.link == BLE_LINK_CONNECT && !s_link.asked && now_us >= s_link.next_us) {
+        s_link.next_us = now_us + BLE_REQUEST_US;
+        link_ask(now_us);
+        if (!link_runs()) return;
+    }
+    if (s_state.link == BLE_LINK_SAVE && (s_link.saved || now_us >= s_link.end_us)) {
+        link_step(BLE_LINK_BUTTONS, now_us + LINK_BUTTON_US);
+        s_state.unsaved = !s_link.saved;
+    }
+    // Buttons are the proof. They can come without the other events if the PS4 connected it by itself
+    const int slot = bt_driver_slot_of(s_link.address);
+    if (slot >= 0 && s_state.link != BLE_LINK_SAVE) {
+        s_state.link = BLE_LINK_DONE;
+        s_state.slot = slot;
+        daemon_log(LOG_LEVEL_INFO, "Bluetooth connection: buttons arrive%s", s_state.unsaved ? ", but the PS4 did not save the controller" : "");
+        link_end(now_us, 0);
+    } else if (now_us >= s_link.end_us) {
+        link_end(now_us, s_state.link == BLE_LINK_BUTTONS ? BLE_ERROR_NO_BUTTON : s_link.asked ? BLE_ERROR_NO_ANSWER :
+                 bt_driver_low_energy_state() < 0 ? BLE_ERROR_KERNEL : BLE_ERROR_BUSY);
+    }
+    s_state.seconds = link_runs() && now_us < s_link.end_us ? (int)((s_link.end_us - now_us + 999999ULL) / 1000000ULL) : 0;
+}
+
+// "pick" is the number of the controller in the last search
+static void link_start(uint64_t now_us, int pick) {
+    if (s_state.state == BLE_SEARCHING) ble_finish(now_us, true);
+    s_state.link = BLE_LINK_CONNECT;
+    s_state.link_error = 0;
+    s_state.unsaved = false;
+    s_state.slot = -1;
+    s_state.stopped = false;
+    memset(&s_link, 0, sizeof(s_link));
+    if (pick < 1 || pick > s_count || !ble_can_connect(&s_devices[pick - 1]) || s_scanning) {
+        s_state.link_error = s_scanning ? BLE_ERROR_BUSY : BLE_ERROR_REFUSED;
+        return;
+    }
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth connection: starting, %s", s_devices[pick - 1].name);
+    s_link.address = s_devices[pick - 1].address | BLE_BIT;
+    if (!ble_guard_write() || !ble_listen(1UL << 0x05 | 1UL << 0x06 | 1UL << 0x0E)) {
+        daemon_log(LOG_LEVEL_WARN, "Bluetooth connection: the crash guard or /dev/bt cannot be opened, not started");
+        link_end(now_us, BLE_ERROR_KERNEL);
+        return;
+    }
+    s_guard_us = ~0ULL;
+    link_step(BLE_LINK_CONNECT, now_us + LINK_READY_US);
 }
 
 void ble_search_poll(uint64_t now_us) {
@@ -682,12 +692,13 @@ void ble_search_poll(uint64_t now_us) {
     // Rest Mode ends the search, but it is not the only reason for a long pause. To end it twice does no harm
     if (s_last_us && now_us - s_last_us > BLE_GAP_US) {
         if (s_state.state == BLE_SEARCHING) ble_finish(now_us, false);
+        if (link_runs()) link_end(now_us, BLE_ERROR_LOST);
         s_stop_us = now_us + BLE_AFTER_US;
     }
     s_last_us = now_us;
 
     if (s_state.state == BLE_SEARCHING) {
-        ble_read_events();
+        ble_read_events(ble_search_event);
         if (now_us >= s_read_us) {
             s_read_us = now_us + BLE_READ_US;
             ble_read_table();
@@ -697,6 +708,8 @@ void ble_search_poll(uint64_t now_us) {
         if (now_us >= s_end_us) ble_finish(now_us, true);
     } else if (s_scanning && now_us >= s_stop_us) {
         ble_try_stop(now_us);
+    } else if (link_runs()) {
+        link_poll(now_us);
     }
     if (s_guard_us && now_us >= s_guard_us && !s_scanning) {
         s_guard_us = 0;
@@ -705,21 +718,29 @@ void ble_search_poll(uint64_t now_us) {
 
     if (now_us < s_next_us || s_no_requests) return;
     s_next_us = now_us + BLE_REQUEST_US;
-    int id;
-    bool start;
-    if (!ble_take_request(&id, &start)) return;
-    if (!start) {
+    int id, number;
+    char command[16];
+    if (!ble_take_request(&id, command, &number)) return;
+    if (strcmp(command, "connect") == 0 && !link_runs()) {
+        link_start(now_us, number);
+        s_state.id = id;
+        return;
+    }
+    if (strcmp(command, "start") != 0) {
         if (s_state.state == BLE_SEARCHING) ble_finish(now_us, true);
+        if (link_runs()) link_end(now_us, BLE_ERROR_CANCELLED);
         return;
     }
     if (s_state.state == BLE_SEARCHING) {
         s_state.id = id; // it is already running
         return;
     }
+    if (link_runs()) link_end(now_us, BLE_ERROR_CANCELLED);
+    s_state.link = BLE_LINK_NONE;
+    s_state.link_error = 0;
     s_count = s_missed = 0;
     s_events = s_used = s_table = 0;
     s_table_error = s_read_error = 0;
-    memset(s_shape, 0, sizeof(s_shape));
     ble_publish();
     s_state.stopped = false;
     s_state.state = ble_start(now_us);
@@ -729,8 +750,10 @@ void ble_search_poll(uint64_t now_us) {
 
 void ble_search_shutdown(void) {
     if (s_state.state == BLE_SEARCHING) ble_finish(s_last_us, true);
+    if (link_runs()) link_end(s_last_us, BLE_ERROR_CANCELLED);
     if (s_guard_us && !s_scanning) daemon_sys_unlink(BLE_PENDING);
     s_guard_us = 0;
+    ble_close();
 }
 
 void ble_search_app_state(BleSearchState *state) {

@@ -97,9 +97,14 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 `bluetooth_check.c` checks the read-only Bluetooth check: it runs once for each request file, finds the second entry of the allowlist on a code image with the places of FW 9.00, reads the Low Energy bit of the chip, and does not show bytes that are not the features of a chip. Build it like `bthid_context.c`, with `daemon/src/translator.c`. It cannot tell what a real console answers.
 
-## Search for Bluetooth Low Energy controllers host test (Issue #154)
+## Bluetooth Low Energy controllers host test (Issue #154)
 
-`ble_search.c` runs the search with an example kernel and a simulated `/dev/bt`. It checks that nothing starts without a request, that the kernel is always asked to end the search, that the function is found when it is somewhere else, as on other firmwares, and that nothing is called below 9.00 or when the code is not the expected one, the crash guard, rest mode, and that names and addresses of other devices are never in the log. It also checks how the parts that a device sends are read, and that only a real table is accepted on other firmwares. Build it like `bthid_context.c`, without other files, then run it alone and with `crash`. `VERBOSE=1` prints the log. It cannot tell what a real console answers.
+`ble_search.c` runs the search and the connection with a simulated `/dev/bt` that has the commands, events and errors of FW 9.00.
+- **Search:** nothing starts without a request, the driver is always asked to end it, nothing is called below 9.00 or when the chip has no Low Energy, the crash guard, rest mode, how the parts that a device sends are read, and that only a real table is accepted on other firmwares.
+- **Connection:** the steps, each error of the driver, a busy driver, an old pairing that is removed only after a first refusal, controllers that the PS4 connects by itself, cancel, rest mode, and that only Xbox controllers with a public address can be chosen.
+- **Privacy:** names and addresses of other devices, and the address of the controller, are never in the log.
+
+Build it like `bthid_context.c`, without other files, then run it alone and with `crash`. `VERBOSE=1` prints the log. It cannot tell what a real console and a real controller answer.
 
 ## More Bluetooth controllers host test (Issue #154)
 
@@ -108,6 +113,7 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 - **Nintendo:** a DualSense at the same time, the change to full reports and the way back when the kernel drops them, buttons that stay held without new reports, vibration.
 - **Joy-Con:** no virtual pad before the choice, L + R and SL + SR, one half that goes away and comes back, the buttons, stick and motion sensors of each way.
 - **Xbox One S:** both report formats, the Xbox button, the battery and vibration.
+- **Xbox Series:** the sixth place, for the keys of Low Energy, nothing changed when there are not exactly six, the way back for the other brands, its buttons with Share and vibration.
 
 Build it like `bthid_context.c`, with `-fno-sanitize=alignment`, `daemon/src/translator.c` and `-lm`, then run it alone and with `crash`. `VERBOSE=1` prints the log. It cannot tell whether a real console pairs with the controllers.
 

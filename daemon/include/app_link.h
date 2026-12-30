@@ -8,6 +8,7 @@
 // The files are in /data/onefamily (or /user/data/onefamily), read and written by app/src/hid_profile.cpp:
 //   onefamily.status   written when something changes: all controllers, USB and Bluetooth
 //   onefamily.learn    request of the app: "<number> <slot>", slot 0 cancels, slot 9 = mouse and keyboard
+//   onefamily.blesearch  see ble_search.h
 //   onefamily.learned  answer: "<number> <value>", the next button pressed on that controller
 // For the sticks of a generic controller the request is "<number> <slot> axis <n>", where axis n was already found
 // (0 = none). The answer is the axis that is pushed next, from 1, negative when its value goes down.

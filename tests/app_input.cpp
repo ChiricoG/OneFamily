@@ -281,6 +281,44 @@ static void test_kbm() {
 // Search for newer Xbox controllers, from the line of the controllers. The payload answers in its status file
 static const char SEARCH[] = "/data/onefamily/onefamily.blesearch";
 static void ble(const char* fields) { put("/data/onefamily/onefamily.status", std::string("format = 2\nfw_bcd = 0x0900\nble_stopped = 0\n") + fields + xbox(1) + "end = 1\n"); frames(25); }
+
+// Connection of a controller that the search found
+static void test_connection(const SearchView& v) {
+    static const char SEARCH[] = "/data/onefamily/onefamily.blesearch", RELOAD[] = "/data/onefamily/onefamily.reload";
+    #define FOUND "ble_seconds = 9\nble_pad = 1 Gamepad\nble_pick = 0\nble_pad = 3 Xbox Wireless Controller\nble_pick = 7\n"
+    #define LINK(step, error) ble("ble_state = 2\nble_id = 7\nble_pad = 3 Xbox Wireless Controller\nble_pick = 7\nble_link = " #step "\nble_link_error = " #error "\nble_seconds = 21\n")
+    assert(v.page == SearchView::CLOSED && ui.cfg.more_bluetooth == 0);
+    ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); assert(v.page == SearchView::READY); tap(CROSS); assert(get(SEARCH) == "6 start\n");
+
+    // Found while it searches: the Xbox is selected, but a Cross meant for "Stop" in that moment does nothing
+    put("/data/onefamily/onefamily.status", std::string("format = 2\nfw_bcd = 0x0900\nble_state = 1\nble_id = 6\n" FOUND) + xbox(1) + "end = 1\n");
+    for (int i = 0; i < 60 && v.pads.empty(); i++) frames(1); assert(v.row == 1 && v.can_connect()); sceKernelUnlink(SEARCH); tap(CROSS); assert(v.page == SearchView::SEARCHING && !v.link.step && get(SEARCH) == "<none>");
+    tap(UP); frames(30); assert(v.row == 0 && !v.can_connect()); tap(UP); assert(v.row == 0); tap(DOWN); tap(DOWN); assert(v.row == 1);
+    ble("ble_state = 1\nble_id = 6\nble_pad = 1 Gamepad\nble_pick = 0\nble_pad = 2 Xbox Wireless Controller\nble_pick = 3\nble_pad = 3 Xbox Wireless Controller\nble_pick = 7\n"); assert(v.row == 2 && v.pads[2].pick == 7); // the same one
+    tap(TRIANGLE); assert(get(SEARCH) == "6 stop\n" && !v.link.step); frames(60);
+
+    // The setting is saved before the payload is asked
+    sceKernelUnlink(RELOAD); tap(CROSS); assert(v.link.step == 1 && v.link.runs() && v.link.name == "Xbox Wireless Controller" && get(SEARCH) == "7 connect 7\n");
+    assert(ui.cfg.more_bluetooth == 4 && get(INI_FILE_PATH).find("more_bluetooth = 4\n") != std::string::npos && get(RELOAD) != "<none>");
+    sceKernelUnlink(SEARCH); tap(CROSS); tap(TRIANGLE); tap(SQUARE); tap(DOWN); tap(OPTIONS); tap(R1); tap(L1); assert(!s_exited && ui.tab == TAB_DIAGNOSTICS && v.link.step == 1 && get(SEARCH) == "<none>");
+    LINK(1, 0); assert(v.link.seconds == 21); LINK(2, 0); assert(v.link.step == 2); LINK(3, 0); assert(v.link.step == 3 && v.link.runs()); frames(400); assert(v.link.runs());
+    ble("ble_state = 2\nble_id = 7\nble_link = 4\nble_link_error = 0\nble_player = 2\nble_unsaved = 1\n"); assert(v.link.step == LinkView::DONE && v.link.player == 2 && v.link.unsaved && !v.link.runs());
+    tap(CROSS); assert(v.link.step == LinkView::DONE && get(SEARCH) == "<none>"); tap(SQUARE); assert(has(ui.toast, "Report ready"));
+    tap(CIRCLE); assert(!v.link.step && v.page == SearchView::FINISHED && get(SEARCH) == "<none>");
+
+    // Try again after an error, cancel, no answer
+    tap(CROSS); assert(v.link.step == 1 && get(SEARCH) == "8 connect 7\n"); tap(CIRCLE); assert(!v.link.step && v.page == SearchView::FINISHED && get(SEARCH) == "8 stop\n");
+    ble("ble_state = 2\nble_id = 6\n"); tap(CROSS); assert(get(SEARCH) == "7 connect 7\n"); LINK(1, 3); assert(v.link.error == 3 && !v.link.runs()); sceKernelUnlink(SEARCH);
+    tap(CROSS); assert(v.link.step == 1 && !v.link.error && get(SEARCH) == "8 connect 7\n"); frames(320); assert(v.link.error == LinkView::NO_PAYLOAD); tap(CIRCLE); assert(v.page == SearchView::FINISHED);
+    tap(TRIANGLE); assert(v.page == SearchView::SEARCHING && v.pads.empty()); tap(CIRCLE); assert(v.page == SearchView::CLOSED);
+    // Another brand is on: the page says that it stops
+    static const char* const BRANDS[] = { "", "Nintendo", "Nintendo", "Older Xbox One" };
+    for (int more = 3; more >= 0; more--) {
+        while (ui.tab != TAB_SETTINGS) tap(L1); while (ui.card != 5) tap(DOWN); tap(LEFT); assert(ui.cfg.more_bluetooth == more); while (ui.card != 0) tap(DOWN);
+        while (ui.tab != TAB_DIAGNOSTICS) tap(R1); while (ui.diag.row != DiagnosticsView::CONTROLLERS) tap(DOWN);
+        ble("ble_state = 0\nble_id = 0\n"); tap(CROSS); frames(2); assert(v.page == SearchView::READY && v.otherBrand == BRANDS[more]); tap(CIRCLE);
+    }
+}
 static void test_search() {
     const std::string old = get("/data/onefamily/onefamily.status");
     const SearchView& v = ui.diag.search;
@@ -295,8 +333,8 @@ static void test_search() {
     tap(TRIANGLE); tap(SQUARE); tap(DOWN); assert(v.page == SearchView::READY && !ui.diag.log && get(SEARCH) == "<none>"); tap(CIRCLE); assert(v.page == SearchView::CLOSED && get(SEARCH) == "<none>");
 
     tap(CROSS); tap(CROSS); assert(v.page == SearchView::SEARCHING && get(SEARCH) == "1 start\n" && v.seconds == 30); sceKernelUnlink(SEARCH);
-    ble("ble_state = 1\nble_id = 1\nble_seconds = 18\nble_others = 6\nble_pad = 3 Xbox Wireless Controller\nble_pad = 0\nble_pad = 1 Gamepad = X\n");
-    assert(v.page == SearchView::SEARCHING && v.seconds == 18 && v.pads.size() == 3 && v.pads[0].name == "Xbox Wireless Controller" && v.pads[0].signal == 3 && has(v.pads[0].note, "Xbox"));
+    ble("ble_state = 1\nble_id = 1\nble_seconds = 18\nble_others = 6\nble_pad = 3 Xbox Wireless Controller\nble_pick = 0\nble_pad = 0\nble_pad = 1 Gamepad = X\n");
+    assert(v.page == SearchView::SEARCHING && v.seconds == 18 && v.pads.size() == 3 && v.pads[0].name == "Xbox Wireless Controller" && v.pads[0].signal == 3 && !v.can_connect());
     assert(v.pads[1].name == "Unknown controller" && !v.pads[1].known && v.pads[1].signal == 0 && v.pads[2].name == "Gamepad = X" && v.others == 6);
     tap(CROSS); assert(get(SEARCH) == "1 stop\n" && v.page == SearchView::SEARCHING);
     ble("ble_state = 2\nble_id = 1\nble_seconds = 0\nble_others = 1\nble_pad = 3 Xbox Wireless Controller\n");
@@ -316,6 +354,7 @@ static void test_search() {
     }
     ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); tap(CROSS); frames(320); assert(v.page == SearchView::NOT_POSSIBLE && v.title == "No answer"); tap(CIRCLE);
     ble("ble_state = 0\nble_id = 0\nble_stopped = 1\n"); tap(CROSS); assert(v.page == SearchView::READY && v.stopped && !v.untried); tap(CIRCLE);
+    test_connection(v);
     sceKernelUnlink(SEARCH); put("/data/onefamily/onefamily.status", old); frames(40);
 }
 
@@ -552,10 +591,10 @@ int main() {
     s_pad[0].leftStick.y = 128; frames(5); rest(0); frames(3);
     assert(ui.card == 1 && ui.cfg.trigger_index == trigger);
     s_pad[0].leftStick.x = 255; frames(60); rest(0); frames(3); assert(ui.cfg.trigger_index > trigger); // still repeats
-    // More Bluetooth Controllers: four choices, written at once, and the rows below it still change their own value
+    // More Bluetooth Controllers: five choices, written at once, and the rows below it still change their own value
     for (int i = 0; i < 4; i++) tap(DOWN); assert(ui.card == 5 && ui.cfg.more_bluetooth == 0); tap(LEFT); assert(ui.cfg.more_bluetooth == 0);
     tap(RIGHT); assert(ui.cfg.more_bluetooth == 1 && get(INI_FILE_PATH).find("more_bluetooth = 1\n") != std::string::npos);
-    for (int i = 0; i < 4; i++) tap(RIGHT); assert(ui.cfg.more_bluetooth == 3 && get(INI_FILE_PATH).find("more_bluetooth = 3\n") != std::string::npos); for (int i = 0; i < 3; i++) tap(LEFT); assert(ui.cfg.more_bluetooth == 0 && ui.cfg.switch_index == 0);
+    for (int i = 0; i < 5; i++) tap(RIGHT); assert(ui.cfg.more_bluetooth == 4 && get(INI_FILE_PATH).find("more_bluetooth = 4\n") != std::string::npos); for (int i = 0; i < 4; i++) tap(LEFT); assert(ui.cfg.more_bluetooth == 0 && ui.cfg.switch_index == 0);
     tap(DOWN); tap(RIGHT); assert(ui.cfg.notifications_index == 1); tap(LEFT); assert(ui.cfg.notifications_index == 0);
     tap(DOWN); tap(RIGHT); assert(ui.cfg.back_button_index == 1); tap(LEFT);
     tap(DOWN); tap(RIGHT); assert(ui.card == 8 && ui.cfg.combo_modifier_index == 1); tap(LEFT); tap(DOWN); assert(ui.card == 0); tap(DOWN);

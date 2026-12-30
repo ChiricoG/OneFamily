@@ -90,6 +90,21 @@ bool bt_driver_kernel_code(uint32_t offset, uint8_t *data, uint32_t size);
  */
 void bt_driver_kernel_places(uint32_t *context, uint32_t *lock);
 
+/**
+ * Xbox controllers with Bluetooth Low Energy: -1 = not turned on yet, then as "more" in app_link.h (1 = they can connect).
+ */
+int bt_driver_low_energy_state(void);
+
+/**
+ * Crash guard for the next 30 s, before a new controller is connected. False = it cannot be written, or not turned on.
+ */
+bool bt_driver_low_energy_guard(void);
+
+/**
+ * Virtual pad of a Bluetooth controller that sends input, -1 = none. Bit 48 of the address = Low Energy.
+ */
+int bt_driver_slot_of(uint64_t address);
+
 #ifdef __cplusplus
 }
 #endif

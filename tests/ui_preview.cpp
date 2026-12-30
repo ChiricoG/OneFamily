@@ -138,7 +138,7 @@ int main(int argc, char** argv) {
     ui.set_health(running());
 
     // Settings
-    for (int option = 3; option >= 0; option--) { cfg.more_bluetooth = option; SHOW(TAB_SETTINGS, 5, 0, pad, NULL, empty, ("settings_bluetooth" + std::to_string(option)).c_str()); }
+    for (int option = 4; option >= 0; option--) { cfg.more_bluetooth = option; SHOW(TAB_SETTINGS, 5, 0, pad, NULL, empty, ("settings_bluetooth" + std::to_string(option)).c_str()); }
     SHOW(TAB_SETTINGS, 0, 0, pad, NULL, empty, "settings_top");
     cfg.back_button_index = 1; up.m_state = UPDATER_UPDATE_AVAILABLE;
     SHOW(TAB_SETTINGS, 8, 100, pad, "Settings saved & active!", empty, "settings_bottom_toast_update");
@@ -429,12 +429,12 @@ int main(int argc, char** argv) {
     }
     pads.status.bluetooth_ready = 1; pads.status.bluetooth_search = 0;
     cfg.more_bluetooth = 1; page.firmware = pads.status.fw_bcd = 0x0900; pads.status.extended_verified = 1;
-    for (int state = -1; state <= 9; state++) { // another brand by Bluetooth: Nintendo, then Xbox One
-        cfg.more_bluetooth = state < 5 ? 1 : 3;
-        pads.status.more_bluetooth = state < 5 ? state : state - 5;
+    for (int state = -1; state <= 14; state++) { // another brand by Bluetooth: Nintendo, Xbox One, Xbox Series
+        cfg.more_bluetooth = state < 5 ? 1 : state < 10 ? 3 : 4;
+        pads.status.more_bluetooth = state < 5 ? state : state % 5;
         PADS(ds, xbox); ALL_ROWS();
         pads.cards.clear(); pads.status.pads.clear(); ALL_ROWS();
-        if (state == 1 || state == 3 || state == 7) { page.view.row = 4; DSHOW(state == 1 ? "diagnostics_nintendo_ready" : state == 3 ? "diagnostics_nintendo_crash" : "diagnostics_xbox_missing"); page.view.row = 0; }
+        if (state == 1 || state == 3 || state == 7 || state == 11) { page.view.row = 4; DSHOW(state == 1 ? "diagnostics_nintendo_ready" : state == 3 ? "diagnostics_nintendo_crash" : state == 7 ? "diagnostics_xbox_missing" : "diagnostics_series_ready"); page.view.row = 0; }
     }
     cfg.more_bluetooth = 0;
     // Search for newer Xbox controllers: every text of the page logic has to fit
@@ -444,18 +444,26 @@ int main(int argc, char** argv) {
         v.log = false; v.reportKb = 0; v.row = DiagnosticsView::CONTROLLERS; SSHOW("diagnostics_controllers");
         v.search.page = SearchView::READY; SSHOW("search"); v.search.stopped = true; SSHOW("search_stopped"); v.search.stopped = false;
         v.search.page = SearchView::SEARCHING; SSHOW("search_waiting"); v.search.seconds = 18;
-        v.search.pads.push_back(NearbyPad{ "Xbox Wireless Controller", "Xbox, answers to this PS4", 3, true }); SSHOW("search_running");
-        v.search.pads.push_back(NearbyPad{ "Unknown controller", "It did not tell its name", 1, false }); v.search.page = SearchView::FINISHED; v.search.others = 6; SSHOW("search_found");
-        v.search.others = 1; for (int i = 0; i < 3; i++) v.search.pads.push_back(NearbyPad{ "8BitDo Ultimate Wireless Gamepad", "Answers to this PS4", i, true }); SSHOW("search_full");
+        v.search.pads.push_back(NearbyPad{ "Xbox Wireless Controller", "Xbox, OneFamily can connect it", 1, 3, true }); SSHOW("search_running");
+        v.search.pads.push_back(NearbyPad{ "Unknown controller", "It did not tell its name", 0, 1, false }); v.search.page = SearchView::FINISHED; v.search.others = 6; SSHOW("search_found");
+        { SearchView keep = v.search;
+          v.search.otherBrand = "Nintendo"; SSHOW("search_other_brand"); v.search.otherBrand = "Older Xbox One"; SSHOW("search_other_brand2"); v.search.otherBrand.clear(); v.search.row = 1; SSHOW("search_not_xbox"); v.search.row = 0;
+          v.search.page = SearchView::SEARCHING; SSHOW("search_running_pick"); v.search.otherBrand = "Older Xbox One"; SSHOW("search_running_brand"); v.search.otherBrand.clear(); v.search.page = SearchView::FINISHED;
+          LinkView& l = v.search.link; l.name = "Xbox Wireless Controller"; l.seconds = 28;
+          for (l.step = 1; l.step <= 4; l.step++) SSHOW(("link_step" + std::to_string(l.step)).c_str());
+          l.step = 4; l.player = 2; SSHOW("link_done"); l.unsaved = true; SSHOW("link_done_unsaved");
+          for (int i = 1; i <= 10; i++) { l.step = i == 7 || i == 8 ? 3 : 1; l.error = i == 10 ? (int)LinkView::NO_PAYLOAD : i; SSHOW(("link_failed" + std::to_string(i)).c_str()); }
+          v.search = keep; }
+        v.search.others = 1; for (int i = 0; i < 3; i++) v.search.pads.push_back(NearbyPad{ "8BitDo Ultimate Wireless Gamepad", "Answers to this PS4", 0, i, true }); SSHOW("search_full");
         v.search.pads.clear(); SSHOW("search_nothing"); v.search.others = 0; SSHOW("search_nobody");
         HealthReport on; ControllersView c; c.status.ble_state = 0;
         { DiagnosticsPage p; p.view = v; p.view.search = SearchView(); p.firmware = 0x1352; on.state = HEALTH_RUNNING;
-          p.update_search(0, c, on); assert(p.view.search.page == SearchView::READY && p.view.search.untried); v.search = p.view.search; SSHOW("search_untried"); }
+          p.update_search(0, c, cfg, on); assert(p.view.search.page == SearchView::READY && p.view.search.untried); v.search = p.view.search; SSHOW("search_untried"); }
         for (int i = 0; i < 9; i++) {
             DiagnosticsPage p; p.view = v; p.view.search = SearchView(); p.firmware = i == 1 ? 0x0852 : 0x0900;
             on.state = i == 0 ? HEALTH_STOPPED : HEALTH_RUNNING; c.status.ble_state = i == 2 ? -1 : 0; c.status.ble_id = 0;
-            p.update_search(0, c, on);
-            if (i > 2) { p.update_search(ORBIS_PAD_BUTTON_CROSS, c, on); c.status.ble_state = i; c.status.ble_id = i < 7 ? 1 : 0; for (int f = 0; f < 302; f++) p.update_search(0, c, on); }
+            p.update_search(0, c, cfg, on);
+            if (i > 2) { p.update_search(ORBIS_PAD_BUTTON_CROSS, c, cfg, on); c.status.ble_state = i; c.status.ble_id = i < 7 ? 1 : 0; for (int f = 0; f < 302; f++) p.update_search(0, c, cfg, on); }
             assert(p.view.search.page == SearchView::NOT_POSSIBLE); v.search = p.view.search; SSHOW("search_not_possible");
         }
     }

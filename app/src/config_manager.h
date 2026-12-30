@@ -21,7 +21,7 @@ struct AppConfig {
     int back_button_index;   // 0 = Share, 1 = Touchpad Click
     int combo_modifier_index;// 0 = Share (Deferred), 1 = L3 Click, 2 = Disabled
     int disable_speaker;     // 0 = Enabled, 1 = Mute USB DS4 Speaker (INI-only)
-    int more_bluetooth;    // Another brand over Bluetooth: 0 = Off, 1 = Nintendo, 2 = Nintendo, buttons and sticks only, 3 = Xbox One
+    int more_bluetooth;    // Another brand over Bluetooth: 0 = Off, 1 = Nintendo, 2 = Nintendo, buttons and sticks only, 3 = Xbox One, 4 = Xbox Series
     int multi_usb;           // 1 = Up to 4 USB controllers, 0 = First one only (INI-only)
 
     // [DualSense]

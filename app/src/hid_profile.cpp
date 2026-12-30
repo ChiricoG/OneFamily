@@ -139,6 +139,12 @@ void ask_for_search(int id, bool start) {
     write_app_file("onefamily.blesearch", text);
 }
 
+void ask_for_connection(int id, int pick) {
+    char text[48];
+    snprintf(text, sizeof(text), "%d connect %d\n", id, pick);
+    write_app_file("onefamily.blesearch", text);
+}
+
 static void ask(const char* text) {
     for (int i = 0; i < 2; i++) sceKernelUnlink((std::string(DATA_DIRS[i]) + "onefamily.learned").c_str());
     write_app_file("onefamily.learn", text);
@@ -217,9 +223,14 @@ bool HidStatus::read(HidStatus& out) {
                 else if (k == "ble_stopped") st.ble_stopped = n != 0;
                 else if (k == "ble_pad") {
                     size_t space = v.find(' '); // "<signal> <name>", the name can be missing
-                    HidStatus::Nearby pad = { n, space == std::string::npos ? "" : v.substr(space + 1) };
+                    HidStatus::Nearby pad = { n, space == std::string::npos ? "" : v.substr(space + 1), 0 };
                     st.ble_pads.push_back(pad);
                 }
+                else if (k == "ble_pick") { if (!st.ble_pads.empty()) st.ble_pads.back().pick = n; }
+                else if (k == "ble_link") st.ble_link = n;
+                else if (k == "ble_link_error") st.ble_link_error = n;
+                else if (k == "ble_unsaved") st.ble_unsaved = n != 0;
+                else if (k == "ble_player") st.ble_player = n;
                 else if (k == "guide_action") st.guide_action = n;
                 else if (k == "back_action") st.back_touchpad = n == 1;
                 else if (k == "swap_triggers") st.swap_triggers = n != 0;

@@ -115,7 +115,8 @@ static inline int xboxone_share_pressed(const uint8_t *report, int len, uint16_t
 #define XBOXONE_PID_ADAPTIVE    0x0B0A  // Xbox Adaptive controller
 #define XBOXONE_PID_SERIES_USB  0x0B12  // Xbox Series X|S controller (USB)
 #define XBOXONE_PID_SERIES_BT   0x0B13  // Xbox Series X|S controller (Bluetooth)
-#define XBOXONE_PID_2021        0x0B20  // 2021 Xbox controller
+#define XBOXONE_PID_2021        0x0B20  // Xbox One S controller (Bluetooth Low Energy), software 5
+#define XBOXONE_PID_ELITE2_LE   0x0B22  // Xbox Elite 2 controller (Bluetooth Low Energy)
 
 /*
  * Utility functions (inline for performance)

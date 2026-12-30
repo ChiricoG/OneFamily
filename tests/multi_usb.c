@@ -315,8 +315,9 @@ int main(void) {
     bt_pad = (AppLinkPad){ .slot = 0, .type = "dualsense", .name = "DualSense", .bluetooth = true, .battery = 40 };
     assert(listed_pads() == 3); bt_pad.slot = -1; assert(listed_pads() == 3);
     assert(strstr(strstr(status, "type = xbox360"), "slot = 0\nplayer = 0\nuser_id = 0x00000000\nuser = \ntype = dualsense"));   // not used yet: last
-    ble = (BleSearchState){ .state = BLE_SEARCHING, .id = 4, .seconds = 12, .others = 3, .count = 2, .pads = { { "Xbox Wireless Controller", 3 }, { "", 0 } } };
-    assert(strstr(get_status(), "\nble_state = 1\nble_id = 4\nble_seconds = 12\nble_others = 3\nble_stopped = 0\nble_pad = 3 Xbox Wireless Controller\nble_pad = 0 \n"));
+    ble = (BleSearchState){ .state = BLE_SEARCHING, .id = 4, .seconds = 12, .others = 3, .count = 2, .slot = -1, .pads = { { "Xbox Wireless Controller", 3, 7, true }, { "", 0, 9, false } } };
+    assert(strstr(get_status(), "\nble_state = 1\nble_id = 4\nble_seconds = 12\nble_others = 3\nble_stopped = 0\nble_pad = 3 Xbox Wireless Controller\nble_pick = 7\nble_pad = 0 \nble_pick = 0\n") && !strstr(status, "ble_link"));
+    ble.link = BLE_LINK_CONNECT; ble.link_error = BLE_ERROR_MODEL; assert(strstr(get_status(), "ble_pick = 0\nble_link = 1\nble_link_error = 5\nble_unsaved = 0\nble_player = 0\n"));
     int writes = status_writes; get_status(); assert(status_writes == writes); bt_pad.battery = 39; get_status(); assert(status_writes == writes + 1);
     bt_pad = (AppLinkPad){0};
 

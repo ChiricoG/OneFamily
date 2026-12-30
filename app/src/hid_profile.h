@@ -60,12 +60,14 @@ struct HidStatus {
     // Search for Bluetooth Low Energy controllers. ble_state: BLE_* in daemon/include/ble_search.h, -1 = older payload
     int ble_state, ble_id, ble_seconds, ble_others;
     bool ble_stopped;
-    struct Nearby { int signal; std::string name; };
+    struct Nearby { int signal; std::string name; int pick; };
     std::vector<Nearby> ble_pads;
+    int ble_link, ble_link_error, ble_player; // step of the connection, why it stopped, and who plays
+    bool ble_unsaved;
     int pairing_fix;             // 0 = not used on this firmware, 1 = on, 2 = off in the INI file, 3 = off after a crash, 4 = failed
 
     HidStatus() : fw_bcd(0), experimental_extended(0), guide_action(2), back_touchpad(false), swap_triggers(false), switch_positional(true), mute_touchpad(false),
-                  bluetooth_ready(-1), extended_verified(-1), bluetooth_search(-1), more_bluetooth(-1), ble_state(-1), ble_id(0), ble_seconds(0), ble_others(0), ble_stopped(false), pairing_fix(-1) {}
+                  bluetooth_ready(-1), extended_verified(-1), bluetooth_search(-1), more_bluetooth(-1), ble_state(-1), ble_id(0), ble_seconds(0), ble_others(0), ble_stopped(false), ble_link(0), ble_link_error(0), ble_player(0), ble_unsaved(false), pairing_fix(-1) {}
 
     // False when the file is missing, of an older payload or still being written: "out" does not change
     static bool read(HidStatus& out);
@@ -180,6 +182,8 @@ void notify_daemon_reload();
 
 // Search for Bluetooth Low Energy controllers. The answer is in HidStatus: ble_id is the number of the request
 void ask_for_search(int id, bool start);
+// Connects a controller that the search found. More Bluetooth Controllers has to be "Xbox Series"
+void ask_for_connection(int id, int pick);
 
 // "Press the button you want": the payload answers with the number of the button. Slot 0 cancels the request.
 void ask_for_button(int id, int slot);

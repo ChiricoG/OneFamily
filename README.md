@@ -92,7 +92,7 @@ It has two parts:
 - **Game audio (firmware 9.00, optional):** sounds that a game sends to the controller speaker, for example phone calls in GTA V, play on the DualSense. It is off by default: turn on **Game Audio** in the DualSense settings of the Companion App and plugins in the GoldHEN settings, then restart the game. Tested with GTA V only ([#154](https://github.com/ChiricoG/OneFamily/issues/154)).
 
 **More controllers over Bluetooth (experimental, off by default)**
-- Switch Pro, Joy-Con (together or one sideways) or Xbox One S, together with a DualSense or alone. Not tested on a console yet, see [More Bluetooth Controllers](#more-bluetooth-controllers).
+- Switch Pro, Joy-Con (together or one sideways), Xbox One S or Xbox Series, together with a DualSense or alone. Not tested on a console yet, see [More Bluetooth Controllers](#more-bluetooth-controllers).
 
 **Companion App**
 - **Setup:** installs the daemon and adds it to the GoldHEN AutoRun list. After an update it replaces the old daemon and keeps your settings.
@@ -121,6 +121,7 @@ It has two parts:
 | **Nintendo Switch Pro Controller** | Bluetooth | If the PS4 allows it | If the PS4 allows it | Experimental and off by default, not tested on a console yet, see [below](#more-bluetooth-controllers) |
 | **Joy-Con, together or one sideways** | Bluetooth | If the PS4 allows it | If the PS4 allows it | The same |
 | **Xbox One S, with older software** | Bluetooth | Yes, from 9.00 | — | The same. Also controllers that connect as one (some 8BitDo, GuliKit and GameSir models) |
+| **Xbox Series X\|S, Xbox One and Elite 2 with software 5 or later** | Bluetooth | Yes | — | Firmware 9.00 and later, connected from the app. Never tried with a real controller, see [below](#newer-xbox-controllers-by-bluetooth) |
 | **Third-party PS4 controllers** | USB | Yes | Yes | Hori, Nacon, Razer, Brook, Qanba and others |
 | **Google Stadia** | USB | Yes | — | |
 | **DualShock 3** | USB | Yes | — | |
@@ -134,7 +135,7 @@ The original DualShock 4 is left to the PS4, which already supports it. Its butt
 **Not supported today**
 - DualSense over USB: the cable only charges it.
 - DualSense Edge: the PS4 refuses it over Bluetooth (`0x802F3701` in the log). Earlier versions of this page said that it worked, which was wrong.
-- Xbox Series controllers over Bluetooth, and Xbox One controllers updated to software 5 or later: they use Bluetooth Low Energy. From firmware 9.00 OneFamily can [search for them](#search-for-newer-xbox-controllers), but not connect them.
+- Xbox Series controllers over Bluetooth, and Xbox One controllers updated to software 5 or later: they use Bluetooth Low Energy. From firmware 9.00 OneFamily can [connect them](#newer-xbox-controllers-by-bluetooth), but nobody has tried it yet: use a cable if you do not want to experiment.
 - Other controllers, mice and keyboards over Bluetooth.
 - Joy-Con 2 and the Switch 2 Pro Controller.
 - Paddles of the Xbox Elite controllers.
@@ -335,6 +336,7 @@ New in v1.3.2-beta1, **experimental** and off by default: nobody has tried it on
 | **Nintendo** | Switch Pro Controller and Joy-Con |
 | **Nintendo, Simple** | The same, buttons and sticks only. Choose it if a controller stops answering |
 | **Xbox One** | Xbox One S controller with older software, and controllers that connect as one (some 8BitDo, GuliKit and GameSir models) |
+| **Xbox Series** | Xbox Series, and Xbox One and Elite 2 with software 5 or later. The first time, connect them [from the app](#newer-xbox-controllers-by-bluetooth) |
 
 One brand at a time, together with the DualSense, up to 4 Bluetooth controllers in all. By USB nothing changes, and both ways use the buttons that you changed for the controller.
 
@@ -349,7 +351,7 @@ One brand at a time, together with the DualSense, up to 4 Bluetooth controllers 
 
 **Nintendo:** OneFamily first uses buttons and sticks, then asks the controller for motion sensors and vibration. If the PS4 does not let those larger messages through, it goes back to buttons and sticks after 1.5 seconds. A Joy-Con with buttons and sticks only has a stick with eight directions.
 
-**Xbox:** buttons, sticks, triggers and vibration. Xbox Series controllers, and Xbox One controllers updated to software 5 or later, use Bluetooth Low Energy: they do not work, use a cable.
+**Xbox:** buttons, sticks, triggers and vibration. Xbox Series controllers, and Xbox One controllers updated to software 5 or later, use Bluetooth Low Energy: see [below](#newer-xbox-controllers-by-bluetooth).
 
 **Below firmware 9.00** it is even more uncertain: it needs that OneFamily first finds what the [DualSense](#dualsense-by-bluetooth-below-firmware-900) needs, and there is no motion and no vibration.
 
@@ -357,28 +359,30 @@ If your PS4 does not have the expected code, nothing is changed, and the Diagnos
 
 Please report the result in issue [#154](https://github.com/ChiricoG/OneFamily/issues/154), with your firmware and `onefamily.log`.
 
-### Search for newer Xbox controllers
+### Newer Xbox controllers by Bluetooth
 
-New in v1.3.2-beta1, experimental, for firmware 9.00 and later.
+New in v1.3.2-beta1, experimental, for firmware 9.00 and later. For Xbox Series controllers, and Xbox One and Elite 2 controllers updated to software 5 or later: they use Bluetooth Low Energy.
 
-- **9.00:** tried on one console. It found 16 devices nearby, and the DualSense kept working. Nobody has tried it with an Xbox controller yet.
-- **Later firmwares:** nobody has tried it yet. OneFamily searches the function it needs in the kernel, and calls it only if exactly one place has everything that is known from 9.00. If not, nothing is called and the app says it.
+- **The search** was tried on one console with 9.00. It found 16 devices nearby, and the DualSense kept working.
+- **The connection has never been tried with a real controller.** It follows the analysis of the kernel of 9.00.
+- **Later firmwares:** nobody has tried it yet. The kernel is changed only if exactly six places have everything that is known from 9.00. If not, nothing is changed and the app says it.
 
-Xbox Series controllers use Bluetooth Low Energy. OneFamily cannot connect them yet. This search is the first step: it shows if your PS4 can find them. It starts only when you ask for it, lasts 30 seconds and connects nothing.
+The PS4 connects these controllers with its own Bluetooth driver, as it does with a DualShock 4. OneFamily asks for it, makes the kernel accept the model, and reads the buttons. After the first time, the Xbox button should be enough.
 
 1. Save and close your game. Turn on the controller and hold the small button at the top until the Xbox logo blinks fast.
-2. Open **Companion App → Diagnostics → Controllers** and press **Cross**, then **Cross** again to search. Meanwhile, press some buttons on your other controllers: they must keep working.
-3. Press **Square** for the report and attach it to issue [#154](https://github.com/ChiricoG/OneFamily/issues/154).
+2. Open **Companion App → Diagnostics → Controllers** and press **Cross**, then **Cross** again to search. It lasts 30 seconds.
+3. When the controller appears, press **Cross** to connect it, then a button on the controller. Meanwhile, press some buttons on your other controllers: they must keep working. OneFamily sets **Settings → More Bluetooth Controllers** to **Xbox Series**. A Nintendo or older Xbox One controller by Bluetooth stops working, the DualSense does not.
+4. Press **Square** for the report and attach it to issue [#154](https://github.com/ChiricoG/OneFamily/issues/154).
 
-Without an Xbox controller the search is still useful: a phone or a watch nearby shows if the PS4 can find something. These devices are only counted. Their names and addresses are not shown and not in the report.
+Phones, watches and other devices nearby are only counted. Their names and addresses are not shown and not in the report.
 
-If the PS4 stops, turn it on again: OneFamily does not search until you ask for it.
+If the PS4 stops, turn it on again: OneFamily does not search or connect until you ask for it. If the controller does not connect again by itself, connect it from the app and please report it. To use it with an Xbox or a PC again, pair it there. The battery level is not shown.
 
 ### Help with other Bluetooth controllers
 
 New in v1.3.2-beta1.
 
-OneFamily may support more Bluetooth controllers in the future, such as the Xbox Series. A small check tells what your console can do. It only reads and changes nothing.
+OneFamily may support more Bluetooth controllers in the future. A small check tells what your console can do. It only reads and changes nothing.
 
 1. While OneFamily is running, create the empty file `/data/onefamily/bluetooth.check` by FTP. Firmware 9.00 or later.
 2. Wait for the message on the TV.

@@ -84,7 +84,7 @@ typedef struct {
     int                 dualsense_pairing_fix;    // 1 = automatic pairing fix on FW 9.00 (default), 0 = off
     int                 dualsense_search;         // 1 = on firmwares without a table, search the places that accept the DualSense (default), 0 = off
 
-    int                 more_bluetooth;           // One more brand over Bluetooth, next to the DualSense: 1 = Nintendo, 2 = Nintendo, buttons and sticks only, 3 = Xbox One. Default 0 = off
+    int                 more_bluetooth;           // One more brand over Bluetooth, next to the DualSense: 1 = Nintendo, 2 = Nintendo, buttons and sticks only, 3 = Xbox One, 4 = Xbox Series. Default 0 = off
 } PluginConfig;
 
 // Global configuration instance

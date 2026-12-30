@@ -13,6 +13,7 @@ PluginConfig g_config;
 #define LEFT      0x98B6E9000001ULL
 #define RIGHT     0x98B6E9000002ULL
 #define XBOX      0x5CBA37000003ULL
+#define SERIES    0x15CBA37000004ULL // Low Energy
 #define PENDING s_brands[BRAND_NINTENDO].pending
 #define BLOCKED s_brands[BRAND_NINTENDO].blocked
 #define PROVEN  s_brands[BRAND_NINTENDO].proven
@@ -50,7 +51,7 @@ uint64_t sceKernelGetProcessTime(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
 int daemon_sys_open(const char *p, int flags, int mode) {
     if (!strcmp(p, "/dev/bt")) { assert(!fd_open); fd_open = 1; event_count = report_count = 0; return 3; }
-    int i = strstr(p, "bt_nintendo.") || strstr(p, "bt_xbox.") || strstr(p, "bluetooth.") ? file_index(p, flags != 0) : -1;
+    int i = strstr(p, "bt_nintendo.") || strstr(p, "bt_xbox") || strstr(p, "bluetooth.") ? file_index(p, flags != 0) : -1;
     if (i >= 0 && flags) files[i].text[0] = 0;
     return i < 0 ? -1 : 100 + i;
 }
@@ -81,9 +82,9 @@ int vpad_send_data_slot(int s, const OrbisPadData *d) { assert(slots_open >> s &
 void vpad_slot_close(int s) { assert(slots_open >> s & 1); slots_open &= ~(1 << s); }
 
 static bool no_ids;                     // a console that does not tell which controller it is
-static uint32_t xbox_id = 0x045E02FD;
+static uint32_t xbox_id = 0x045E02FD, series_id = 0x045E0B13;
 static uint32_t identity(uint64_t a) {
-    return a == DUALSENSE ? 0x054C0CE6 : a == SWITCH ? 0x057E2009 : a == LEFT ? 0x057E2006 : a == RIGHT ? 0x057E2007 : a == XBOX ? xbox_id : 0;
+    return a == DUALSENSE ? 0x054C0CE6 : a == SWITCH ? 0x057E2009 : a == LEFT ? 0x057E2006 : a == RIGHT ? 0x057E2007 : a == XBOX ? xbox_id : a == SERIES ? series_id : 0;
 }
 static void event(int type, uint64_t a) { uint8_t *e = events[event_count++]; memset(e, 0, 16); e[0] = type; memcpy(e + 8, &a, 8); if ((type == 0x18 || type == 0x19) && !no_ids) { uint32_t id = identity(a); e[4] = id; e[5] = id >> 8; e[6] = id >> 16; e[7] = id >> 24; } }
 static void input(uint64_t a, const uint8_t *hid, int size) {
@@ -137,7 +138,8 @@ static void joy_output(int side, const uint8_t *d, int size) {
 }
 
 static uint8_t xbox_out[9]; static int xbox_count;
-static void xbox_report(const char *hex) { uint8_t r[80]; int n = 0; unsigned x; while (sscanf(hex + 2 * n, "%2x", &x) == 1) r[n++] = x; input(XBOX, r, n); }
+static uint64_t xbox_address = XBOX;
+static void xbox_report(const char *hex) { uint8_t r[80]; int n = 0; unsigned x; while (sscanf(hex + 2 * n, "%2x", &x) == 1) r[n++] = x; input(xbox_address, r, n); }
 
 static uint32_t place[10]; // vendor and product of the DualSense
 static uint32_t get32(uint32_t at) { return code_u32(kernel + at); }
@@ -152,8 +154,16 @@ static const char *const code_900[5] = { // from 3 bytes before the second vendo
     "B7C03DF80600000F856F0700000FB7432A05AF1F00006683F8020F835C070000E9CC0B0000488D7DC84889D3E8DC6BBB",
     "00003DF80600000F85C5F9FFFF8945A8418D8424AF1F0000668975C0488955B8894DB06683F8020F83A5F9FFFFE9BF04",
     "00003DF80600000F8547F9FFFF418D8424AF1F000066894DC06683F8020F8331F9FFFFE9CD04000048833A0041BF0132" };
+// The sixth place, where the keys of Low Energy are saved: vendor, product, limit, then the two errors
+#define SAVE 0x5B2BF3
+static void install_save(uint32_t at) {
+    static const uint8_t code[] = { 0x3D, 0xF8, 0x06, 0, 0, 0x75, 0x4D, 0x0F, 0xB7, 0x43, 0x2A, 0x05, 0xAF, 0x1F, 0, 0, 0x66, 0x83, 0xF8, 0x02, 0x73, 0x3E };
+    memcpy(kernel + at - 1, code, sizeof code); kernel[at + 0x33] = 0xBA; put32(at + 0x34, 0x802F3401); kernel[at + 0x56] = 0xBA; put32(at + 0x57, 0x802F3403);
+}
+static bool saves(uint16_t vid, uint16_t pid) { return vid == get32(SAVE) && (uint16_t)(pid + get32(SAVE + 11)) < kernel[SAVE + 18]; }
 static void install(void) {
     memset(kernel, 0xCC, sizeof kernel);
+    install_save(SAVE);
     for (int i = 0; i < 5; i++) {
         for (int k = 0; k < 48; k++) { unsigned x; sscanf(code_900[i] + 2 * k, "%2x", &x); kernel[layout_900[i][2] - 3 + k] = x; }
         place[2 * i] = layout_900[i][0]; place[2 * i + 1] = layout_900[i][1];
@@ -161,12 +171,13 @@ static void install(void) {
     }
 }
 static uint32_t limit_at(int i) { uint32_t c = layout_900[i][3] + 4; while (kernel[c] != 0x66 || kernel[c + 1] != 0x83) c++; return c + 3; }
-static bool original(void) { for (int i = 0; i < 5; i++) if (get32(layout_900[i][2]) != 0x06F8 || get32(layout_900[i][3]) != 0x1FAF || kernel[limit_at(i)] != 2) return false; return true; }
+static bool original(void) { for (int i = 0; i < 5; i++) if (get32(layout_900[i][2]) != 0x06F8 || get32(layout_900[i][3]) != 0x1FAF || kernel[limit_at(i)] != 2) return false; return saves(0x06F8, 0xE051) && saves(0x06F8, 0xE052) && !saves(0x06F8, 0xE053); }
 static bool accepts(uint16_t vid, uint16_t pid) { // what the changed code does, at all five places
     for (int i = 0; i < 5; i++) if (vid != get32(layout_900[i][2]) || (uint16_t)(pid + get32(layout_900[i][3])) >= kernel[limit_at(i)]) return false;
     return true;
 }
 
+static int code_reads, code_rc;
 static uint16_t registered[16]; static int register_max = 16;
 long daemon_syscall(long n, ...) {
     va_list v; va_start(v, n); long a = va_arg(v, long), b = va_arg(v, long), c = va_arg(v, long); va_end(v);
@@ -179,6 +190,7 @@ long daemon_syscall(long n, ...) {
             if (skip) { r->discovered_offsets[0] = 0x59C869; r->discovered_offsets[1] = 0x59C8C0; }
             memcpy(r->discovered_offsets + 2 * skip, place, sizeof place);
         }
+        if (a == (long)read_code_chunk) { struct CodeReadRequest *r = (void *)b; code_reads++; if (code_rc) return code_rc; memcpy(r->data, kernel + r->offset, sizeof r->data); return 0; }
         if (a == (long)patch_second_vendor) {
             struct SecondRequest *r = (void *)b;
             if (kexec_rc) return kexec_rc;
@@ -200,7 +212,7 @@ long daemon_syscall(long n, ...) {
         assert(r->id == r->d[0]);
         if (r->address == DUALSENSE) return 0;
         if (output_rc) return output_rc;
-        if (r->address == XBOX) { assert(r->size == 9 && r->d[0] == 3); memcpy(xbox_out, r->d, 9); xbox_count++; return 0; }
+        if (r->address == XBOX || r->address == SERIES) { assert(r->size == 9 && r->d[0] == 3); memcpy(xbox_out, r->d, 9); xbox_count++; return 0; }
         if (r->address != SWITCH) { joy_output(r->address == RIGHT, r->d, (int)r->size); return 0; }
         on_output(r->d, (int)r->size); return 0;
     }
@@ -379,6 +391,63 @@ static void test_xbox(void) {
     assert(state() == MORE_ON && last_pad[0].buttons == DS4_BUTTON_CROSS && !xbox_count && app_pads() == 1 && !app[0].vibration); stop(); firmware = 0x0900;
 }
 
+static void test_low_energy(void) {
+    const Brand *series = &s_brands[BRAND_XBOX_LE];
+    memset(files, 0, sizeof files); code_reads = 0;
+    g_daemon_config.more_bluetooth = 3; start(); assert(!code_reads && !saves(0x045E, 0x02FD) && saves(0x06F8, 0xE051) && bt_driver_low_energy_state() == -1 && !bt_driver_low_energy_guard()); stop();
+
+    // Six places or nothing
+    static const struct { uint32_t at, value; } WRONG[] = { { SAVE, 0x1234 }, { SAVE + 11, 0x1234 }, { SAVE + 16, 0x9083F802 }, { SAVE + 0x34, 0 }, { SAVE + 0x57, 0 } };
+    g_daemon_config.more_bluetooth = 4;
+    for (unsigned i = 0; i < sizeof WRONG / sizeof *WRONG; i++) {
+        uint32_t old = get32(WRONG[i].at); put32(WRONG[i].at, WRONG[i].value); start();
+        assert(state() == MORE_MISSING && !sw_entries && bt_driver_low_energy_state() == MORE_MISSING); put32(WRONG[i].at, old); assert(original()); stop();
+    }
+    install_save(0x5F0000); start(); assert(state() == MORE_MISSING && !sw_entries && original()); memset(kernel + 0x5EFFFF, 0xCC, 0x80); stop(); // seven
+    code_rc = 5; start(); assert(state() == MORE_MISSING && original()); code_rc = 0; stop();
+
+    start(); assert(state() == MORE_ON && bt_driver_low_energy_state() == MORE_ON && sw_entries == 8 && registered[0] == 0x0B13 && registered[1] == 0x0B20 && registered[2] == 0x0B22 && has_file(series->pending));
+    for (int pid = 0; pid < 0x10000; pid++) { bool le = pid >= 0x0B13 && pid <= 0x0B22; assert(accepts(0x045E, pid) == le && saves(0x045E, pid) == le); }
+    assert(!accepts(0x06F8, 0xE051) && !saves(0x06F8, 0xE051) && bt_driver_slot_of(SERIES) == -1);
+    int reads = code_reads;
+    xbox_address = SERIES; connect(SERIES); assert(bt_driver_slot_of(SERIES) == -1);
+    xbox_report("0100800080008000800000000000000000"); run(0.05);
+    assert(slots_open == 1 && bt_driver_slot_of(SERIES) == 0 && bt_driver_slot_of(SERIES & 0xFFFFFFFFFFFFULL) == -1 && app_pads() == 1 && !strcmp(app[0].name, "Xbox Series Controller") && app[0].pid == 0x0B13 && !strcmp(app[0].extras, "xbox_share") && app[0].vibration && app[0].battery == -1);
+    assert(!last_pad[0].buttons && CENTERED(last_pad[0]) && last_vid == 0x045E && last_pid == 0x0B13);
+    static const struct { const char *report; uint32_t want; } BUTTONS[] = {
+        { "0100800080008000800000000000010000", DS4_BUTTON_CROSS }, { "0100800080008000800000000000100000", DS4_BUTTON_TRIANGLE }, { "0100800080008000800000000000000400", DS4_BUTTON_SHARE }, { "0100800080008000800000000000000800", DS4_BUTTON_OPTIONS },
+        { "0100800080008000800000000000001000", DS4_BUTTON_PS }, { "0100800080008000800000000000000001", DS4_EXTRA_XBOX_SHARE }, { "0100800080008000800000000005000401", DS4_BUTTON_DPAD_DOWN | DS4_BUTTON_SHARE | DS4_EXTRA_XBOX_SHARE }, { "010080008000800080ff03ff0300000000", DS4_BUTTON_L2 | DS4_BUTTON_R2 }, { "0100800080008000800000000000000000", 0 } };
+    g_daemon_config.touchpad_combo_modifier = CONFIG_COMBO_MOD_DISABLED;
+    for (unsigned i = 0; i < sizeof BUTTONS / sizeof *BUTTONS; i++) { xbox_report(BUTTONS[i].report); run(0.02); assert(last_pad[0].buttons == BUTTONS[i].want); }
+    uint8_t filled[78] = { 1, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0, 0, 0, 0, 1 }; input(SERIES, filled, 78); run(0.02); assert(last_pad[0].buttons == DS4_BUTTON_CROSS);
+    xbox_count = 0; bt_driver_send_rumble_slot(0, 255, 0, NULL); assert(xbox_count == 1 && !memcmp(xbox_out, "\x03\x03\x00\x00\x64\x00\xFF\x00\x00", 9)); bt_driver_send_rumble_slot(0, 0, 0, NULL);
+    run(31); assert(has_file(series->proven) && !has_file(series->pending));
+
+    // Next to a DualSense. The one of the One S has no Share button: the last bit is View on its old place
+    event(0x18, DUALSENSE); uint8_t ds[10] = { 0x01, 200, 128, 128, 128, 0x28 }; input(DUALSENSE, ds, 10); run(0.05); assert(slots_open == 3 && last_pad[1].buttons == DS4_BUTTON_CROSS && app_pads() == 2);
+    event(0x19, SERIES); run(0.05); assert(bt_driver_slot_of(SERIES) == -1 && app_pads() == 1); series_id = 0x045E0B20; connect(SERIES); xbox_report("0100800080008000800000000000000001"); run(0.02);
+    assert(last_pad[0].buttons == DS4_BUTTON_SHARE && app_pads() == 2 && !strcmp(app[0].name, "Xbox One Controller") && !app[0].extras); series_id = 0x045E0B13;
+
+    // Another brand puts all six places back, and its reports mean nothing then
+    g_daemon_config.more_bluetooth = 3; bt_driver_refresh_settings(); assert(state() == MORE_ON && accepts(0x045E, 0x02FD) && !accepts(0x045E, 0x0B13) && saves(0x06F8, 0xE051) && bt_driver_low_energy_state() == -1 && slots_open == 2);
+    connect(SERIES); xbox_report("0100800080008000800000000000010000"); run(0.1); assert(slots_open == 2);
+    xbox_address = XBOX; g_daemon_config.more_bluetooth = 4; bt_driver_refresh_settings(); assert(bt_driver_low_energy_state() == MORE_ON && code_reads == reads && saves(0x045E, 0x0B13));
+    connect(XBOX); xbox_report("0100800080008000800000000000010000"); run(0.1); assert(slots_open == 2); // the older one is not accepted now
+    g_daemon_config.more_bluetooth = 0; bt_driver_refresh_settings(); assert(original() && bt_driver_low_energy_state() == -1); stop();
+
+    // The guard before a new controller, and a crash
+    memset(files, 0, sizeof files); g_daemon_config.more_bluetooth = 4; start(); run(31); assert(!has_file(series->pending)); assert(bt_driver_low_energy_guard() && has_file(series->pending)); run(31); assert(!has_file(series->pending) && !has_file(series->proven));
+    stop(); write_marker(series->blocked, search_tag(0x0900)); start(); assert(state() == MORE_CRASHED && original() && bt_driver_low_energy_state() == MORE_CRASHED && !bt_driver_low_energy_guard()); stop();
+    // OneFamily stopped without putting it back
+    memset(files, 0, sizeof files); start(); ds_entries = sw_entries = 0; fd_open = 0; s_bt_registered = false; s_bt_running = false; s_bt_fd = -1; s_more_registered = 0; s_more_state = 0; bt_devices_reset(); slots_open = 0;
+    assert(!original()); start(); assert(state() == MORE_ON); stop();
+    // FW 13.52, where the first of the six places that are searched is the one for the keys
+    firmware = 0x1352; start(); assert(state() == MORE_ON && saves(0x045E, 0x0B13)); stop();
+    // Below 9.00 never
+    firmware = 0x0505; s_search_end = 0xA00000; start(); assert(state() == MORE_MISSING && original()); stop(); firmware = 0x0900;
+    g_daemon_config.touchpad_combo_modifier = 2;
+}
+
 static void test_brands(void) {
     // From one brand to the other without a restart, with controllers connected. Each has its own crash guard
     const Brand *xbox = &s_brands[BRAND_XBOX];
@@ -532,7 +601,7 @@ int main(int argc, char **argv) {
     kernel[0x5B683A - 1] = 0x3D; put32(0x5B683A, 0x1000);
     assert(extra_product_place(kernel, 0x1352, 0) == 0x5B683A && !extra_product_place(kernel, 0x1352, 1) && !extra_product_place(kernel, 0x1350, 0));
     put32(0x5B683A, 0x0CE6); assert(extra_product_place(kernel, 0x1352, 1) == 0x5B683A && !extra_product_place(kernel, 0x1352, 0));
-    test_joycon(); test_xbox(); test_brands();
+    test_joycon(); test_xbox(); test_brands(); test_low_energy();
     puts("more_bluetooth: OK");
     return 0;
 }

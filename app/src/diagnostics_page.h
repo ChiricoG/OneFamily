@@ -9,7 +9,7 @@ public:
     DiagnosticsView view;
 
     DiagnosticsPage() : checking(false), shownFrames(0), heldFrames(0), logShift(0), autorunOn(true), audioPlugin(false), ds4Plugin(false),
-                        gamepadHelper(false), ds4On(false), ds4Loaded(false), firmware(0), searchId(0), searchFrames(0) {}
+                        gamepadHelper(false), ds4On(false), ds4Loaded(false), firmware(0), searchId(0), searchFrames(0), pickFrames(0), chosen(0), wantsXbox(false) {}
 
     // The log or the search is open: L1 / R1 turn the pages of the log, OPTIONS and CIRCLE do not leave the app
     bool is_open() const { return view.log || view.search.page != SearchView::CLOSED; }
@@ -20,6 +20,9 @@ public:
 
     // Once per frame while the tab is shown. Returns a message for the user, empty = none
     std::string update(uint32_t pressed, uint32_t held, const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health);
+
+    // A connection needs "Xbox Series" in More Bluetooth Controllers. True once: save it, before the payload starts
+    bool take_wants_xbox() { bool wants = wantsXbox; wantsXbox = false; return wants; }
 
     // Another tab
     void stop();
@@ -40,6 +43,9 @@ private:
     uint32_t firmware;
 
     int searchId, searchFrames;         // request to the payload, 0 = none, and how long ago
+    int pickFrames, chosen;             // how long a controller can be connected, and the one that the user selected:
+                                        // its pick, or its row as a negative number, 0 = none
+    bool wantsXbox;
 
     std::string address_name(const std::string& address);
     std::string hide_private(const std::string& text);
@@ -49,6 +55,9 @@ private:
     void show_lines(int first);
     void update_log(uint32_t pressed, uint32_t held);
     void build(const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health);
-    std::string update_search(uint32_t pressed, const ControllersView& controllers, const HealthReport& health);
+    void show_nearby(const HidStatus& st);
+    void connect(const HidStatus& st, int moreBluetooth);
+    std::string update_link(uint32_t pressed, const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health);
+    std::string update_search(uint32_t pressed, const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health);
     bool write_report(const ControllersView& controllers, const HealthReport& health);
 };

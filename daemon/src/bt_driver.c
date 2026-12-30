@@ -59,6 +59,7 @@ static bool     s_ext_blocked = false;   // Extended (Experimental) crashed the 
 static int s_more_state = MORE_OFF;
 #define BRAND_NINTENDO  1
 #define BRAND_XBOX      2
+#define BRAND_XBOX_LE   3 // Bluetooth Low Energy: Xbox Series, and Xbox One with newer software
 static int s_more_brand = 0;     // BRAND_* that was turned on last, 0 = none
 static int s_more_setting = 0;   // the setting that was applied last
 
@@ -145,7 +146,7 @@ typedef struct {
     uint8_t  kind;            // KIND_*
     uint16_t link_vid, link_pid; // told by the kernel when it connects, 0 = not known
     XboxOneReport xb;         // Xbox One: last state
-    bool     xb_guide;
+    bool     xb_guide, xb_share;
     uint8_t  xb_large, xb_small; // vibration that was sent
     uint64_t xb_rumble_us;
     // One Joy-Con
@@ -189,6 +190,25 @@ static void joycon_split(BtDevice *dev);
 static bool is_joycon(const BtDevice *dev) {
     return dev->kind == KIND_NINTENDO && (dev->link_pid == SWITCH_JOYCON_L_PID || dev->link_pid == SWITCH_JOYCON_R_PID);
 }
+
+// Bit 48 of the address: Bluetooth Low Energy. Only the newer Xbox controllers connect that way
+static bool is_low_energy(const BtDevice *dev) {
+    return (dev->address >> 48) & 1;
+}
+
+static bool xbox_has_share(const BtDevice *dev) {
+    return is_low_energy(dev) && (dev->link_pid == XBOXONE_PID_SERIES_BT || !dev->link_pid);
+}
+
+// Controllers of one kind share a file with the changed buttons
+static uint16_t xbox_file_pid(const BtDevice *dev) {
+    return is_low_energy(dev) ? XBOXONE_PID_SERIES_BT : XBOXONE_PID_S_BT;
+}
+
+static const char *xbox_le_name(const BtDevice *dev) {
+    return dev->link_pid == XBOXONE_PID_ELITE2_LE ? "Xbox Elite 2 Controller" : dev->link_pid == XBOXONE_PID_2021 ? "Xbox One Controller" : "Xbox Series Controller";
+}
+
 static bool xbox_can_vibrate(const BtDevice *dev) {
     return s_current_fw_bcd >= 0x0900 && !dev->output_unsupported; // below 9.00 nothing was ever sent to a controller
 }
@@ -955,6 +975,17 @@ void bt_driver_kernel_places(uint32_t *context, uint32_t *lock) {
     uint32_t verified = verified_ctx_off(s_current_fw_bcd);
     *context = verified ? verified : s_derived_ctx_off;
     *lock = s_discovered_lock;
+}
+
+int bt_driver_low_energy_state(void) {
+    if (!s_bt_running || s_bt_fd < 0) return -1;
+    if (s_more_setting != 4 || g_daemon_config.more_bluetooth != 4) return -1; // see brand_of_setting()
+    return s_more_state;
+}
+
+int bt_driver_slot_of(uint64_t address) {
+    const BtDevice *dev = bt_dev_find(address);
+    return dev && dev->connected ? dev->vpad_slot : -1;
 }
 
 static void export_bthid_code(uint32_t fw_version) {
@@ -1914,9 +1945,10 @@ int bt_driver_app_pads(AppLinkPad *pads, int count, int max) {
         if (dev->kind == KIND_XBOX) {
             if (!dev->connected) continue;
             pads[count++] = (AppLinkPad){
-                .slot = dev->vpad_slot, .type = "xboxone", .name = "Xbox One S Controller", .vid = XBOX_VID, .pid = XBOXONE_PID_S_BT,
+                .slot = dev->vpad_slot, .type = "xboxone", .name = is_low_energy(dev) ? xbox_le_name(dev) : "Xbox One S Controller",
+                .vid = XBOX_VID, .pid = xbox_file_pid(dev),
                 .bluetooth = true, .battery = dev->last_logged_battery_pct, .charging = dev->battery_status == 1, .extended = true,
-                .vibration = xbox_can_vibrate(dev),
+                .vibration = xbox_can_vibrate(dev), .extras = xbox_has_share(dev) ? "xbox_share" : NULL,
             };
             continue;
         }
@@ -2097,7 +2129,7 @@ static void extended_sample(BtDevice* dev, OrbisPadData* ds4, const uint8_t* rep
 #define BT_OPEN_AGAIN   1 // the virtual pad was held for it
 
 static const char *bt_name(const BtDevice *dev) {
-    if (dev->kind == KIND_XBOX) return "Xbox One S";
+    if (dev->kind == KIND_XBOX) return is_low_energy(dev) ? "Xbox (Low Energy)" : "Xbox One S";
     if (is_joycon(dev)) return dev->jc_hold == JC_JOINED ? "Joy-Con (left + right)" : dev->link_pid == SWITCH_JOYCON_R_PID ? "Joy-Con (right)" : "Joy-Con (left)";
     return dev->kind == KIND_NINTENDO ? "Switch Pro" : "DualSense";
 }
@@ -2316,6 +2348,7 @@ static uint8_t bt_report_kind(const BtDevice *dev, const uint8_t *report, size_t
     int brand = s_more_state == MORE_ON ? s_more_brand : 0;
     // One that is still connected after the setting was changed is ignored
     if (dev->link_vid == SWITCH_PRO_VID) return brand == BRAND_NINTENDO ? KIND_NINTENDO : KIND_IGNORED;
+    if (is_low_energy(dev)) return brand == BRAND_XBOX_LE ? KIND_XBOX : KIND_IGNORED; // nothing else is accepted that way
     if (dev->link_vid == XBOX_VID) return brand == BRAND_XBOX ? KIND_XBOX : KIND_IGNORED;
     if (!brand || dev->link_vid == SONY_VID) return KIND_DUALSENSE;
     if (dev->kind != KIND_DUALSENSE) return dev->kind;
@@ -2786,7 +2819,8 @@ static void xbox_read_input(BtDevice *dev, const uint8_t *report, size_t length)
         { 0x100, 0x2000, 0, XBOXONE_LEFT_STICK }, { 0x200, 0x4000, 0, XBOXONE_RIGHT_STICK },
     };
     static const uint8_t hat[9] = { 0, 1, 1 | 8, 8, 8 | 2, 2, 2 | 4, 4, 4 | 1 }; // up 1, down 2, left 4, right 8
-    bool old = length == 16 || (length > 17 && dev->link_pid == XBOXONE_PID_S_BT); // longer: filled up with zeros by the kernel
+    const bool le = is_low_energy(dev);
+    bool old = !le && (length == 16 || (length > 17 && dev->link_pid == XBOXONE_PID_S_BT)); // longer: filled up with zeros by the kernel
     uint16_t buttons = (uint16_t)(report[14] | (report[15] << 8)), stick[4];
     for (int i = 0; i < 4; ++i) stick[i] = (uint16_t)(report[1 + 2 * i] | (report[2 + 2 * i] << 8));
     XboxOneReport *xb = &dev->xb;
@@ -2802,7 +2836,10 @@ static void xbox_read_input(BtDevice *dev, const uint8_t *report, size_t length)
         xb->buttons_low |= map[i].low;
         xb->buttons_high |= map[i].high;
     }
-    if (!old && (report[16] & 1)) xb->buttons_low |= XBOXONE_VIEW;
+    const bool last = length > 16 && (report[16] & 1); // View, or Share on the Xbox Series, which has View at its new place
+    if (le) dev->xb_guide = (buttons & 0x1000) != 0;
+    dev->xb_share = last && xbox_has_share(dev);
+    if (!old && last && !dev->xb_share) xb->buttons_low |= XBOXONE_VIEW;
     if ((report[13] & 0x0F) <= 8) xb->buttons_high |= hat[report[13] & 0x0F];
 }
 
@@ -2811,7 +2848,7 @@ static void decode_xbox_bt_report(BtDevice *dev, const uint8_t *report, size_t l
         if (bt_dev_open(dev) == BT_OPEN_FAILED) return;
         usb_driver_load_remap_for_bt();
         memset(&dev->xb, 0, sizeof(dev->xb)); // nothing is pressed until the first input report
-        dev->xb_guide = false;
+        dev->xb_guide = dev->xb_share = false;
         dev->xb_large = dev->xb_small = 0;
     }
     dev->last_input_time = daemon_sys_time_us();
@@ -2835,7 +2872,8 @@ static void decode_xbox_bt_report(BtDevice *dev, const uint8_t *report, size_t l
     memset(&ds4, 0, sizeof(ds4));
     translator_convert_xboxone(&dev->xb, &ds4, &cfg);
     if (dev->xb_guide) ds4.buttons |= guide_button();
-    bt_send_other(dev, &ds4, XBOX_VID, XBOXONE_PID_S_BT, dev->last_input_time);
+    if (dev->xb_share) ds4.buttons |= DS4_EXTRA_XBOX_SHARE;
+    bt_send_other(dev, &ds4, XBOX_VID, xbox_file_pid(dev), dev->last_input_time);
 }
 
 static void xbox_send_rumble(BtDevice *dev, uint8_t large, uint8_t small) {
@@ -3499,7 +3537,12 @@ void bt_driver_poll_step(void) {
 // nobody has seen it: if it is not the same code, nothing is changed.
 #define SECOND_PLACES    5
 #define SECOND_NEAR      0x30
-#define BRAND_COUNT      3
+#define BRAND_COUNT      4
+
+// Low Energy has a sixth check, before the keys of a new controller are saved: the same code, but with the original
+// Thrustmaster instead of the DualSense. From the analysis of FW 9.00. Without it the kernel ends the connection.
+#define SAVE_PLACE       SECOND_PLACES
+#define ALL_PLACES       (SECOND_PLACES + 1)
 
 typedef struct {
     const char *name;
@@ -3519,12 +3562,16 @@ static const Brand s_brands[BRAND_COUNT] = {
     { .name = "Xbox One", .vendor = XBOX_VID, .first = XBOXONE_PID_S_BT, .count = XBOXONE_PID_S_BT_NEW - XBOXONE_PID_S_BT + 1,
       .products = { XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT, XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT, XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT, XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT },
       .pending = "/data/onefamily/bt_xbox.pending", .blocked = "/data/onefamily/bt_xbox.blocked", .proven = "/data/onefamily/bt_xbox.ok" },
+    // From the Xbox Series (0B13) to the Elite 2 (0B22), with the Xbox One S (0B20) between them
+    { .name = "Xbox Series", .vendor = XBOX_VID, .first = XBOXONE_PID_SERIES_BT, .count = XBOXONE_PID_ELITE2_LE - XBOXONE_PID_SERIES_BT + 1,
+      .products = { XBOXONE_PID_SERIES_BT, XBOXONE_PID_2021, XBOXONE_PID_ELITE2_LE, XBOXONE_PID_SERIES_BT, XBOXONE_PID_SERIES_BT, XBOXONE_PID_2021, XBOXONE_PID_ELITE2_LE, XBOXONE_PID_SERIES_BT },
+      .pending = "/data/onefamily/bt_xbox_le.pending", .blocked = "/data/onefamily/bt_xbox_le.blocked", .proven = "/data/onefamily/bt_xbox_le.ok" },
 };
 static int s_more_registered = 0;       // products of the brand that the driver knows
 
 static int brand_of_setting(void) {
     int value = g_daemon_config.more_bluetooth;
-    return value == 3 ? BRAND_XBOX : value == 1 || value == 2 ? BRAND_NINTENDO : 0;
+    return value == 4 ? BRAND_XBOX_LE : value == 3 ? BRAND_XBOX : value == 1 || value == 2 ? BRAND_NINTENDO : 0;
 }
 
 struct SecondEntry {
@@ -3536,11 +3583,12 @@ struct SecondRequest {
     uint32_t to;                        // BRAND_* to write, 0 = as it was
     uint32_t lock_off, unlock_off;
     uint32_t start, end;                // the code that may be read
-    uint32_t first[SECOND_PLACES];      // vendor of the DualSense
+    uint32_t places;                    // SECOND_PLACES, or ALL_PLACES
+    uint32_t first[ALL_PLACES];         // vendor of the DualSense
     struct SecondEntry entry[BRAND_COUNT];
-    uint32_t vendor[SECOND_PLACES];     // Output
-    uint32_t product[SECOND_PLACES];    // Output
-    uint32_t limit[SECOND_PLACES];      // Output: how many products
+    uint32_t vendor[ALL_PLACES];        // Output
+    uint32_t product[ALL_PLACES];       // Output
+    uint32_t limit[ALL_PLACES];         // Output: how many products
     uint32_t now;                       // Output: BRAND_* that is there
     uint32_t wrong;                     // Output: 1 + place that is not as expected
 };
@@ -3550,31 +3598,43 @@ struct SecondArgs {
     struct SecondRequest* request;
 };
 
-// Only reads. All five places must be there once, and all in the same state.
+// The second vendor at this byte: which brand is there now, BRAND_COUNT = none
+static uint32_t second_vendor_at(const uint8_t *code, const struct SecondEntry *entry, uint32_t *product, uint32_t *limit) {
+    const uint32_t vendor = code_u32(code);
+    for (uint32_t k = 0; k < BRAND_COUNT; ++k) {
+        if (entry[k].vendor != vendor || !aob_is_cmp_imm(code)) continue;
+        for (uint32_t p = 4; p < SECOND_NEAR; ++p) {
+            if (code_u32(code + p) != entry[k].product) continue;
+            // cmp r16, count right after it
+            uint32_t found = 0;
+            for (uint32_t c = p + 4; c < p + 0x14; ++c) {
+                if (code[c] == 0x66 && code[c + 1] == 0x83 && (code[c + 2] & 0xF8) == 0xF8 && code[c + 3] == entry[k].count) found = c + 3;
+            }
+            if (!found) continue;
+            *product = p;
+            *limit = found;
+            return k;
+        }
+    }
+    return BRAND_COUNT;
+}
+
+// Only reads. All places must be there once, and the first five in the same state. The sixth is only for Low Energy.
 static int find_second_vendor(const uint8_t *base, struct SecondRequest *r) {
-    uint32_t brand[SECOND_PLACES] = { 0 };
-    for (uint32_t i = 0; i < SECOND_PLACES; ++i) {
+    uint32_t brand[ALL_PLACES] = { 0 };
+    if (r->places != SECOND_PLACES && r->places != ALL_PLACES) return 22;
+    for (uint32_t i = 0; i < r->places; ++i) {
         r->wrong = i + 1;
         uint32_t first = r->first[i], found = 0;
         if (first < r->start || r->end < 0x100 || first > r->end - 0x100) return 2;
         for (uint32_t v = first + 4; v < first + SECOND_NEAR; ++v) {
-            uint32_t vendor = code_u32(base + v), k = 0;
-            while (k < BRAND_COUNT && r->entry[k].vendor != vendor) ++k;
-            if (k == BRAND_COUNT || !aob_is_cmp_imm(base + v)) continue;
-            for (uint32_t p = v + 4; p < v + SECOND_NEAR; ++p) {
-                if (code_u32(base + p) != r->entry[k].product) continue;
-                // cmp r16, count right after it
-                uint32_t limit = 0;
-                for (uint32_t c = p + 4; c < p + 0x14; ++c) {
-                    if (base[c] == 0x66 && base[c + 1] == 0x83 && (base[c + 2] & 0xF8) == 0xF8 && base[c + 3] == r->entry[k].count) limit = c + 3;
-                }
-                if (!limit) continue;
-                r->vendor[i] = v;
-                r->product[i] = p;
-                r->limit[i] = limit;
-                brand[i] = k;
-                found++;
-            }
+            uint32_t product, limit, k = second_vendor_at(base + v, r->entry, &product, &limit);
+            if (k == BRAND_COUNT) continue;
+            r->vendor[i] = v;
+            r->product[i] = v + product;
+            r->limit[i] = v + limit;
+            brand[i] = k;
+            found++;
         }
         if (found != 1) return 2;
     }
@@ -3583,12 +3643,13 @@ static int find_second_vendor(const uint8_t *base, struct SecondRequest *r) {
     for (uint32_t i = 1; i < SECOND_PLACES; ++i) {
         if (brand[i] != brand[0]) return 3;
     }
+    if (r->places == ALL_PLACES && brand[SAVE_PLACE] != 0 && brand[SAVE_PLACE] != BRAND_XBOX_LE) return 3;
     return 0;
 }
 
 static void write_second_vendor(uint8_t *base, const struct SecondRequest *r) {
-    const struct SecondEntry *to = &r->entry[r->to];
-    for (uint32_t i = 0; i < SECOND_PLACES; ++i) {
+    for (uint32_t i = 0; i < r->places; ++i) {
+        const struct SecondEntry *to = &r->entry[i == SAVE_PLACE && r->to != BRAND_XBOX_LE ? 0 : r->to];
         *(volatile uint32_t*)(base + r->vendor[i]) = to->vendor;
         *(volatile uint32_t*)(base + r->product[i]) = to->product;
         *(volatile uint8_t*)(base + r->limit[i]) = to->count;
@@ -3610,7 +3671,7 @@ static int patch_second_vendor(void* thread, struct SecondArgs* args) {
         if (rc) return rc;
     }
     int rc = find_second_vendor((const uint8_t*)base, r);
-    if (rc == 0 && r->now != r->to) {
+    if (rc == 0) {
         uint64_t flags, cr0;
         __asm__ volatile("pushfq; popq %0; cli; mov %%cr0, %1" : "=r"(flags), "=r"(cr0) :: "memory");
         uint64_t writable = cr0 & ~(1UL << 16);
@@ -3622,8 +3683,41 @@ static int patch_second_vendor(void* thread, struct SecondArgs* args) {
     return rc;
 }
 
+// Where the sixth check is, 0 = not known. It is searched outside the kernel, in all the code of the Bluetooth driver: the
+// second vendor must be there exactly six times, and only after this one are both errors of a controller that is refused.
+static uint32_t find_save_place(const struct SecondRequest *r) {
+    enum { AFTER = 0x100, ERROR_TOO_MANY = 0x802F3401, ERROR_MODEL = 0x802F3403 };
+    static uint8_t block[4096];
+    static uint32_t s_found = 0;
+    uint32_t matches = 0, found = 0, known = 0;
+    if (s_found) return s_found;
+    for (uint32_t at = BT_CODE_START; at < BT_CODE_END; at += sizeof(block) - AFTER - 8) {
+        uint32_t size = BT_CODE_END - at < sizeof(block) ? BT_CODE_END - at : (uint32_t)sizeof(block);
+        if (!bt_driver_kernel_code(at, block, size)) return 0;
+        for (uint32_t i = 8; i + AFTER <= size && i < sizeof(block) - AFTER; ++i) {
+            uint32_t product, limit;
+            if (second_vendor_at(block + i, r->entry, &product, &limit) == BRAND_COUNT) continue;
+            matches++;
+            bool five = false, many = false, model = false;
+            for (uint32_t n = 0; n < SECOND_PLACES; ++n) five |= at + i > r->first[n] && at + i < r->first[n] + SECOND_NEAR;
+            known += five;
+            for (uint32_t e = i + limit; e + 4 <= i + AFTER; ++e) {
+                many |= code_u32(block + e) == ERROR_TOO_MANY;
+                model |= code_u32(block + e) == ERROR_MODEL;
+            }
+            if (!five && many && model) found = at + i;
+        }
+    }
+    bool sure = matches == ALL_PLACES && known == SECOND_PLACES && found;
+    daemon_log(sure ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "More Bluetooth: %u places with the second vendor, %u known, keys of Low Energy at 0x%X%s",
+               matches, known, found, sure ? "" : ": not as expected");
+    if (sure) s_found = found;
+    return s_found;
+}
+
 static long more_change_kernel(int brand) {
     static struct SecondRequest req;
+    static uint32_t s_save_place = 0;
     memset(&req, 0, sizeof(req));
     if (s_allow_site_count < SECOND_PLACES) return 2;
     req.to = (uint32_t)brand;
@@ -3638,10 +3732,17 @@ static long more_change_kernel(int brand) {
     req.end = searched ? s_search_end : (uint32_t)AOB_SAFE_SCAN_END;
     // The first of six (FW 13.52) is another check, which saves the keys of Low Energy controllers
     for (uint32_t i = 0; i < SECOND_PLACES; ++i) req.first[i] = s_allow_sites[s_allow_site_count - SECOND_PLACES + i];
+    if (brand == BRAND_XBOX_LE) {
+        s_save_place = searched ? 0 : find_save_place(&req);
+        if (!s_save_place) return 2;
+    }
+    // Known from the first time it was changed: the other brands put it back as it was
+    req.places = s_save_place ? ALL_PLACES : SECOND_PLACES;
+    req.first[SAVE_PLACE] = s_save_place ? s_save_place - 4 : 0;
     long rc = daemon_syscall(SYS_KEXEC, (long)patch_second_vendor, (long)&req, 0);
     daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "More Bluetooth: second vendor of the kernel (%s) = %ld "
-               "(place %u not as expected, 0 = none), at 0x%X 0x%X 0x%X 0x%X 0x%X", s_brands[brand].name, rc, req.wrong,
-               req.vendor[0], req.vendor[1], req.vendor[2], req.vendor[3], req.vendor[4]);
+               "(place %u not as expected, 0 = none), at 0x%X 0x%X 0x%X 0x%X 0x%X 0x%X", s_brands[brand].name, rc, req.wrong,
+               req.vendor[0], req.vendor[1], req.vendor[2], req.vendor[3], req.vendor[4], req.vendor[SAVE_PLACE]);
     return rc;
 }
 
@@ -3665,6 +3766,10 @@ static bool more_guard_arm(uint64_t address) {
 static void more_guard_end(void) {
     if (s_more_guard_us) daemon_sys_unlink(s_brands[s_more_brand].pending);
     s_more_guard_us = 0;
+}
+
+bool bt_driver_low_energy_guard(void) {
+    return s_more_state == MORE_ON && s_more_brand == BRAND_XBOX_LE && more_guard_arm(0);
 }
 
 // The kernel accepted a controller: a DualSense that is already known is not a risk
