@@ -5,7 +5,8 @@
  * (Issue #154):
  *  - 0x5A8A50 takes a pointer to struct BleScan and turns the search on, or off when the type is 0xFF. It takes the lock
  *    of the Bluetooth driver itself. Nothing else ends the search, so OneFamily always has to.
- *  - Every advertisement is event 0x10 of /dev/bt: address and signal. Bit 48 of the address = Low Energy.
+ *  - Every advertisement is event 0x10 of /dev/bt: address and signal. Bit 48 of the address = Low Energy. The order of
+ *    the bytes was not seen: the address is expected where the other events have it, the signal is searched for.
  *  - What the device tells about itself (name, services, appearance) is kept in a table of 16 entries in the context.
  *    How an entry is laid out is not known, so its parts are searched for.
  *
@@ -40,7 +41,8 @@
 #define BLE_READ_US     500000ULL
 #define BLE_REQUEST_US  250000ULL
 #define BLE_GUARD_US    3000000ULL  // a problem right after the end still counts
-#define BLE_GAP_US      5000000ULL  // the console was in Rest Mode
+#define BLE_GAP_US      5000000ULL  // the console was in Rest Mode, or something blocked OneFamily
+#define BLE_AFTER_US    2000000ULL  // after that, let the Bluetooth driver start first
 #define BLE_DEVICES     64
 
 #define BLE_PENDING     "/data/onefamily/ble_search.pending"
@@ -75,9 +77,10 @@ struct BleArgs {
 };
 
 struct BleDevice {
-    uint64_t address;
+    uint64_t address;           // 48 bits
     int  signal;                // strongest, in dBm. 0 = not known
     uint8_t event[8];           // the first event without the address
+    bool placed, random;        // the event says which kind of address it is
     bool data, hid, pad, other; // other = keyboard or mouse
     uint8_t address_at, text_at;
     char name[33];
@@ -88,8 +91,10 @@ static BleSearchState s_state;
 static struct BleDevice s_devices[BLE_DEVICES];
 static int s_count, s_missed;
 static uint32_t s_events, s_used;
+static long s_table_error, s_read_error;
+static char s_shape[17];                // the first event, without its values
 static int s_fd = -1, s_queue = -1, s_stop_tries;
-static bool s_scanning;
+static bool s_scanning, s_no_requests;
 static uint64_t s_end_us, s_read_us, s_stop_us, s_guard_us, s_last_us;
 static struct BleRequest s_request;     // written from Ring 0
 
@@ -192,10 +197,10 @@ static bool ble_take_request(int *id, bool *start) {
     char *next = NULL;
     *id = (int)strtol(text, &next, 10);
     *start = strcmp(next, " start\n") == 0;
-    if (!*start) return true;
-    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
+    if (*start) daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
     if (!ble_exists(REQUEST[0]) && !ble_exists(REQUEST[1])) return true;
-    daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the request cannot be deleted, not started");
+    daemon_log(LOG_LEVEL_WARN, "Bluetooth search: the request cannot be deleted, no search until the next start of OneFamily");
+    s_no_requests = true;
     *start = false;
     return true;
 }
@@ -233,16 +238,25 @@ static struct BleDevice *ble_device(uint64_t address) {
 
 static void ble_event(const uint8_t *event) {
     uint64_t address = 0;
-    for (unsigned i = 0; i < 8; ++i) address |= (uint64_t)event[8 + i] << (8 * i);
-    if ((event[0] != 0x10 && event[0] != 0x01) || !(address >> 48 & 1)) return;
-    s_events++;
+    for (unsigned i = 0; i < 6; ++i) address |= (uint64_t)event[8 + i] << (8 * i);
+    // Event 0x10 is only for Low Energy. Event 0x01 is also for normal Bluetooth, where the last two bytes are 0
+    const bool placed = (event[14] == 1 || event[14] == 3) && event[15] == 0;
+    if ((event[0] != 0x10 && event[0] != 0x01) || (event[0] == 0x01 && !placed)) return;
+    if (!s_events++) {
+        for (int i = 0; i < 16; ++i) s_shape[i] = !event[i] ? '0' : event[i] >= 0x9C && event[i] <= 0xEC ? 's' : 'x';
+    }
+    if (!address) return;
     struct BleDevice *d = ble_device(address);
     if (!d) return;
     if (!d->event[0]) memcpy(d->event, event, sizeof(d->event));
+    if (placed) {
+        d->placed = true;
+        d->random = event[14] == 3;
+    }
     // Where the signal is, is not known: it is the only byte that can be one, from -100 to -20 dBm
     int signal = 0, places = 0;
-    for (int i = 1; i < 8; ++i) {
-        if (event[i] < 0x9C || event[i] > 0xEC) continue;
+    for (int i = 1; i < 16; ++i) {
+        if ((i >= 8 && i < 14) || event[i] < 0x9C || event[i] > 0xEC) continue;
         signal = (int8_t)event[i];
         places++;
     }
@@ -287,7 +301,9 @@ static void ble_entry(struct BleDevice *d, const uint8_t *source, int address_at
 }
 
 static void ble_read_table(void) {
-    if (ble_call(BLE_READ, NULL) != 0 || s_request.wrong) return;
+    long rc = ble_call(BLE_READ, NULL);
+    s_table_error = rc ? rc : s_request.wrong ? -1 : 0;
+    if (s_table_error) return;
     s_used = 0;
     for (int e = 0; e < BLE_ENTRIES; ++e) {
         const uint8_t *entry = s_request.table + e * BLE_ENTRY;
@@ -327,15 +343,18 @@ static void ble_log_result(void) {
     for (int i = 0; i < s_count; ++i) data += s_devices[i].data;
     daemon_log(LOG_LEVEL_INFO, "Bluetooth search: %d controllers, %d other devices, %u reports, details of %d devices, %u of %d entries used%s",
                controllers, s_state.others, s_events, data, s_used, BLE_ENTRIES, s_missed ? ", more devices than it can count" : "");
+    // For a search that finds less than it should: what was missing, without the values
+    if (s_events) daemon_log(LOG_LEVEL_INFO, "  first event: %s (0 = zero, s = can be the signal, x = other)", s_shape);
+    if (s_table_error || s_read_error) daemon_log(LOG_LEVEL_WARN, "Bluetooth search: reading failed, table %ld, events %ld", s_table_error, s_read_error);
     int shapes = 0;
     for (int i = 0; i < s_count; ++i) {
         const struct BleDevice *d = &s_devices[i];
         char hex[2 * BLE_ENTRY + 1] = "", event[17];
-        for (int b = 0; b < 8; ++b) snprintf(event + 2 * b, 3, "%02X", d->event[b]);
+        for (int b = 0; b < 8; ++b) snprintf(event + 2 * b, 3, d->placed ? "%02X" : "..", d->event[b]);
         if (ble_is_controller(d)) {
             for (int b = 0; b < BLE_ENTRY; ++b) snprintf(hex + 2 * b, 3, "%02X", d->entry[b]);
             daemon_log(LOG_LEVEL_INFO, "  controller: %s, signal %d, %s address, event %s, address at +0x%02X, details %s", d->name[0] ? d->name : "no name",
-                       d->signal, d->address >> 49 & 1 ? "random" : "public", event, d->address_at, hex);
+                       d->signal, !d->placed ? "unknown" : d->random ? "random" : "public", event, d->address_at, hex);
         } else if (d->data && shapes++ < 4) {
             // Nothing that says whose device it is, only where the kernel keeps the parts
             daemon_log(LOG_LEVEL_INFO, "  other device: address at +0x%02X, text at +0x%02X, %d characters, input device: %s",
@@ -380,6 +399,7 @@ static void ble_read_events(void) {
         uint8_t event[32], buffer[256];
         if (daemon_sys_call6(SYS_KEVENT, s_queue, 0, 0, (long)event, 1, (long)&timeout) <= 0) return;
         int count = daemon_sys_read(s_fd, buffer, sizeof(buffer));
+        if (count < 0 && count != -35 /* -EAGAIN */ && count != -4 /* -EINTR */) s_read_error = count;
         if (count <= 0) return;
         for (int pos = 0; pos + 16 <= count; pos += 16) ble_event(buffer + pos);
     }
@@ -393,14 +413,14 @@ static void ble_try_stop(uint64_t now_us) {
     else daemon_log(LOG_LEVEL_INFO, "Bluetooth search: ended");
 }
 
-static void ble_finish(uint64_t now_us, bool kernel) {
-    if (kernel) {
+static void ble_finish(uint64_t now_us, bool now) {
+    s_stop_tries = 0;
+    if (now) {
         ble_read_events();
         ble_read_table();
-        s_stop_tries = 0;
         ble_try_stop(now_us);
     } else {
-        s_scanning = false;
+        s_stop_us = now_us + BLE_AFTER_US;
     }
     ble_close();
     s_guard_us = now_us + BLE_GUARD_US;
@@ -471,10 +491,10 @@ void ble_search_poll(uint64_t now_us) {
         }
     }
 
-    // After Rest Mode the chip has started again and does not search anymore
+    // Rest Mode ends the search, but it is not the only reason for a long pause. To end it twice does no harm
     if (s_last_us && now_us - s_last_us > BLE_GAP_US) {
         if (s_state.state == BLE_SEARCHING) ble_finish(now_us, false);
-        s_scanning = false;
+        s_stop_us = now_us + BLE_AFTER_US;
     }
     s_last_us = now_us;
 
@@ -495,7 +515,7 @@ void ble_search_poll(uint64_t now_us) {
         daemon_sys_unlink(BLE_PENDING);
     }
 
-    if (now_us < s_next_us) return;
+    if (now_us < s_next_us || s_no_requests) return;
     s_next_us = now_us + BLE_REQUEST_US;
     int id;
     bool start;
@@ -510,6 +530,8 @@ void ble_search_poll(uint64_t now_us) {
     }
     s_count = s_missed = 0;
     s_events = s_used = 0;
+    s_table_error = s_read_error = 0;
+    memset(s_shape, 0, sizeof(s_shape));
     ble_publish();
     s_state.stopped = false;
     s_state.state = ble_start(now_us);

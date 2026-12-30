@@ -122,7 +122,7 @@ int main(int argc, char **argv) {
         entry(0, PHONE, "Gianni's phone", 0, 0); entry(3, XBOX, "", 0x1812, 0x03C4); entry(4, KEYS, "Desk of Anna", 0x1812, 0x03C1);
         entry(9, NONAME, "", 0x1812, 0); entry(15, MOUSE, "", 0x1812, 0x03C2);
         event(0x10, XBOX, -72); event(0x10, PHONE, -50); event(0x10, NONAME, -85); event(0x10, WATCH, -90); event(0x10, KEYS, -40); event(0x01, MOUSE, -40);
-        event(0x10, 0xA0AB51C2D3E4, -40); event(0x18, XBOX, -10);
+        event(0x01, 0xA0AB51C2D3E4, -40); event(0x18, XBOX, -10);
         run(1); s = st(); assert(s.count == 2 && s.others == 4 && !s.pads[0].name[0] && s.pads[0].signal == 2 && s.pads[1].signal == 1);
         entry(3, XBOX, "Xbox Wireless Controller", 0x1812, 0x03C4); event(0x10, XBOX, -55); event(0x10, XBOX, -80);
         run(1); s = st(); assert(!strcmp(s.pads[0].name, "Xbox Wireless Controller") && s.pads[0].signal == 3 && s.count == 2 && s.others == 4);
@@ -150,6 +150,14 @@ int main(int argc, char **argv) {
     // Events without details, and a signal that cannot be recognized
     fresh(); ask("1 start\n", 0); event(0x10, LE(5), 3); run(1); ask("1 stop\n", 0); assert(st().others == 1 && strstr(all_log, "not where they were expected"));
 
+    // The signal next to the address, and an event with an unknown layout: counted, and no value in the log
+    fresh(); ask("1 start\n", 0); entry(2, 0x665544332211, "Test Gamepad", 0, 0);
+    { uint8_t *e = queue[queued++]; memset(e, 0, 16); e[0] = 0x10; memcpy(e + 8, "\x11\x22\x33\x44\x55\x66", 6); e[14] = (uint8_t)-60; }
+    run(1); assert(st().count == 1 && !strcmp(st().pads[0].name, "Test Gamepad") && st().pads[0].signal == 2); ask("1 stop\n", 0);
+    assert(strstr(all_log, "first event: x0000000xxxxxxs0") && strstr(all_log, "unknown address, event ................") && !strstr(all_log, "112233") && !strstr(all_log, "665544"));
+    // The same device in both events is one, normal Bluetooth is none
+    fresh(); ask("1 start\n", 0); event(0x10, RANDOM_LE(0x77), -60); event(0x01, RANDOM_LE(0x77), -60); event(0x01, 0x78, -60); run(1); assert(st().others == 1); ask("1 stop\n", 0);
+
     // Not possible: nothing is called
     fresh(); fw = 0x1100; ask("2 start\n", 0); assert(st().state == BLE_FIRMWARE && st().id == 2 && !calls[0] && !calls[1] && !opened);
     fresh(); code(BLE_LOCK_OFF + 16, 0x26); ask("3 start\n", 0); assert(st().state == BLE_OTHER_CODE && !calls[1] && !opened && !there[2]);
@@ -158,7 +166,8 @@ int main(int argc, char **argv) {
     fresh(); context[BLE_FEATURES + 4] &= ~0x40; ask("3 start\n", 0); assert(st().state == BLE_NO_CHIP && !calls[1] && !opened);
     fresh(); no_bt = true; ask("3 start\n", 0); assert(st().state == BLE_FAILED && !calls[1] && !opened);
     fresh(); readonly_disk = true; ask("3 start\n", 0); assert(st().state == BLE_FAILED && !calls[1] && !opened);
-    fresh(); stuck = true; ask("3 start\n", 0); assert(!calls[0] && !calls[1]); stuck = false; there[0] = there[1] = false;
+    fresh(); stuck = true; ask("3 start\n", 0); assert(!calls[0] && !calls[1]); int length = (int)strlen(all_log); run(20); assert(strstr(all_log, "cannot be deleted") && length == (int)strlen(all_log)); // said once
+    stuck = false; run(1); assert(!calls[0]); there[0] = there[1] = false; s_no_requests = false;
     fresh(); ask("half", 0); assert(there[0] && !calls[0]); there[0] = false;
     fresh(); scan_rc = 22; ask("3 start\n", 0); assert(st().state == BLE_FAILED && scan_on == 1 && !scan_off && !opened); run(4); assert(!there[2]);
 
@@ -167,8 +176,10 @@ int main(int argc, char **argv) {
     ask("5 start\n", 0); assert(st().state == BLE_FAILED && scan_on == 1); stop_rc = 0; run(2); assert(!radio && scan_off == 2); run(4); assert(!there[2] && scan_off == 2);
     fresh(); ask("4 start\n", 0); stop_rc = 5; ask("4 stop\n", 0); run(20); assert(scan_off == 5 && !there[2]); radio = false;
 
-    // Rest Mode ends it without the kernel. OneFamily that is closed ends it with it
-    fresh(); ask("6 start\n", 0); now += 60000000; radio = false; run(1); assert(st().state == BLE_DONE && !scan_off && !opened); run(4); assert(!there[2]);
+    // A long pause: Rest Mode, or OneFamily was blocked and the chip still searches. Not at once, but always ended
+    fresh(); ask("6 start\n", 0); now += 60000000; run(1); assert(st().state == BLE_DONE && !scan_off && !opened && there[2]); run(2); assert(!radio && scan_off == 1); run(4); assert(!there[2] && scan_off == 1);
+    fresh(); ask("6 start\n", 0); stop_rc = 5; ask("6 stop\n", 0); now += 60000000; stop_rc = 0; run(4); assert(!radio && scan_off == 2 && !there[2]);
+    // OneFamily is closed
     fresh(); ask("6 start\n", 0); ble_search_shutdown(); assert(!radio && scan_off == 1 && !opened && !there[2]);
     puts("OK"); return 0;
 }
