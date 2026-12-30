@@ -22,7 +22,7 @@ typedef struct {
     uint16_t vid, pid;
     bool bluetooth;
     int battery;                // -1 = unknown
-    bool charging, extended, capacity_unsupported;
+    bool charging, extended, extended_refused;
     int silent;                 // 1 = nothing arrives, 2 = nothing arrived yet, maybe nobody pressed a button
     bool wait_cross;            // PS2 adapter: a pad joins when Cross is held
     bool motion, vibration;
@@ -38,13 +38,12 @@ typedef struct {
 
 typedef struct {
     uint32_t fw_bcd;
-    int experimental;           // 1 = Extended (Experimental) can be tried on this firmware, 2 = turned off after a crash
+    int extended;               // Extended mode on this firmware: 0 = not confirmed yet, 1 = it works, 2 = off, nothing arrived with it
     bool bluetooth;             // /dev/bt is open: a DualSense can connect
     int search;                 // SEARCH_* in bt_driver.c: 0 = firmware with a table, 1 = found, 2 = not found, 3 = turned off in the
                                 // INI file, 4 = off after a crash, 5 = the kernel cannot be read, 6 = no crash guard
     int more;                   // One more brand, MORE_* in bt_driver.c: 0 = turned off, 1 = on, 2 = place not found, 3 = off after a crash,
                                 // 4 = could not be turned on
-    bool verified;              // Extended mode was confirmed on this firmware
     int pairing_fix;            // 0 = not used on this firmware, 1 = on, 2 = turned off in the INI file,
                                 // 3 = off until the next start, the console stopped with it, 4 = could not be turned on
 } AppLinkBluetooth;

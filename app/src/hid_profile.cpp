@@ -210,11 +210,10 @@ bool HidStatus::read(HidStatus& out) {
                 else if (k == "kbm_paused") st.kbm.paused = n != 0;
                 else if (k == "kbm_driving") st.kbm.driving = n != 0;
                 else if (k == "fw_bcd") st.fw_bcd = (uint32_t)n;
-                else if (k == "experimental_extended") st.experimental_extended = n;
                 else if (k == "bluetooth_ready") st.bluetooth_ready = n;
                 else if (k == "bluetooth_search") st.bluetooth_search = n;
                 else if (k == "more_bluetooth") st.more_bluetooth = n;
-                else if (k == "extended_verified") st.extended_verified = n;
+                else if (k == "extended_state") st.extended_state = n;
                 else if (k == "pairing_fix") st.pairing_fix = n;
                 else if (k == "ble_state") st.ble_state = n;
                 else if (k == "ble_id") st.ble_id = n;
@@ -248,7 +247,7 @@ bool HidStatus::read(HidStatus& out) {
             else if (k == "battery") pad->battery = n < 0 ? -1 : n > 100 ? 100 : n;
             else if (k == "charging") pad->charging = n != 0;
             else if (k == "extended") pad->extended = n != 0;
-            else if (k == "capacity_unsupported") pad->capacity_unsupported = n != 0;
+            else if (k == "extended_refused") pad->extended_refused = n != 0;
             else if (k == "silent") pad->silent = n;
             else if (k == "wait_cross") pad->wait_cross = n != 0;
             else if (k == "motion") pad->motion = n != 0;

@@ -155,9 +155,8 @@ USB controllers work the same on every supported firmware. Bluetooth depends on 
 
 | PS4 firmware | DualSense | Xbox controllers | Switch Pro, Joy-Con |
 | :--- | :--- | :--- | :--- |
-| 9.00, 12.50, 13.02, 13.04, 13.50, 13.52 | All functions (Extended mode) | Yes (New) | Buttons and sticks, then motion and vibration if the PS4 allows it (New) |
-| 10.01 | All functions (New) | The same | The same |
-| Other versions from 9.00 to 14.02 | Safe mode: buttons, sticks, triggers and touchpad click. Extended mode can be [tried](#dualsense-stays-in-safe-mode-even-when-extended-is-saved) | The same | The same |
+| 9.00, 10.01, 12.50, 13.02, 13.04, 13.50, 13.52 | All functions (Extended mode) | Yes (New) | Buttons and sticks, then motion and vibration if the PS4 allows it (New) |
+| Other versions from 9.00 to 14.02 | All functions (New). If they do not work on your PS4, [Safe Mode](#dualsense-stays-in-safe-mode-even-when-extended-is-saved): buttons, sticks, triggers and touchpad click | The same | The same |
 | 5.05 to 8.52 | Safe mode, only if OneFamily finds what it needs (New). [Read this first](#dualsense-by-bluetooth-below-firmware-900) | No, use a cable | Only where the DualSense works too: no motion and no vibration (New) |
 
 OneFamily changes the Bluetooth of the PS4 only if it finds everything it needs in the system, otherwise nothing is changed. The Diagnostics page of the Companion App tells what works on your PS4.
@@ -315,11 +314,14 @@ Sometimes the controller connects and then sends nothing ([#120](https://github.
 
 ### DualSense stays in Safe Mode even when Extended is saved
 
-Extended 78-byte Bluetooth mode (`0x31`, required for wireless rumble, lightbar control, adaptive triggers, gyro, and touchpad) requires a verified kernel `bthid` context offset for your exact PS4 firmware (`FW 9.00`, `12.50`, `13.02`, `13.04`, `13.50`, `13.52`). On other firmware versions (such as `9.60`, `11.00`, `11.02`, `12.00`, `12.52`, `14.00`, `14.02`), OneFamily automatically stays in **Safe Mode (`0x01`, 10-byte)** to prevent kernel panics and packet drops while keeping all buttons, sticks, D-Pad, triggers, and the PS button working reliably.
+Extended mode is needed for vibration, motion sensors, touchpad, lights and adaptive triggers. Since v1.3.2 it works without any change to the PS4 kernel, from firmware 9.00 on: OneFamily asks the PS4 to send one larger message to the controller, and starts the mode only if the PS4 accepts it. In Safe Mode the buttons, sticks, triggers and touchpad click still work.
 
-**Firmware 10.01** also uses Extended mode since v1.3.2. The address comes from [AnyzBluetooth](https://github.com/z330/AnyzBluetooth), which used it on a console, and OneFamily uses it only if the kernel code of your PS4 gives the same one. If the console stops, OneFamily goes back to Safe Mode at the next start; to try again, select Safe Mode and then Extended.
+The **Diagnostics** page of the Companion App tells why a DualSense is in Safe Mode:
+- **Firmware below 9.00**: only Safe Mode is available.
+- **The PS4 did not accept Extended mode**: turn the controller off and on again.
+- **No buttons arrived with Extended mode**: on a firmware where it was not confirmed yet, OneFamily goes back to Safe Mode after two connections without buttons. To try again, select **Safe Mode** and then **Extended** in Companion App → Controllers → DualSense settings → Bluetooth Mode.
 
-On the other firmwares you can opt in to **Companion App → Controllers → DualSense settings → Bluetooth Mode → Extended (Experim.)** (`dualsense_bt_mode = 2`). OneFamily then uses the context address it reads from the kernel code of your console. This has not been verified on your firmware and **may crash the console**: save your game first. If the console crashes while the mode is being tried, OneFamily goes back to Safe Mode at the next start; to try again, select another mode and then Experimental. Please report the result with your `onefamily.log`, so the offset can be added to the verified list.
+If it stays in Safe Mode on firmware 9.00 or later, please open an issue with the report of the Diagnostics page.
 
 ### DualSense by Bluetooth below firmware 9.00
 
@@ -468,7 +470,7 @@ The compiled binaries will be output to:
 - **[GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK)** (MIT): used by the game audio plugin.
 - **[ItsJokerZz](https://github.com/ItsJokerZz)**: cause and first fix of the freeze under nexHEN.
 - **[IceBorz](https://github.com/IceBorz)** and **[olvlid007](https://github.com/olvlid007)**: many console tests of the DualSense connection.
-- **[z330](https://github.com/z330)** (AnyzBluetooth): results of a console with firmware 10.01, used for the DualSense in Extended mode.
+- **[z330](https://github.com/z330)** (AnyzBluetooth): results of the DualSense in Extended mode on a console with firmware 10.01.
 - **AnyPad-PS4** (Vld439 / elmonomalvad0): basis of the generic HID support.
 - **[Lucide](https://lucide.dev)**: icons of the Companion App.
 - Everyone who tests the pre-releases and sends logs in the issues.

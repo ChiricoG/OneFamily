@@ -212,7 +212,8 @@ static std::string explain(const std::string& text) {
         { "no input for", "a DualSense was connected, but no buttons arrived." },
         { "Pairing fix: the console stopped", "the console stopped with the pairing fix. It is off until the next restart." },
         { "Pairing fix", "the pairing fix could not be turned on." },
-        { "while trying Extended", "the console stopped with Extended (Experimental). Safe Mode is used." },
+        { "no reports in Extended mode", "no buttons arrived in Extended mode. The DualSense uses Safe Mode." },
+        { "does not take 78-byte reports", "the PS4 did not accept Extended mode. The DualSense uses Safe Mode." },
         { "EP_IN error", "a USB controller stopped answering for a moment." },
         { "interrupt transfer returned", "a USB controller stopped answering for a moment." },
         { "15s cooldown", "a USB controller had many errors and was left alone for 15 seconds." },
@@ -300,21 +301,23 @@ static DiagItem check_firmware(uint32_t fw, const HidStatus& st, bool running) {
                     "Restart the PS4. If it stays like this, create a report.");
     }
     if (fw < 0x0900) return item(T, DIAG_OK, name, "USB controllers work. A DualSense by Bluetooth is experimental below 9.00: buttons, sticks and triggers.");
-    if (st.extended_verified) return item(T, DIAG_OK, name, "USB controllers work. Extended mode is available on this firmware: a DualSense by Bluetooth has vibration and motion sensors.");
-    return item(T, DIAG_OK, name, "USB controllers work. By Bluetooth a DualSense uses Safe Mode, without vibration: Extended mode was not verified on this firmware.");
+    if (st.extended_state == 2) return item(T, DIAG_OK, name, "USB controllers work. By Bluetooth a DualSense uses Safe Mode, without vibration: no buttons arrived with Extended mode.");
+    if (st.extended_state == 1) return item(T, DIAG_OK, name, "USB controllers work. Extended mode works on this firmware: a DualSense by Bluetooth has vibration and motion sensors.");
+    return item(T, DIAG_OK, name, "USB controllers work. Extended mode for a DualSense by Bluetooth is new on this firmware. If no buttons arrive, Safe Mode is used.");
 }
 
 static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool running) {
     static const char* const T = "DualSense";
     if (!running) return item(T, DIAG_OFF, "Not known", "OneFamily must run to check it.");
     int count = 0, silent = 0, waiting = 0, safe = 0;
+    bool refused = false;
     for (size_t i = 0; i < st.pads.size(); i++) {
         const PadStatus& pad = st.pads[i];
         if (!pad.is_dualsense() || !pad.bluetooth) continue;
         count++;
         if (pad.silent == 1) silent++;
         else if (pad.silent == 2) waiting++;
-        else if (!pad.extended) safe++;
+        else if (!pad.extended) { safe++; refused |= pad.extended_refused; }
     }
     const std::string fix = st.pairing_fix == 1 ? "The fix for a DualSense that sends nothing after pairing is on." :
                             st.pairing_fix == 2 ? "The pairing fix is off in onefamily.ini (dualsense_pairing_fix)." :
@@ -334,13 +337,14 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
     }
     if (!safe) return item(T, DIAG_OK, connected + ", Extended", "Vibration, motion sensors, touchpad, lights and triggers work." + (fix.empty() ? fix : " " + fix));
     if (mode == 0) return item(T, DIAG_OK, connected + ", Safe Mode", "Safe Mode is chosen in its settings: no vibration, motion sensors or touchpad.");
-    if (st.experimental_extended == 2) {
-        return item(T, DIAG_NOTE, connected + ", Safe Mode", "Extended (Experim.) was turned off, because the console stopped while it was starting.",
-                    "Create a report. To try again, choose Safe Mode and then Extended (Experim.) in the DualSense settings.");
+    if (fw && fw < 0x0900) return item(T, DIAG_OK, connected + ", Safe Mode", "Buttons, sticks and triggers. Extended mode needs firmware 9.00 or later.");
+    if (st.extended_state == 2) {
+        return item(T, DIAG_NOTE, connected + ", Safe Mode", "With Extended mode no buttons arrived on this PS4, so OneFamily uses Safe Mode.",
+                    "Create a report. To try again, choose Safe Mode and then Extended in the DualSense settings.");
     }
-    if (st.experimental_extended == 1 && mode != 2) {
-        return item(T, DIAG_NOTE, connected + ", Safe Mode", "No vibration, motion sensors or touchpad: Extended mode was not verified on firmware " + firmware_name(fw) + ".",
-                    "You can try Extended (Experim.) in the DualSense settings. It may crash the PS4: save your game first.");
+    if (refused) {
+        return item(T, DIAG_NOTE, connected + ", Safe Mode", "The PS4 did not accept Extended mode for this controller: no vibration, motion sensors or touchpad.",
+                    "Turn the DualSense off and on again. If it stays like this, create a report.");
     }
     return item(T, DIAG_NOTE, connected + ", Safe Mode", "Extended mode did not start: no vibration, motion sensors or touchpad.",
                 "Wait a few seconds after connecting. If it stays like this, create a report.");
@@ -493,7 +497,7 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const Hea
         add_section(out, std::string("GoldHEN ") + GOLDHEN[i], text);
     }
 
-    static const char* const MARKERS[] = { "extended.pending", "extended.blocked", "pairing.pending", "ble_search.pending",
+    static const char* const MARKERS[] = { "extended.off", "pairing.pending", "ble_search.pending",
                                             "bt_nintendo.blocked", "bt_xbox.blocked", "bt_xbox_le.pending", "bt_xbox_le.blocked" };
     std::string markers;
     for (size_t i = 0; i < sizeof(MARKERS) / sizeof(MARKERS[0]); i++) if (read_data(MARKERS[i], text, 1)) markers += std::string(MARKERS[i]) + "\n";

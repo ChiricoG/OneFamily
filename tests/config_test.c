@@ -24,6 +24,7 @@ int main(void) {
     daemon_config_load(&c);
     assert(c.dualsense_bt_mode == 0 && c.guide_action == CONFIG_GUIDE_SHARE && c.trigger_threshold == 1 && c.stick_deadzone == 127);
 
+    ini = "[DualSense]\ndualsense_bt_mode = 2\n"; DaemonConfig old; daemon_config_load(&old); assert(old.dualsense_bt_mode == 1); // "Experimental" of older versions
     ini = "[DualSense]\ndualsense_game_audio = 1\n[Advanced]\ndualsense_pairing_fix = 0\n"; DaemonConfig o; daemon_config_load(&o);
     assert(o.dualsense_game_audio == 1 && o.dualsense_pairing_fix == 0); g_config = c;
 

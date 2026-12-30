@@ -53,7 +53,7 @@ const std::vector<std::string> ConfigManager::COMBO_MODIFIER_OPTIONS = {
 };
 
 const std::vector<std::string> ConfigManager::DS_BT_MODE_OPTIONS = {
-    "Safe Mode (10-Byte)", "Extended (78-Byte)", "Extended (Experim.)"
+    "Safe Mode (10-Byte)", "Extended (78-Byte)"
 };
 
 const std::vector<std::string> ConfigManager::DS_LIGHTBAR_OPTIONS = {
@@ -228,6 +228,7 @@ bool ConfigManager::load() {
                     config.multi_usb = (atoi(val.c_str()) != 0) ? 1 : 0;
                 } else if (strcasecmp(key.c_str(), "dualsense_bt_mode") == 0 || strcasecmp(key.c_str(), "bt_mode") == 0) {
                     int v = atoi(val.c_str());
+                    if (v == 2) v = 1; // "Extended (Experim.)" of older versions
                     if (v >= 0 && v < (int)DS_BT_MODE_OPTIONS.size()) config.ds_bt_mode = v;
                 } else if (strcasecmp(key.c_str(), "dualsense_lightbar_mode") == 0 || strcasecmp(key.c_str(), "lightbar_mode") == 0) {
                     int v = atoi(val.c_str());

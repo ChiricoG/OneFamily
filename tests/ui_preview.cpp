@@ -298,9 +298,9 @@ int main(int argc, char** argv) {
     // DualSense
     view.page = ControllersView::DUALSENSE; view.status = HidStatus(); view.status.pads.push_back(ds); view.dsCard = 1;
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_single");
-    cfg.ds_trigger_mode = 2; cfg.ds_bt_mode = 2; cfg.ds_speaker_volume = 0;
-    PadStatus safe = ds; safe.extended = false; safe.capacity_unsupported = true; safe.charging = false; safe.battery = 15; safe.user = "Player_Name_16ch";
-    view.status.pads[0] = safe; view.status.fw_bcd = 0x1402; view.status.experimental_extended = 1; view.dsCard = 9;
+    cfg.ds_trigger_mode = 2; cfg.ds_bt_mode = 1; cfg.ds_speaker_volume = 0;
+    PadStatus safe = ds; safe.extended = false; safe.extended_refused = true; safe.charging = false; safe.battery = 15; safe.user = "Player_Name_16ch";
+    view.status.pads[0] = safe; view.status.fw_bcd = 0x1402; view.status.extended_state = 0; view.dsCard = 9;
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_safe_bottom");
     view.status.pads.clear(); view.dsCard = 7;
     for (int i = 0; i < 4; i++) {
@@ -370,7 +370,7 @@ int main(int argc, char** argv) {
     HealthReport hr = running();
     page.shownFrames = 100;
     page.firmware = 0x0900;
-    pads.status.fw_bcd = 0x0900; pads.status.bluetooth_ready = pads.status.extended_verified = pads.status.pairing_fix = 1;
+    pads.status.fw_bcd = 0x0900; pads.status.bluetooth_ready = pads.status.extended_state = pads.status.pairing_fix = 1;
     #define PADS(...) do { const PadStatus list[] = { __VA_ARGS__ }; pads.cards.clear(); pads.status.pads.clear(); \
         for (const PadStatus& p : list) { PadCard c; c.pad = p; pads.cards.push_back(c); pads.status.pads.push_back(p); } } while (0)
     auto log = [&](const std::string& text) {
@@ -385,7 +385,7 @@ int main(int argc, char** argv) {
 
     PadStatus quiet = ds, first, safe = ds;
     quiet.silent = 1; quiet.battery = -1; first = quiet; first.silent = 2; safe.extended = false;
-    page.firmware = 0x1100; pads.status.extended_verified = 0; pads.status.pairing_fix = 0;
+    page.firmware = 0x1100; pads.status.extended_state = 0; pads.status.pairing_fix = 0;
     page.ds4On = page.gamepadHelper = true;
     s_uptime = 215;
     log(start + "[WARN] [61.102] Xbox EP_IN error 0x802400FF \xE2\x80\x94 attempting ClearHalt recovery (count=1)\n[INFO] [61.300] Virtual DS4 Slot 2 (DualSense) registered with handle=0x2010500\n"
@@ -400,7 +400,7 @@ int main(int argc, char** argv) {
     page.view.reportKb = 0;
 
     #define ALL_ROWS() do { page.build(pads, cfg, hr); for (page.view.row = 0; page.view.row < DiagnosticsView::CHECKS; page.view.row++) DSHOW("diagnostics_texts"); page.view.row = 0; } while (0)
-    static const char* const MESSAGES[] = { "DualSense BT (0x1): no input for 3 s", "Pairing fix: the console stopped right after", "Pairing fix not started", "while trying Extended",
+    static const char* const MESSAGES[] = { "DualSense BT (0x1): no input for 3 s", "Pairing fix: the console stopped right after", "Pairing fix not started", "DualSense BT: no reports in Extended mode, Safe Mode", "Safe Mode, the kernel does not take 78-byte reports",
         "EP_IN error", "interrupt transfer returned", "entered 15s cooldown", "0 buttons and 0 axes", "report descriptor", "recognized but", "detached during", "no virtual pad slot",
         "libSceUsbd", "Failed to initialize USB Driver", "/dev/bt", "Bluetooth search: OneFamily or the console", "Bluetooth search: failed", "allowlist patch failed", "DualSense search: the five places were not found", "DualSense audio",
         "An unknown message that is much longer than the box of the page and has to be cut somewhere, because five lines are all the space there is" };
@@ -417,12 +417,12 @@ int main(int argc, char** argv) {
         // The other choices of each check, a different one in each round
         hr.state = healths[fix]; hr.runningVersion = "v1.3.2-beta12"; hr.restartKnown = false; ALL_ROWS();
         hr = running();
-        PADS(safe); cfg.ds_bt_mode = fix % 3; pads.status.experimental_extended = fix < 3 ? fix : 2; ALL_ROWS();
-        cfg.ds_bt_mode = 1; pads.status.experimental_extended = 0;
+        PADS(safe); cfg.ds_bt_mode = fix != 1; pads.status.extended_state = fix == 2 ? 2 : 0; pads.cards[0].pad.extended_refused = pads.status.pads[0].extended_refused = fix == 3; ALL_ROWS();
+        cfg.ds_bt_mode = 1; pads.status.extended_state = 0;
         page.autorunOn = fix & 1; page.ds4On = fix & 1; page.gamepadHelper = fix == 0; page.ds4Plugin = fix >= 3; page.audioPlugin = fix == 4; cfg.ds_game_audio = fix >= 2;
         page.firmware = pads.status.fw_bcd = fix == 0 ? 0 : fix == 1 ? 0x0505 : 0x0900;
-        pads.status.bluetooth_ready = fix == 3 ? 0 : 1; pads.status.extended_verified = fix == 4; ALL_ROWS();
-        cfg.ds_game_audio = 0; page.firmware = pads.status.fw_bcd = 0x1402; pads.status.bluetooth_ready = 1; pads.status.extended_verified = 0; page.autorunOn = true;
+        pads.status.bluetooth_ready = fix == 3 ? 0 : 1; pads.status.extended_state = fix == 4; ALL_ROWS();
+        cfg.ds_game_audio = 0; page.firmware = pads.status.fw_bcd = 0x1402; pads.status.bluetooth_ready = 1; pads.status.extended_state = 0; page.autorunOn = true;
     }
     for (int search = 1; search <= 6; search++) { // firmwares without a table
         pads.status.bluetooth_ready = search == 1; pads.status.bluetooth_search = search;
@@ -431,7 +431,7 @@ int main(int argc, char** argv) {
         if (search == 4) { page.view.row = 2; DSHOW("diagnostics_search"); page.view.row = 0; }
     }
     pads.status.bluetooth_ready = 1; pads.status.bluetooth_search = 0;
-    cfg.more_bluetooth = 1; page.firmware = pads.status.fw_bcd = 0x0900; pads.status.extended_verified = 1;
+    cfg.more_bluetooth = 1; page.firmware = pads.status.fw_bcd = 0x0900; pads.status.extended_state = 1;
     for (int state = -1; state <= 14; state++) { // another brand by Bluetooth: Nintendo, Xbox One, Xbox Series
         cfg.more_bluetooth = state < 5 ? 1 : state < 10 ? 3 : 4;
         pads.status.more_bluetooth = state < 5 ? state : state % 5;

@@ -12,27 +12,32 @@ PluginConfig g_config;
 #define PAD_B 0xAC361B170DF5ULL
 static uint64_t now = 1000000;
 static uint8_t events[64][16];
-static struct { uint64_t address; uint8_t data[12]; } reports[64];
+static struct { uint64_t address; uint8_t data[80]; int size; } reports[64];
 static int event_count, report_count, fd_open, opens, registered, slots_open, slot_opens, slot_closes, open_rc, sent;
 static OrbisPadData last_pad;
-static uint32_t last_input, kernel_pid;
+static uint32_t last_input, pad_pid, out_rc, notes;
+static int outputs, features, output_size;
+static bool ext_ok, ext_off, long_reports, no_long_input; // files, and a controller that switches to 78-byte reports
 static char all_log[1 << 18];
 
 void daemon_log(int l, const char *f, ...) { char t[512]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); if (strlen(all_log) + strlen(t) + 2 < sizeof all_log) { strcat(all_log, t); strcat(all_log, "\n"); } if (getenv("VERBOSE")) printf("[%7.3f] %s\n", now / 1e6, t); }
 void app_link_input(int slot, uint32_t pressed) { last_input = pressed; }
-void daemon_notify(const char *f, ...) {}
+void daemon_notify(const char *f, ...) { if (strstr(f, "Safe Mode")) notes++; }
 uint64_t sceKernelGetProcessTime(void) { return 1; }
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
 int daemon_sys_open(const char *p, int flags, int mode) {
+    bool *file = strstr(p, "extended.ok") ? &ext_ok : strstr(p, "extended.off") ? &ext_off : NULL;
+    if (file && (flags & 0x0200)) *file = true;
+    if (file) return *file ? 7 : -1;
     if (strcmp(p, "/dev/bt")) return -1;
     opens++;
     assert(!fd_open); fd_open = 1; event_count = report_count = 0; return 3;
 }
 int daemon_sys_close(int fd) { if (fd == 3) { assert(fd_open && !registered); fd_open = 0; } return 0; }
 int daemon_sys_write(int fd, const void *b, size_t n) { return (int)n; }
-int daemon_sys_unlink(const char *p) { return 0; }
-int daemon_sys_read(int fd, void *b, size_t n) { assert(fd == 3 && fd_open); int c = event_count * 16; memcpy(b, events, c); event_count = 0; return c ? c : -35; }
+int daemon_sys_unlink(const char *p) { if (strstr(p, "extended.off")) ext_off = false; return 0; }
+int daemon_sys_read(int fd, void *b, size_t n) { if (fd == 7) { const char *t = search_tag(s_current_fw_bcd); memcpy(b, t, strlen(t)); return (int)strlen(t); } assert(fd == 3 && fd_open); int c = event_count * 16; memcpy(b, events, c); event_count = 0; return c ? c : -35; }
 long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { assert(fd_open); return e ? event_count > 0 : 0; }
 int daemon_kernel_get_handle(void) { return 1; }
 static int sw_version(void *p) { ((uint32_t *)p)[9] = 0x14020001; return 0; }
@@ -58,23 +63,24 @@ long daemon_syscall(long n, ...) {
     va_list v; va_start(v, n); long a = va_arg(v, long), b = va_arg(v, long), c = va_arg(v, long); va_end(v);
     if (n == SYS_SYNC || n == SYS_FSYNC) return 0;
     if (n == SYS_KQUEUE) return 4;
-    if (n == SYS_KEXEC) { if (a == (long)controller_capacity) ((struct CapacityRequest *)b)->pid = kernel_pid; return 0; }
+    if (n == SYS_KEXEC) { assert(a != (long)controller_capacity); return 0; } // Extended mode does not touch the kernel
     assert(n == SYS_IOCTL && a == 3 && fd_open);
     if (b == 0x8004622BL) { registered++; return 0; }
     if (b == 0x8004622CL) { registered--; return 0; }
-    if (b == 0x80206232L || b == 0x8010622FL) return 0; // output report, calibration
-    assert(b == 0x80206233L);
     struct { uint64_t address; uint8_t *d; uint64_t size, id; } *r = (void *)c;
+    if (b == 0x8010622FL) { features++; return 0; } // calibration
+    if (b == 0x80206232L) { outputs++; output_size = (int)r->size; if (out_rc) return out_rc; long_reports = true; return 0; }
+    assert(b == 0x80206233L);
     for (int i = 0; i < report_count; i++) if (reports[i].address == r->address) {
-        memcpy(r->d, reports[i].data, 12); memmove(reports + i, reports + i + 1, (--report_count - i) * sizeof *reports); return 12;
+        int size = reports[i].size; memcpy(r->d, reports[i].data, size); memmove(reports + i, reports + i + 1, (--report_count - i) * sizeof *reports); return size;
     }
     return 0;
 }
 
-static void event(int type, uint64_t a) { uint8_t *e = events[event_count++]; memset(e, 0, 16); e[0] = type; memcpy(e + 8, &a, 8); }
+static void event(int type, uint64_t a) { uint8_t *e = events[event_count++]; memset(e, 0, 16); e[0] = type; memcpy(e + 8, &a, 8); if (type == 0x18 && pad_pid) { e[4] = pad_pid; e[5] = pad_pid >> 8; e[6] = 0x4C; e[7] = 0x05; long_reports = false; } }
 static void input(uint64_t a, int x, int buttons) { // 0x01 report: length, 0xA1, id, four sticks, D-pad + face, shoulders, PS, L2, R2
     uint8_t d[12] = { 10, 0xA1, 0x01, x, 128, 128, 128, 8 | buttons, 0, 0, 0, 0 };
-    reports[report_count].address = a; memcpy(reports[report_count++].data, d, 12); event(0x1F, a);
+    reports[report_count].size = 12; reports[report_count].address = a; memcpy(reports[report_count++].data, d, 12); event(0x1F, a);
 }
 static void run(double s) { for (uint64_t end = now + (uint64_t)(s * 1e6); now < end; now += 4000) bt_driver_poll_step(); }
 static void stream(uint64_t a, double s) { for (int i = 0; i < s * 50; i++) { input(a, 120 + i % 16, 0); run(0.02); } }
@@ -114,18 +120,88 @@ static void test_extras(void) {
     static BtDevice *d = &s_devices[0];
     AppLinkPad pad[2];
     for (int edge = 0; edge < 2; edge++) {
-        restart(); s_current_fw_bcd = 0x0900; kernel_pid = edge ? 0x0DF2 : 0x0CE6;
-        connect_pad(PAD_A); assert(d->capacity_patched && d->pid == kernel_pid && bt_driver_app_pads(pad, 0, 2) == 1);
-        assert(pad[0].pid == kernel_pid && !pad[0].model_unknown && !strcmp(pad[0].name, edge ? "DualSense Edge" : "DualSense"));
+        restart(); s_current_fw_bcd = 0x0900; s_ext_off = false; pad_pid = edge ? 0x0DF2 : 0x0CE6;
+        connect_pad(PAD_A); run(0.05); assert(d->extended_ready && d->pid == pad_pid && bt_driver_app_pads(pad, 0, 2) == 1);
+        assert(pad[0].pid == pad_pid && !pad[0].model_unknown && !strcmp(pad[0].name, edge ? "DualSense Edge" : "DualSense"));
         assert(!strcmp(pad[0].extras, edge ? "mute,back_left,back_right,fn_left,fn_right" : "mute"));
         uint8_t r[78] = { 0x31, 0, 128, 128, 128, 128, 0, 0, 0, 8, 0, 0xF4 };
         uint32_t crc = bt_calc_crc32(0xA1, r, 74); memcpy(r + 74, &crc, 4);
         decode_dualsense_bt_report(d, r, sizeof r);
         assert(last_input == (edge ? DS4_EXTRA_MASK & ~DS4_EXTRA_XBOX_SHARE : DS4_EXTRA_MUTE));
     }
-    // Safe mode: the model is not known, and the simple report does not have these buttons
-    restart(); s_current_fw_bcd = 0x1402; connect_pad(PAD_A);
+    // Safe mode: the simple report does not have these buttons. Without a connect event the model is not known
+    restart(); g_daemon_config.dualsense_bt_mode = 0; connect_pad(PAD_A); run(0.05);
+    assert(d->pid == 0x0DF2 && bt_driver_app_pads(pad, 0, 2) == 1 && !pad[0].model_unknown && !pad[0].extras);
+    pad_pid = 0; restart(); s_links[0].vid = s_links[0].pid = 0; connect_pad(PAD_A);
     assert(!d->pid && bt_driver_app_pads(pad, 0, 2) == 1 && pad[0].pid == 0x0CE6 && pad[0].model_unknown && !pad[0].extras);
+    g_daemon_config.dualsense_bt_mode = 1;
+}
+
+// A controller as the real one: after a 78-byte report it sends 78-byte reports only
+static void live(uint64_t a, double s) {
+    for (int i = 0; i < s * 50; i++) {
+        if (!long_reports) input(a, 120 + i % 16, 0);
+        else if (!no_long_input) {
+            uint8_t d[80] = { 78, 0xA1, 0x31, 0, 120 + i % 16, 128, 128, 128, 0, 0, i, 8 }; // length and type from the kernel
+            uint32_t crc = bt_calc_crc32(0xA1, d + 2, 74); memcpy(d + 76, &crc, 4);
+            reports[report_count].size = 80; reports[report_count].address = a; memcpy(reports[report_count++].data, d, 80); event(0x1F, a);
+        }
+        run(0.02);
+    }
+}
+static int app_state(void) { AppLinkBluetooth b; memset(&b, 0, sizeof b); bt_driver_app_state(&b); return b.extended; }
+static void firmware_is(int fw) { // another console: nothing known about Extended mode
+    restart(); s_current_fw_bcd = fw; ext_ok = ext_off = no_long_input = false; out_rc = 0; notes = 0;
+    s_ext_proven = extended_known_firmware(); s_ext_off = false; s_ext_silent = 0; outputs = features = 0;
+}
+
+// Extended mode without a change of the kernel (controller_capacity() is never called, see daemon_syscall)
+static void test_extended(void) {
+    BtDevice *d = &s_devices[0];
+    AppLinkPad pad[2];
+    pad_pid = 0x0CE6; g_daemon_config.dualsense_bt_mode = 1;
+
+    // A firmware where it was never tried: it starts, and is remembered as soon as the reports arrive
+    firmware_is(0x1402); assert(app_state() == 0);
+    connect_pad(PAD_A); live(PAD_A, 2);
+    assert(output_size == 78 && d->extended_ready && d->extended_mode && ext_ok && app_state() == 1 && features == 1);
+    assert(bt_driver_app_pads(pad, 0, 2) == 1 && pad[0].extended && pad[0].vibration && pad[0].motion && !pad[0].silent);
+    // It connects again before the driver notices that it was away
+    event(0x19, PAD_A); run(1); connect_pad(PAD_A); assert(!d->extended_mode); live(PAD_A, 1); assert(d->extended_mode);
+
+    // The size is refused: one report, never sent again, no calibration (it would switch the controller), buttons go on
+    firmware_is(0x1100); out_rc = EXT_REFUSED;
+    connect_pad(PAD_A); live(PAD_A, 5);
+    assert(outputs == 1 && !features && !d->extended_ready && d->extended_refused && !long_reports && !d->silent && !ext_off);
+    assert(bt_driver_app_pads(pad, 0, 2) == 1 && !pad[0].extended && pad[0].extended_refused && !pad[0].vibration);
+    event(0x19, PAD_A); run(1); out_rc = 0; connect_pad(PAD_A); live(PAD_A, 1); assert(d->extended_mode); // the next connection tries again
+
+    // Busy for a while, then accepted. Another error: a few quick attempts, then slower ones, then no more
+    firmware_is(0x1200); out_rc = BT_BUSY; connect_pad(PAD_A); live(PAD_A, 3); assert(outputs > 50 && !d->extended_refused && !features);
+    out_rc = 0; live(PAD_A, 1); assert(d->extended_mode);
+    firmware_is(0x1200); out_rc = 0x802F3708; connect_pad(PAD_A); live(PAD_A, 30); assert(outputs == 10 && d->extended_refused && !features);
+
+    // The kernel takes the report, but the long reports of the controller do not come back: Safe Mode after two connections
+    firmware_is(0x1100); no_long_input = true;
+    for (int i = 0; i < 2; i++) { assert(!ext_off); connect_pad(PAD_A); live(PAD_A, 5); event(0x19, PAD_A); run(2); }
+    assert(ext_off && notes == 1 && app_state() == 2 && !ext_ok); outputs = features = 0;
+    connect_pad(PAD_A); live(PAD_A, 5); assert(!outputs && !features && !d->silent && !d->extended_ready);
+    // Safe Mode, then Extended: a new try
+    g_daemon_config.dualsense_bt_mode = 0; bt_driver_refresh_settings(); assert(!ext_off && app_state() == 0);
+    g_daemon_config.dualsense_bt_mode = 1; bt_driver_refresh_settings(); no_long_input = false;
+    live(PAD_A, 2); assert(d->extended_mode && ext_ok);
+    // Where it already worked, and with the known problem after pairing (0x1A twice), silence has another reason
+    for (int known = 0; known < 2; known++) {
+        firmware_is(known ? 0x1352 : 0x1100); no_long_input = true;
+        for (int i = 0; i < 3; i++) { connect_pad(PAD_A); if (!known) event(0x1A, PAD_A); live(PAD_A, 5); event(0x19, PAD_A); run(2); }
+        assert(!ext_off && !notes && app_state() == known);
+    }
+
+    // Safe Mode by choice, and firmwares below 9.00: nothing is ever sent
+    firmware_is(0x1250); g_daemon_config.dualsense_bt_mode = 0; connect_pad(PAD_A); live(PAD_A, 5); assert(!outputs && !features);
+    g_daemon_config.dualsense_bt_mode = 1; live(PAD_A, 1); assert(d->extended_mode); // changed in the app
+    firmware_is(0x0672); connect_pad(PAD_A); live(PAD_A, 5); bt_driver_send_rumble(9, 9, NULL); assert(!outputs && !features);
+    pad_pid = 0; s_current_fw_bcd = 0x1402; no_long_input = false;
 }
 
 int main(void) {
@@ -166,6 +242,7 @@ int main(void) {
     for (int i = 0; i < 500; i++) { event(0x1C, PAD_B); event(0x1F, PAD_B); run(0.02); }
     assert(count("event 0x1C") >= 8 && count("event 0x1C") <= 11 && !count("event 0x1F"));
     test_extras();
+    test_extended();
     bt_driver_shutdown(); assert(!slots_open && !fd_open);
     puts("bt_reconnect: OK");
     return 0;

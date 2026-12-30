@@ -38,7 +38,7 @@ void daemon_config_init_defaults(DaemonConfig *cfg) {
     cfg->touchpad_combo_modifier = CONFIG_COMBO_MOD_SHARE;
 
     // [DualSense]
-    cfg->dualsense_bt_mode = 1; // 0 = Safe Mode (Report 0x01, 10 bytes), 1 = Extended Mode (Report 0x31, 78 bytes), 2 = Extended (Experimental)
+    cfg->dualsense_bt_mode = 1; // 0 = Safe Mode (Report 0x01, 10 bytes), 1 = Extended Mode (Report 0x31, 78 bytes)
     cfg->dualsense_lightbar_mode = 0;
     cfg->dualsense_lightbar_color = 0;
     cfg->dualsense_brightness = 0;
@@ -234,7 +234,7 @@ void daemon_config_load(DaemonConfig *cfg) {
                 }
             } else if (str_case_eq(key, "dualsense_bt_mode") || str_case_eq(key, "bt_mode")) {
                 int bm = parse_int(val, 0);
-                cfg->dualsense_bt_mode = (bm >= 0 && bm <= 2) ? bm : 0;
+                cfg->dualsense_bt_mode = bm == 1 || bm == 2 ? 1 : 0; // 2 = "Extended (Experim.)" of older versions
             } else if (str_case_eq(key, "dualsense_lightbar_mode") || str_case_eq(key, "lightbar_mode")) {
                 cfg->dualsense_lightbar_mode = parse_int(val, 0);
             } else if (str_case_eq(key, "dualsense_lightbar_color") || str_case_eq(key, "lightbar_color")) {

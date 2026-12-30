@@ -48,7 +48,7 @@ static uint32_t s_discovered_unlock = 0;
 static uint32_t s_allow_sites[6];         // allowlist checks changed by OneFamily: place of the vendor ID
 static uint32_t s_allow_site_count = 0;
 static uint32_t s_derived_ctx_off = 0;   // bthid context found by resolve_bthid_context(), 0 = not found
-static bool     s_ext_blocked = false;   // Extended (Experimental) crashed the console earlier
+static bool     s_ext_off = false;       // in Extended mode nothing arrived on this firmware: Safe Mode
 
 // Switch Pro Controller over Bluetooth
 #define MORE_OFF       0
@@ -87,7 +87,7 @@ typedef struct {
 
 typedef struct {
     uint64_t address;         // Bluetooth MAC address (0 = free entry)
-    uint16_t pid;             // model read from the kernel in Extended mode, 0 = not known
+    uint16_t pid;             // model, told by the kernel when it connects, 0 = not known
     int      vpad_slot;       // virtual pad slot index (0..3, or -1)
     bool     connected;       // reports currently arriving
     bool     extended_mode;   // true once 78-byte 0x31 reports are active
@@ -122,10 +122,9 @@ typedef struct {
     uint8_t  last_raw_report[80];
     long     last_raw_len;
     bool     initialized_output;
-    bool     capacity_patched;
-    bool     capacity_unsupported;
-    uint64_t last_capacity_attempt;
-    uint32_t original_capacity;
+    bool     extended_ready;     // the kernel took a 78-byte report in this connection
+    bool     extended_refused;   // it does not take them: Safe Mode
+    uint32_t extended_tries;     // attempts that ended with an error
     uint32_t output_errors;
     bool     output_unsupported;
     int      last_logged_battery_pct;
@@ -139,7 +138,6 @@ typedef struct {
     uint8_t  silence_count;
     bool     silent;
     bool     silence_probed;
-    bool     link_logged;
     uint64_t diag_start_us;   // start of this connection
     uint64_t slot_retry_us;   // no virtual pad was available: next attempt
     // Controllers of the other brands
@@ -173,8 +171,8 @@ typedef struct {
 static BtDevice s_devices[BT_MAX_DEVICES];
 
 static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, const uint8_t color[3]);
-static int apply_controller_capacity(BtDevice* dev, int restore);
-static void bt_log_link_state(BtDevice *dev, const char *when);
+static void extended_silent(BtDevice *dev);
+static void extended_poll(uint64_t now_us);
 
 static void speaker_test_poll(uint64_t now_us);
 static void dualsense_audio_poll(uint64_t now_us);
@@ -222,6 +220,7 @@ static uint64_t s_more_guard_us = 0;       // the crash guard was written at thi
 static uint64_t s_more_guard_address = 0;  // for this controller, 0 = for the change of the kernel
 static void pairing_test_restore(void);
 static void pairing_test_event(uint8_t type, uint64_t address);
+static bool pairing_opened_twice(uint64_t address);
 static bool pairing_fix_firmware(void);
 static struct { // pairing fix and pairing test
     bool     active;      // the kernel jump is changed
@@ -242,7 +241,7 @@ static void bt_link_diag_reset(BtDevice *dev) {
     dev->out_ok = dev->out_busy = dev->out_error = 0;
     dev->last_out_rc = 0;
     dev->out_logged = dev->silence_count = 0;
-    dev->silent = dev->silence_probed = dev->link_logged = false;
+    dev->silent = dev->silence_probed = false;
     dev->diag_start_us = daemon_sys_time_us();
     dev->sw_full = false;
     dev->sw_step = dev->sw_tries = 0;
@@ -264,15 +263,11 @@ static void bt_note_output(BtDevice *dev, uint32_t rc) {
     dev->last_out_rc = rc;
 }
 
-// Some connections deliver two input reports and then nothing (Issues #120, #125). Record the state of the
-// link, and ask for the calibration once more: an answer shows that the control channel still works.
+// Some connections deliver two input reports and then nothing (Issues #120, #125). Ask for the calibration
+// once more: an answer shows that the control channel still works.
 static void bt_check_silence(BtDevice *dev, uint64_t now_us) {
     if (!dev->address || !dev->connected || dev->kind != KIND_DUALSENSE) return; // the others may only send when something changes
     if (dev->diag_start_us == 0) dev->diag_start_us = now_us;
-    if (!dev->link_logged && now_us >= dev->diag_start_us + 2000000ULL) {
-        dev->link_logged = true;
-        bt_log_link_state(dev, "2 s after connecting"); // to compare working and silent connections
-    }
     if (now_us < dev->last_input_time + 3000000ULL) {
         dev->silent = false;
         return;
@@ -280,13 +275,13 @@ static void bt_check_silence(BtDevice *dev, uint64_t now_us) {
     if (dev->silent || dev->silence_count >= 5) return;
     dev->silent = true;
     dev->silence_count++;
-    bool probe = dev->capacity_patched && dev->reports_seen < 10 && !dev->silence_probed;
+    bool probe = dev->extended_ready && dev->reports_seen < 10 && !dev->silence_probed;
     daemon_log(LOG_LEVEL_WARN, "DualSense BT (0x%llX): no input for 3 s (reports=%u, last_ev=0x%02X, read_rc=0x%lX, ext=%d, "
                "output ok=%u busy=%u error=%u last=0x%08X, calibration=%d%s)",
                (unsigned long long)dev->address, dev->reports_seen, dev->last_ev_type, dev->last_ioctl_rc,
                dev->extended_mode, dev->out_ok, dev->out_busy, dev->out_error, dev->last_out_rc,
                dev->calibration_valid, probe ? ", asking again" : "");
-    bt_log_link_state(dev, "silent");
+    extended_silent(dev);
     if (probe) {
         dev->silence_probed = true;
         dev->calibration_requested = false;
@@ -331,9 +326,6 @@ static void bt_devices_reset(void) {
 
 static void bt_dev_release(BtDevice *dev) {
     if (!dev) return;
-    if (dev->capacity_patched && dev->original_capacity != 0) {
-        apply_controller_capacity(dev, 1);
-    }
     joycon_split(dev);
     if (dev->vpad_slot >= 0) {
         vpad_slot_close(dev->vpad_slot);
@@ -388,6 +380,7 @@ static void bt_link_identify(BtDevice *dev) {
         if (s_links[i].address != dev->address) continue;
         dev->link_vid = s_links[i].vid;
         dev->link_pid = s_links[i].pid;
+        if (dev->link_vid == SONY_VID) dev->pid = dev->link_pid;
     }
 }
 
@@ -869,15 +862,9 @@ static int read_bthid_context(void* thread, struct ContextArgs* args) {
     return find_bthid_context((const uint8_t*)base, args->request);
 }
 
-// FW 10.01: used on a console by another project (z330/AnyzBluetooth), not tested with OneFamily yet. It counts as
-// verified only when the code of the console gives the same address, and the crash guard is on.
-#define FW_REPORTED_CTX  0x1001
-#define REPORTED_CTX_OFF 0x2611010U
-
 // Context offsets confirmed on real consoles (0 = none for this firmware)
 static uint32_t verified_ctx_off(uint32_t fw_version) {
     switch (fw_version) {
-        case FW_REPORTED_CTX: return s_derived_ctx_off == REPORTED_CTX_OFF && !s_ext_blocked ? REPORTED_CTX_OFF : 0;
         case 0x0900: return 0x2613DB0U;
         case 0x1250:
         case 0x1302:
@@ -906,7 +893,7 @@ static void resolve_bthid_context(const uint32_t *offsets, uint32_t pair_count, 
 
     long rc = daemon_syscall(SYS_KEXEC, (long)read_bthid_context, (long)&req, 0);
     bool complete = (rc == 0 && (req.found & CTX_FOUND_REQUIRED) == CTX_FOUND_REQUIRED);
-    uint32_t verified = fw_version == FW_REPORTED_CTX ? REPORTED_CTX_OFF : verified_ctx_off(fw_version);
+    uint32_t verified = verified_ctx_off(fw_version);
     daemon_log(LOG_LEVEL_INFO, "[FW 0x%04X] bthid context: rc=%ld, anchor=0x%06X, ctx=0x%07X, lookup=0x%06X, found=0x%X (%s)",
                fw_version, rc, req.anchor, req.ctx_off, req.lookup_off, req.found,
                !complete ? "not usable" :
@@ -924,13 +911,9 @@ static void resolve_bthid_context(const uint32_t *offsets, uint32_t pair_count, 
 }
 
 // -------------------------------------------------------------
-// bthid code export for development (Issue #154)
+// Reading the Bluetooth code of the kernel
 // -------------------------------------------------------------
-// DualSense speaker audio needs Bluetooth output reports of 142..398 bytes. Before raising the link
-// capacity above 78 bytes we must know how large the kernel buffers are. When the user creates
-// BTHID_REQUEST_FILE, the kernel code window already covered by the allowlist scan is saved to a file
-// once. Nothing is written to kernel memory.
-#define BTHID_REQUEST_FILE "/data/onefamily/bthid.request"
+// Used by the search below and by ble_search.h. Nothing is written to kernel memory.
 #define BTHID_CHUNK        4096
 
 struct CodeReadRequest {
@@ -985,33 +968,6 @@ int bt_driver_low_energy_state(void) {
 int bt_driver_slot_of(uint64_t address) {
     const BtDevice *dev = bt_dev_find(address);
     return dev && dev->connected ? dev->vpad_slot : -1;
-}
-
-static void export_bthid_code(uint32_t fw_version) {
-    int fd = daemon_sys_open(BTHID_REQUEST_FILE, 0 /* O_RDONLY */, 0);
-    if (fd < 0) return;
-    daemon_sys_close(fd);
-    daemon_sys_unlink(BTHID_REQUEST_FILE); // before reading: never repeated, whatever happens
-
-    char path[64];
-    snprintf(path, sizeof(path), "/data/onefamily/bthid_%04X.bin", fw_version);
-    fd = daemon_sys_open(path, 0x0001 | 0x0200 | 0x0400, 0666);
-    if (fd < 0) {
-        daemon_log(LOG_LEVEL_WARN, "bthid export: cannot create %s", path);
-        return;
-    }
-    static struct CodeReadRequest req; // written from Ring 0: its pages must already be resident
-    bool ok = true;
-    for (uint32_t off = AOB_SAFE_SCAN_START; ok && off < AOB_SAFE_SCAN_END; off += BTHID_CHUNK) {
-        memset(&req, 0, sizeof(req));
-        req.offset = off;
-        ok = daemon_syscall(SYS_KEXEC, (long)read_code_chunk, (long)&req, 0) == 0 &&
-             daemon_sys_write(fd, req.data, BTHID_CHUNK) == BTHID_CHUNK;
-    }
-    daemon_sys_close(fd);
-    if (!ok) daemon_sys_unlink(path);
-    daemon_log(LOG_LEVEL_INFO, "bthid export: %s %s (start=0x%06lX)", path, ok ? "saved" : "FAILED", AOB_SAFE_SCAN_START);
-    daemon_notify(ok ? "OneFamily: bthid code saved to /data/onefamily" : "OneFamily: bthid export failed");
 }
 
 // -------------------------------------------------------------
@@ -1439,26 +1395,22 @@ static int apply_kernel_allowlist_patch(int restore, uint32_t fw_version) {
 }
 
 // -------------------------------------------------------------
-// Output Report Capacity Patch (Universal Link Capacity)
+// Report size of a connection
 // -------------------------------------------------------------
-// In Orbis OS bthid, the Thrustmaster 044F:1000 allowlist entry initializes the per-link
-// output and input report capacity (link + 0x1574) to 22 bytes.
-// Raising *capacity to 78 bytes allows extended 78-byte 0x31 input and output reports.
-// If capacity cannot be patched on unmapped firmwares, the controller remains safely
-// in 10-byte 0x01 report mode where it operates cleanly without exceeding 22 bytes.
+// The kernel sets the largest report of a DualSense, in both directions, when it connects (link + 0x1574). It uses the
+// data rates that the controller supports: 78 bytes with 3 Mbit/s, 49 with 2, otherwise 22. Every DualSense in our logs
+// supports 3 Mbit/s and had 78, also the CFI-ZCT2W. So Extended mode needs no change of the kernel: see
+// extended_poll(). Only the speaker reports are larger, and need the function below. It works on FW 9.00 only.
 
 #define BT_REPORT_CAPACITY 78
 #define SPK_REPORT_SIZE    398
 
 struct CapacityRequest {
     uint64_t address;
-    uint32_t restore;
-    uint32_t original;
     uint32_t lock_off;
     uint32_t unlock_off;
     uint32_t ctx_off;
-    uint32_t target;    // 78, or SPK_REPORT_SIZE during the speaker test
-    uint32_t pid;       // Output: 0x0CE6 or 0x0DF2 (Edge)
+    uint32_t target;    // 78, or SPK_REPORT_SIZE for a speaker report
 };
 
 struct CapacityArgs {
@@ -1474,7 +1426,7 @@ static int controller_capacity(void* thread, struct CapacityArgs* args) {
     if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
 
     struct CapacityRequest* r = args->request;
-    if (!r->address || (r->address >> 48) || r->restore > 1 || !r->ctx_off ||
+    if (!r->address || (r->address >> 48) || !r->ctx_off ||
         (r->target != BT_REPORT_CAPACITY && r->target != SPK_REPORT_SIZE)) return 22;
 
     int (*lock)(void) = r->lock_off ? (void*)(base + r->lock_off) : NULL;
@@ -1507,25 +1459,13 @@ static int controller_capacity(void* thread, struct CapacityArgs* args) {
                 continue;
             }
 
-            r->pid = *(volatile uint16_t*)(device + 0x2A);
-
             uint32_t* capacity = (void*)(link + 0x1574);
             if (*capacity != 22 && *capacity != 49 && *capacity != 78 && *capacity != SPK_REPORT_SIZE) {
                 continue;
             }
 
-            if (r->restore) {
-                if (r->original == 22 || r->original == 49 || r->original == 78) {
-                    *capacity = r->original;
-                    rc = 0;
-                }
-            } else {
-                if (r->original == 0 || *capacity == 22) {
-                    r->original = *capacity;
-                }
-                *capacity = r->target;
-                rc = 0;
-            }
+            *capacity = r->target;
+            rc = 0;
         }
     }
 
@@ -1661,106 +1601,20 @@ static int set_link_audio_mode(BtDevice* dev, bool fast) {
     return 0;
 }
 
-// Read-only copy of the link fields checked by the kernel input path on FW 9.00 before a report reaches
-// /dev/bt (analysis in Issue #154). Used only with a verified context offset.
-struct LinkState {
-    uint32_t flags;       // link + 0x18: bits 22/23 = allowlisted, bit 24 = output busy
-    uint32_t state;       // link + 0x121C: two state bytes, the rest is informative
-    uint64_t timestamp;   // link + 0x1220
-    uint32_t request;     // link + 0x1570: last feature request type
-    uint32_t capacity;    // link + 0x1574
-};
+// Extended mode: the DualSense switches to 78-byte reports when it gets one, and back only when it connects again.
+// extended_poll() therefore sends one first. The kernel compares its size with the limit of the connection before
+// it sends anything: when it refuses it, the controller never got it and stays in Safe Mode.
+//
+// On a firmware where nobody has seen Extended mode yet, one doubt is left: that the reports of the controller do not
+// come back. Then its buttons would be dead. After two such connections Safe Mode is used, until the user selects Safe
+// Mode and then Extended, or installs another version.
+#define EXT_OFF_FILE       "/data/onefamily/extended.off"
+#define EXT_PROVEN_FILE    "/data/onefamily/extended.ok"
+#define EXT_REFUSED        0x802F3709U // larger than the limit of the connection
+#define EXT_SILENT_MAX     2
 
-struct LinkStateRequest {
-    uint64_t address;
-    uint32_t lock_off, unlock_off, ctx_off;
-    uint32_t count;             // Output: links with this address
-    struct LinkState links[2];  // Output
-};
-
-struct LinkStateArgs {
-    void* function;
-    struct LinkStateRequest* request;
-};
-
-static inline __attribute__((always_inline)) void copy_link_state(const uint8_t *context, struct LinkStateRequest *r) {
-    for (uint32_t offset = 0x42A8; offset < 0x185A0; offset += 0x1588) {
-        const uint8_t *link = context + offset;
-        if (*(const volatile uint64_t*)(link + 0x30) != r->address) continue;
-        if (r->count < 2) {
-            struct LinkState *s = &r->links[r->count];
-            s->flags = *(const volatile uint32_t*)(link + 0x18);
-            s->state = *(const volatile uint32_t*)(link + 0x121C);
-            s->timestamp = *(const volatile uint64_t*)(link + 0x1220);
-            s->request = *(const volatile uint32_t*)(link + 0x1570);
-            s->capacity = *(const volatile uint32_t*)(link + 0x1574);
-        }
-        r->count++;
-    }
-}
-
-static int read_link_state(void* thread, struct LinkStateArgs* args) {
-    (void)thread;
-    uint32_t low, high;
-    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
-    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
-    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
-    struct LinkStateRequest* r = args->request;
-    if (!r->address || !r->ctx_off || !r->lock_off != !r->unlock_off) return 22;
-
-    // Same rule as controller_capacity: interrupts off where the lock address is not known (FW 9.00, 13.52)
-    int (*lock)(void) = r->lock_off ? (void*)(base + r->lock_off) : NULL;
-    int (*unlock)(int) = r->unlock_off ? (void*)(base + r->unlock_off) : NULL;
-    uint64_t flags = 0;
-    if (lock) {
-        int rc = lock();
-        if (rc) return rc;
-    } else {
-        __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) :: "memory");
-    }
-    const uint8_t* context = *(void**)(base + r->ctx_off);
-    if (context && ((uint64_t)context >> 48) == 0xFFFF) copy_link_state(context, r);
-    if (unlock) {
-        unlock(0);
-    } else {
-        __asm__ volatile("pushq %0; popfq" :: "r"(flags) : "memory", "cc");
-    }
-    return r->count ? 0 : 2;
-}
-
-static void bt_log_link_state(BtDevice *dev, const char *when) {
-    uint32_t ctx_off = verified_ctx_off(s_current_fw_bcd);
-    if (!ctx_off) return;
-    static struct LinkStateRequest req; // written from Ring 0
-    memset(&req, 0, sizeof(req));
-    req.address = dev->address;
-    req.lock_off = s_discovered_lock;
-    req.unlock_off = s_discovered_unlock;
-    req.ctx_off = ctx_off;
-    long rc = daemon_syscall(SYS_KEXEC, (long)read_link_state, (long)&req, 0);
-    if (rc != 0) {
-        daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): link state (%s): rc=%ld",
-                   (unsigned long long)dev->address, when, rc);
-    }
-    for (uint32_t i = 0; rc == 0 && i < req.count && i < 2; ++i) {
-        daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): link state (%s) %u/%u: flags=0x%08X, state=0x%08X, "
-                   "time=0x%llX, request=0x%X, capacity=%u", (unsigned long long)dev->address, when, i + 1, req.count,
-                   req.links[i].flags, req.links[i].state, (unsigned long long)req.links[i].timestamp,
-                   req.links[i].request, req.links[i].capacity);
-    }
-}
-
-// Crash guard for Extended (Experimental): a marker is on disk from before the first kernel write until
-// the console has survived for a while. If it is still there at the next start, the console crashed and
-// the mode stays off until the user selects it again.
-#define EXT_PENDING_FILE   "/data/onefamily/extended.pending"
-#define EXT_BLOCKED_FILE   "/data/onefamily/extended.blocked"
-#define EXT_GUARD_US       30000000ULL
-
-static bool     s_ext_armed = false;
-static bool     s_ext_succeeded = false;
-static bool     s_ext_proven = false;
-static uint64_t s_ext_last_attempt_us = 0;
+static bool     s_ext_proven = false;  // reports of Extended mode arrived on this firmware
+static uint32_t s_ext_silent = 0;      // connections where they did not
 
 static bool write_marker(const char *path, const char *text) {
     int fd = daemon_sys_open(path, 0x0001 | 0x0200 | 0x0400, 0666);
@@ -1792,103 +1646,60 @@ static bool ext_marker_exists(const char *path) {
     return true;
 }
 
-static bool experimental_extended_enabled(void) {
-    return g_daemon_config.dualsense_bt_mode == 2 && !s_ext_blocked;
-}
-
-// The firmware where Extended starts without a choice, but was not tested with OneFamily
-static bool reported_extended(void) {
-    return s_current_fw_bcd == FW_REPORTED_CTX && g_daemon_config.dualsense_bt_mode >= 1;
-}
-
-static bool ext_guard_arm(void) {
-    if (s_ext_proven) return true;
-    if (!s_ext_armed) {
-        if (!ext_write_marker(EXT_PENDING_FILE)) {
-            daemon_log(LOG_LEVEL_WARN, "DualSense BT: crash guard not writable, Extended stays off");
-            daemon_sys_unlink(EXT_PENDING_FILE);
-            return false;
-        }
-        s_ext_armed = true;
-        s_ext_succeeded = false;
-        daemon_log(LOG_LEVEL_INFO, "DualSense BT: trying Extended with the context of this console, 0x%07X", s_derived_ctx_off);
+// Firmwares where a tester used Extended mode
+static bool extended_known_firmware(void) {
+    switch (s_current_fw_bcd) {
+        case 0x0900: case 0x1250: case 0x1302: case 0x1304: case 0x1350: case 0x1352: return true;
+        default: return false;
     }
-    s_ext_last_attempt_us = daemon_sys_time_us();
-    return true;
 }
 
-static void ext_guard_poll(uint64_t now_us) {
-    if (!s_ext_armed || now_us - s_ext_last_attempt_us < EXT_GUARD_US) return;
-    daemon_sys_unlink(EXT_PENDING_FILE);
-    s_ext_armed = false;
-    if (s_ext_succeeded) {
-        s_ext_proven = true;
-        daemon_log(LOG_LEVEL_INFO, "DualSense BT: Extended stable on FW 0x%04X with context 0x%07X",
-                   s_current_fw_bcd, s_derived_ctx_off);
-    }
+// Below 9.00 nothing was ever sent to a controller
+static bool extended_wanted(void) {
+    return g_daemon_config.dualsense_bt_mode >= 1 && s_current_fw_bcd >= 0x0900 && !s_ext_off;
 }
 
 // Called at start and whenever the settings change
-static void ext_guard_refresh(void) {
+static void extended_refresh(void) {
     static bool s_checked = false;
     if (!s_checked) {
         s_checked = true;
-        if (ext_marker_exists(EXT_PENDING_FILE)) {
-            ext_write_marker(EXT_BLOCKED_FILE);
-            daemon_sys_unlink(EXT_PENDING_FILE);
-            daemon_log(LOG_LEVEL_WARN, "DualSense BT: the console stopped while trying Extended, using Safe Mode");
-            if (g_daemon_config.dualsense_bt_mode == 2 || reported_extended()) {
-                daemon_notify("OneFamily: Extended mode disabled after a crash");
-            }
-        }
-        s_ext_blocked = ext_marker_exists(EXT_BLOCKED_FILE);
+        const char *tag = search_tag(s_current_fw_bcd);
+        s_ext_proven = extended_known_firmware() || marker_is(EXT_PROVEN_FILE, tag);
+        s_ext_off = !s_ext_proven && marker_is(EXT_OFF_FILE, tag);
+        daemon_sys_unlink("/data/onefamily/extended.pending"); // versions before 1.3.2
+        daemon_sys_unlink("/data/onefamily/extended.blocked");
+        if (s_ext_off) daemon_log(LOG_LEVEL_WARN, "DualSense BT: Extended mode is off on this firmware, nothing arrived with it");
     }
-    if (s_ext_blocked && g_daemon_config.dualsense_bt_mode != 2 && !reported_extended()) {
-        daemon_sys_unlink(EXT_BLOCKED_FILE);
-        s_ext_blocked = false;
+    if (g_daemon_config.dualsense_bt_mode == 0) {
+        if (s_ext_off) daemon_sys_unlink(EXT_OFF_FILE);
+        s_ext_off = false;
+        s_ext_silent = 0;
+        for (int i = 0; i < BT_MAX_DEVICES; ++i) { // a new try
+            s_devices[i].extended_refused = false;
+            s_devices[i].extended_tries = 0;
+        }
     }
 }
 
-static int apply_controller_capacity(BtDevice* dev, int restore) {
-    if (!dev || !dev->address) return -1;
-    // Strict Firmware Safe Gate (Issues #85, #86, #95, #99 & AGENTS.md Section 2.1):
-    // Whitelist verified bthid context globals only (0x2613DB0 for FW 9.00, 0x2612550 for FW 12.50..13.52, and
-    // 0x2611010 for FW 10.01 when the console gives the same one).
-    // All other firmwares never dereference in Ring 0 and operate safely in 10-byte Report 0x01 mode,
-    // unless the user opts in to Extended (Experimental) and the context was derived from kernel code.
-    uint32_t ctx_off = verified_ctx_off(s_current_fw_bcd);
-    bool guard = !ctx_off || s_current_fw_bcd == FW_REPORTED_CTX;
-    if (!ctx_off) {
-        if (!s_derived_ctx_off || (!restore && !experimental_extended_enabled())) return -1;
-        ctx_off = s_derived_ctx_off;
-    }
-    if (!restore && guard && !ext_guard_arm()) return -1;
-    struct CapacityRequest req = {
-        .address = dev->address,
-        .restore = restore ? 1U : 0U,
-        .original = restore ? dev->original_capacity : 0U,
-        .lock_off = s_discovered_lock,
-        .unlock_off = s_discovered_unlock,
-        .ctx_off = ctx_off,
-        .target = BT_REPORT_CAPACITY
-    };
-    long rc = daemon_syscall(SYS_KEXEC, (long)controller_capacity, (long)&req, 0);
-    if (rc == 0) {
-        if (!restore) {
-            s_ext_succeeded = true;
-            if (req.original != 78 || dev->original_capacity == 0) {
-                dev->original_capacity = req.original;
-            }
-            dev->capacity_patched = true;
-            if (dev->pid != req.pid && (req.pid == SONY_DUALSENSE_PID || req.pid == SONY_DUALSENSE_EDGE_PID)) {
-                dev->pid = (uint16_t)req.pid;
-                daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): model 054C:%04X", (unsigned long long)dev->address, dev->pid);
-            }
-        } else {
-            dev->capacity_patched = false;
-        }
-    }
-    return (int)rc;
+// The first report of Extended mode arrived
+static void extended_works(void) {
+    s_ext_silent = 0;
+    if (s_ext_proven) return;
+    s_ext_proven = true;
+    write_marker(EXT_PROVEN_FILE, search_tag(s_current_fw_bcd));
+    daemon_log(LOG_LEVEL_INFO, "DualSense BT: Extended mode works on FW 0x%04X", s_current_fw_bcd);
+}
+
+// No input for 3 seconds. A connection whose channels were opened twice is silent for another reason: see the pairing fix
+static void extended_silent(BtDevice *dev) {
+    if (s_ext_proven || s_ext_off || !dev->extended_ready || dev->extended_mode || dev->silence_count != 1 ||
+        pairing_opened_twice(dev->address)) return;
+    if (++s_ext_silent < EXT_SILENT_MAX) return;
+    s_ext_off = true;
+    write_marker(EXT_OFF_FILE, search_tag(s_current_fw_bcd));
+    daemon_log(LOG_LEVEL_WARN, "DualSense BT: no reports in Extended mode, Safe Mode from the next connection");
+    daemon_notify("OneFamily: DualSense in Safe Mode. Turn it off and on again");
 }
 
 // -------------------------------------------------------------
@@ -1988,7 +1799,7 @@ int bt_driver_app_pads(AppLinkPad *pads, int count, int max) {
             };
             continue;
         }
-        bool ext = dev->extended_mode || dev->capacity_patched;
+        bool ext = dev->extended_mode || dev->extended_ready;
         // Two reports and then nothing (Issues #120, #125). In Extended mode a working controller never stops
         // sending. In Safe mode it may just wait for a button. After 30 s the driver marks it as away, but the
         // link is still there: keep showing the problem until the kernel reports the disconnection.
@@ -1999,7 +1810,7 @@ int bt_driver_app_pads(AppLinkPad *pads, int count, int max) {
             .vid = 0x054C, .pid = dev->pid ? dev->pid : SONY_DUALSENSE_PID, .model_unknown = !dev->pid, .bluetooth = true,
             .extras = ext ? DUALSENSE_EXTRAS(dev->pid) : NULL,
             .battery = dev->last_logged_battery_pct, .charging = dev->battery_status == 1, .extended = ext,
-            .capacity_unsupported = dev->capacity_unsupported, .silent = !nothing ? 0 : ext ? 1 : 2,
+            .extended_refused = dev->extended_refused, .silent = !nothing ? 0 : ext ? 1 : 2,
             .motion = ext, .vibration = ext && !dev->output_unsupported,
         };
     }
@@ -2008,8 +1819,7 @@ int bt_driver_app_pads(AppLinkPad *pads, int count, int max) {
 
 void bt_driver_app_state(AppLinkBluetooth *state) {
     state->fw_bcd = s_current_fw_bcd;
-    state->verified = verified_ctx_off(s_current_fw_bcd) != 0;
-    state->experimental = s_ext_blocked ? 2 : (s_derived_ctx_off != 0 && !state->verified) ? 1 : 0;
+    state->extended = s_ext_off ? 2 : s_ext_proven ? 1 : 0;
     state->bluetooth = s_bt_fd >= 0;
     state->search = s_search_state;
     state->more = s_more_state;
@@ -2948,6 +2758,7 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
         data = report + 2; // Data payload begins at offset 2
         if (!dev->extended_mode) {
             dev->extended_mode = true;
+            extended_works();
         }
     } else {
         if (dev->decode_drops < 5 || (dev->decode_drops % 250 == 0)) {
@@ -2973,45 +2784,7 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
     if (!dev->connected) {
         int opened = bt_dev_open(dev);
         if (opened == BT_OPEN_FAILED) return;
-        if (opened == BT_OPEN_AGAIN) {
-            if (g_daemon_config.dualsense_bt_mode >= 1 && !dev->capacity_patched && !dev->capacity_unsupported) {
-                if (apply_controller_capacity(dev, 0) == -1) {
-                    dev->capacity_unsupported = true;
-                }
-            }
-        } else if (g_daemon_config.dualsense_bt_mode >= 1) {
-            int cap_rc = apply_controller_capacity(dev, 0);
-            dev->last_capacity_attempt = daemon_sys_time_us();
-            if (cap_rc == 0) {
-                daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): kernel link capacity patched to 78 bytes (orig=%u)",
-                           (unsigned long long)dev->address, dev->original_capacity);
-            } else {
-                if (cap_rc == -1) {
-                    dev->capacity_unsupported = true;
-                }
-                daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): kernel link capacity patch unavailable (rc=%d), operating in safe 10-byte report mode",
-                           (unsigned long long)dev->address, cap_rc);
-            }
-        } else {
-            dev->capacity_patched = false;
-            daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): operating in safe 10-byte report mode (dualsense_bt_mode=0)",
-                       (unsigned long long)dev->address);
-        }
         usb_driver_load_remap_for_bt();
-    }
-
-    uint64_t now_cap = daemon_sys_time_us();
-    if (dev->connected && g_daemon_config.dualsense_bt_mode >= 1 &&
-        !dev->capacity_patched && !dev->capacity_unsupported &&
-        (dev->last_capacity_attempt == 0 || (now_cap - dev->last_capacity_attempt) >= 1000000ULL)) {
-        dev->last_capacity_attempt = now_cap;
-        int cap_rc = apply_controller_capacity(dev, 0);
-        if (cap_rc == 0) {
-            daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): kernel link capacity re-patched to 78 bytes (orig=%u)",
-                       (unsigned long long)dev->address, dev->original_capacity);
-        } else if (cap_rc == -1) {
-            dev->capacity_unsupported = true;
-        }
     }
 
     dev->last_input_time = daemon_sys_time_us();
@@ -3295,7 +3068,7 @@ void bt_driver_poll_step(void) {
     }
     s_last_poll_step_us = now_us;
 
-    ext_guard_poll(now_us);
+    extended_poll(now_us);
     bt_check_timeouts();
     speaker_test_poll(now_us);
     dualsense_audio_poll(now_us);
@@ -3305,11 +3078,11 @@ void bt_driver_poll_step(void) {
     for (int i = 0; i < BT_MAX_DEVICES; ++i) bt_check_silence(&s_devices[i], now_us);
 
     // Feature Report 0x05 request for factory IMU calibration and 0x01 -> 0x31 extended mode switch
-    // Strictly gated on dev->capacity_patched (AGENTS.md Section 2.1 & 2.3)
+    // Only after the kernel took a 78-byte report: the calibration switches the controller to them too
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {
         BtDevice *dev = &s_devices[i];
         if (g_daemon_config.dualsense_bt_mode >= 1 && dev->connected && dev->address &&
-            dev->capacity_patched && !dev->calibration_requested &&
+            dev->extended_ready && !dev->calibration_requested &&
             (now_us - dev->last_calibration_attempt >= 1000000ULL)) {
             dev->last_calibration_attempt = now_us;
             struct {
@@ -3327,10 +3100,9 @@ void bt_driver_poll_step(void) {
     }
 
     // Periodic Bluetooth output report keep-alive heartbeat (20ms after connect, then every 2500ms)
-    // Strictly gated on devices where controller_capacity (78-byte output report size) is active.
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {
         BtDevice *dev = &s_devices[i];
-        if (g_daemon_config.dualsense_bt_mode >= 1 && dev->connected && dev->address && dev->capacity_patched && !dev->output_unsupported) {
+        if (g_daemon_config.dualsense_bt_mode >= 1 && dev->connected && dev->address && dev->extended_ready && !dev->output_unsupported) {
             uint64_t interval = dev->initialized_output ? 2500000ULL : 20000ULL;
             if (now_us - dev->last_output_time >= interval) {
                 bt_send_rumble_dev(dev, 0, 0, dev->last_color);
@@ -3436,9 +3208,9 @@ void bt_driver_poll_step(void) {
                         existing->calibration_requested = false;
                         existing->extended_mode = false;
                         existing->initialized_output = false;
-                        existing->capacity_patched = false;
-                        existing->capacity_unsupported = false;
-                        existing->last_capacity_attempt = 0;
+                        existing->extended_ready = false;
+                        existing->extended_refused = false;
+                        existing->extended_tries = 0;
                         existing->output_errors = 0;
                         existing->output_unsupported = false;
                         existing->last_raw_len = 0;
@@ -3880,7 +3652,7 @@ static int bt_driver_start(void) {
         daemon_log(LOG_LEVEL_WARN, "DualSense BT: sceKernelGetSystemSwVersion unresolved, defaulting to FW 0x1250 / dynamic.");
     }
 
-    ext_guard_refresh(); // depends on the firmware
+    extended_refresh(); // depends on the firmware
 
     // Before /dev/bt is opened: without the places nothing at all is touched
     if (!allowlist_has_table(s_current_fw_bcd) && !search_start(s_current_fw_bcd)) {
@@ -3959,7 +3731,6 @@ static int bt_driver_start(void) {
         return -6;
     }
 
-    if (s_current_fw_bcd >= 0x0900) export_bthid_code(s_current_fw_bcd);
 
     // 7. Register DualSense devices with Bluetooth driver (ioctl 0x8004622B)
     // The driver keeps one device entry per successful call, not one filter per VID:PID: with a single
@@ -4195,19 +3966,8 @@ static void bt_fill_effect_state(uint8_t *state, BtDevice *dev, uint8_t large, u
     }
 }
 
-static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, const uint8_t color[3]) {
-    if (!dev || !dev->connected || s_bt_fd < 0 || !dev->address) return;
-    if (dev->kind == KIND_XBOX) {
-        xbox_send_rumble(dev, large, small);
-        return;
-    }
-    if (dev->kind == KIND_NINTENDO) {
-        BtDevice *half = joycon_partner(dev);
-        switch_send_rumble(dev, large, small);
-        if (half) switch_send_rumble(half, large, small);
-        return;
-    }
-    if (g_daemon_config.dualsense_bt_mode == 0 || dev->output_unsupported || !dev->capacity_patched) return;
+// The state of the DualSense: vibration, lights and triggers, in a 78-byte report
+static void dualsense_send_effects(BtDevice *dev, uint8_t large, uint8_t small, const uint8_t color[3]) {
     if (dev->address == s_spk_address) return;
     // Always stored: an audio stream can start while a rumble is on, or long after the last one
     dev->last_motor_large = large;
@@ -4261,13 +4021,49 @@ static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, cons
     if (rc == 0) {
         dev->initialized_output = true;
         dev->output_errors = 0;
-    } else if ((uint32_t)rc != 0x802F3707U) {
+    } else if ((uint32_t)rc != 0x802F3707U && dev->extended_ready) {
         if (++dev->output_errors >= 3) {
             dev->output_unsupported = true;
             daemon_log(LOG_LEVEL_WARN, "DualSense BT (0x%llX): disabling output reports after error 0x%lX",
                        (unsigned long long)dev->address, rc);
         }
     }
+}
+
+// Starts Extended mode, with the same report and command as every later one: nothing is changed in the kernel
+static void extended_poll(uint64_t now_us) {
+    if (!extended_wanted()) return;
+    for (int i = 0; i < BT_MAX_DEVICES; ++i) {
+        BtDevice *dev = &s_devices[i];
+        if (!dev->address || !dev->connected || dev->kind != KIND_DUALSENSE || dev->extended_ready || dev->extended_refused ||
+            dev->address == s_audio_address || dev->address == s_spk_address) continue;
+        if (now_us - dev->last_output_time < (dev->extended_tries < 3 ? 20000ULL : 1000000ULL)) continue;
+        dualsense_send_effects(dev, 0, 0, dev->last_color);
+        if (dev->initialized_output) {
+            dev->extended_ready = true;
+            daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): Extended mode, the kernel takes 78-byte reports", (unsigned long long)dev->address);
+        } else if (dev->last_out_rc != BT_BUSY && (dev->last_out_rc == EXT_REFUSED || ++dev->extended_tries >= 10)) {
+            dev->extended_refused = true;
+            daemon_log(LOG_LEVEL_WARN, "DualSense BT (0x%llX): Safe Mode, the kernel does not take 78-byte reports (0x%08X)",
+                       (unsigned long long)dev->address, dev->last_out_rc);
+        }
+    }
+}
+
+static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, const uint8_t color[3]) {
+    if (!dev || !dev->connected || s_bt_fd < 0 || !dev->address) return;
+    if (dev->kind == KIND_XBOX) {
+        xbox_send_rumble(dev, large, small);
+        return;
+    }
+    if (dev->kind == KIND_NINTENDO) {
+        BtDevice *half = joycon_partner(dev);
+        switch_send_rumble(dev, large, small);
+        if (half) switch_send_rumble(half, large, small);
+        return;
+    }
+    if (g_daemon_config.dualsense_bt_mode == 0 || dev->output_unsupported || !dev->extended_ready) return;
+    dualsense_send_effects(dev, large, small, color);
 }
 
 // -------------------------------------------------------------
@@ -4406,7 +4202,6 @@ static void speaker_build_report(uint8_t *out, uint32_t part, uint32_t frame, ui
 static int set_link_capacity(BtDevice *dev, uint32_t target) {
     struct CapacityRequest req = {
         .address = dev->address,
-        .original = BT_REPORT_CAPACITY,
         .lock_off = s_discovered_lock,
         .unlock_off = s_discovered_unlock,
         .ctx_off = verified_ctx_off(s_current_fw_bcd),
@@ -4449,7 +4244,7 @@ static void speaker_test_stop(BtDevice *dev, const char *reason, uint32_t error)
     int cap_rc = -1;
     if (dev) {
         cap_rc = set_link_capacity(dev, BT_REPORT_CAPACITY); // first: nothing else may run with the larger limit
-        if (dev->connected && dev->capacity_patched) route_rc = speaker_route(dev, false);
+        if (dev->connected && dev->extended_ready) route_rc = speaker_route(dev, false);
     }
     s_spk_address = 0;
     daemon_log(LOG_LEVEL_INFO, "Speaker test %s: error=0x%08X, route_rc=0x%X, capacity_rc=%d",
@@ -4475,9 +4270,9 @@ static void speaker_test_start(uint64_t now_us) {
         daemon_log(LOG_LEVEL_WARN, "Speaker test: cannot delete %s, not started", SPK_REQUEST_FILE);
         return;
     }
-    if (s_current_fw_bcd != SPK_FW || !dev->capacity_patched || !dev->initialized_output || dev->output_unsupported) {
+    if (s_current_fw_bcd != SPK_FW || !dev->extended_ready || !dev->initialized_output || dev->output_unsupported) {
         daemon_log(LOG_LEVEL_WARN, "Speaker test not started: FW 0x%04X, extended=%d, output=%d", s_current_fw_bcd,
-                   dev->capacity_patched, dev->initialized_output && !dev->output_unsupported);
+                   dev->extended_ready, dev->initialized_output && !dev->output_unsupported);
         daemon_notify("OneFamily: speaker test needs FW 9.00 and DualSense Extended mode");
         return;
     }
@@ -4497,7 +4292,7 @@ static void speaker_test_poll(uint64_t now_us) {
         return;
     }
     BtDevice *dev = bt_dev_find(s_spk_address);
-    if (!dev || !dev->connected || !dev->capacity_patched) {
+    if (!dev || !dev->connected || !dev->extended_ready) {
         speaker_test_stop(dev, "interrupted", 0);
         return;
     }
@@ -4787,7 +4582,7 @@ static BtDevice *ds_audio_pick_target(uint32_t user_id) {
     BtDevice *fallback = NULL;
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {
         BtDevice *dev = &s_devices[i];
-        if (!dev->address || !dev->connected || !dev->capacity_patched ||
+        if (!dev->address || !dev->connected || !dev->extended_ready ||
             !dev->initialized_output || dev->output_unsupported) continue;
         if (!fallback) fallback = dev;
         if (user_id && user_id != 0xFFFFFFFFu && dev->vpad_slot >= 0 &&
@@ -4809,7 +4604,7 @@ static void ds_audio_update_marker(uint64_t now_us) {
         bool eligible = false;
         for (int i = 0; i < BT_MAX_DEVICES; ++i) {
             BtDevice *dev = &s_devices[i];
-            if (dev->address && dev->connected && dev->capacity_patched &&
+            if (dev->address && dev->connected && dev->extended_ready &&
                 dev->initialized_output && !dev->output_unsupported) { eligible = true; break; }
         }
         want = eligible;
@@ -4887,7 +4682,7 @@ static void ds_audio_clear_queue(void) {
 }
 
 static bool ds_audio_start(BtDevice *dev, uint64_t now_us) {
-    if (!dev || !dev->connected || !dev->capacity_patched || !dev->initialized_output) return false;
+    if (!dev || !dev->connected || !dev->extended_ready || !dev->initialized_output) return false;
     if (now_us < s_audio.start_retry_us) return false;
     if (!ds_audio_opus_open()) {
         s_audio.start_retry_us = now_us + 5000000ULL;
@@ -4933,7 +4728,7 @@ static void dualsense_audio_stop(const char *reason, bool restore_link) {
     uint64_t addr = s_audio.address;
     uint64_t now = daemon_sys_time_us();
     BtDevice *dev = bt_dev_find(addr);
-    if (restore_link && dev && dev->connected && dev->capacity_patched) {
+    if (restore_link && dev && dev->connected && dev->extended_ready) {
         (void)speaker_route_volume(dev, false, 0);
         if (s_audio.fast_link) (void)set_link_audio_mode(dev, false);
     }
@@ -4951,7 +4746,7 @@ static void dualsense_audio_stop(const char *reason, bool restore_link) {
     // The last motor/color change may have been cached while no audio frame was sent
     // (for example just before the silence timeout). Push it through the normal 0x31
     // report now so motors stop or a pending rumble starts.
-    if (restore_link && dev && dev->connected && dev->capacity_patched) {
+    if (restore_link && dev && dev->connected && dev->extended_ready) {
         bt_send_rumble_dev(dev, dev->last_motor_large, dev->last_motor_small, dev->last_color);
     }
 }
@@ -5012,7 +4807,7 @@ static void dualsense_audio_poll(uint64_t now_us) {
     }
     if (s_audio.active) {
         BtDevice *dev = bt_dev_find(s_audio_address);
-        if (!dev || !dev->connected || !dev->capacity_patched) {
+        if (!dev || !dev->connected || !dev->extended_ready) {
             dualsense_audio_stop((!dev || !dev->connected) ? "disconnected" : "link changed",
                                  dev && dev->connected);
         }
@@ -5134,7 +4929,6 @@ static void disconnect_test_poll(uint64_t now_us) {
         return;
     }
 
-    bt_log_link_state(dev, "before the disconnect test");
     daemon_log(LOG_LEVEL_INFO, "Disconnect test: asking 0x%llX to disconnect (reports=%u, silent=%d)",
                (unsigned long long)dev->address, dev->reports_seen, dev->silent);
     daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
@@ -5407,8 +5201,16 @@ static void pairing_test_poll(uint64_t now_us) {
 }
 
 // Counts "controller ready" (0x1A) in each connection: one when it works, two when the controller goes silent
+static struct { uint64_t address; uint32_t ready; } s_seen[BT_MAX_DEVICES]; // events 0x1A of each connection
+
+static bool pairing_opened_twice(uint64_t address) {
+    for (int i = 0; i < BT_MAX_DEVICES; ++i) {
+        if (s_seen[i].address == address) return s_seen[i].ready > 1;
+    }
+    return false;
+}
+
 static void pairing_test_event(uint8_t type, uint64_t address) {
-    static struct { uint64_t address; uint32_t ready; } s_seen[BT_MAX_DEVICES];
     static uint32_t s_next = 0;
     if (type != 0x18 && type != 0x1A) return;
     int at = -1;
@@ -5451,7 +5253,7 @@ void bt_driver_send_rumble(uint8_t large, uint8_t small, const uint8_t color[3])
 
 void bt_driver_refresh_settings(void) {
     usb_driver_load_remap_for_bt();
-    ext_guard_refresh();
+    extended_refresh();
     // The other brands are turned on and off without a restart. Another choice is also a new try after a crash
     if (s_bt_running && s_bt_fd >= 0 && g_daemon_config.more_bluetooth != s_more_setting) {
         if (s_more_state == MORE_ON && brand_of_setting() == s_more_brand) {
@@ -5461,9 +5263,6 @@ void bt_driver_refresh_settings(void) {
             if (s_more_brand) daemon_sys_unlink(s_brands[s_more_brand].blocked);
             more_start();
         }
-    }
-    if (experimental_extended_enabled() && s_derived_ctx_off) {
-        for (int i = 0; i < BT_MAX_DEVICES; ++i) s_devices[i].capacity_unsupported = false;
     }
     uint8_t default_color[3] = { 0, 112, 209 };
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {

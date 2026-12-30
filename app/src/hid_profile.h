@@ -13,7 +13,7 @@ struct PadStatus {
     uint16_t vid, pid;
     bool bluetooth;
     int battery;              // -1 = unknown
-    bool charging, extended, capacity_unsupported;
+    bool charging, extended, extended_refused;
     int silent;               // 1 = nothing arrives, 2 = nothing arrived yet, maybe nobody pressed a button
     bool wait_cross;          // PS2 adapter: a pad joins when Cross is held
     bool motion, vibration;
@@ -26,7 +26,7 @@ struct PadStatus {
     std::string roles;        // axis of lx, ly, rx, ry, l2, r2 before the profile file: "x,y,z,rz,none,none"
 
     PadStatus() : slot(0), player(0), vid(0), pid(0), bluetooth(false), battery(-1), charging(false), extended(false),
-                  capacity_unsupported(false), silent(0), wait_cross(false), motion(false), vibration(false), nbuttons(0),
+                  extended_refused(false), silent(0), wait_cross(false), motion(false), vibration(false), nbuttons(0),
                   builtin(false), axis_l2(false), axis_r2(false), model_unknown(false) {}
     bool is_generic() const { return type == "generic_hid"; }
     bool is_dualsense() const { return type == "dualsense"; }
@@ -48,12 +48,12 @@ struct HidStatus {
     std::vector<PadStatus> pads;
     KbmStatus kbm;
     uint32_t fw_bcd;
-    int experimental_extended;   // 0 = not available, 1 = available, 2 = disabled after a crash
     // Settings that change what a button of the controller becomes
     int guide_action;            // 0 = touchpad, 1 = share, others = PS button
     bool back_touchpad, swap_triggers, switch_positional, mute_touchpad;
     // For the Diagnostics page, -1 = not known (no payload, or an older one)
-    int bluetooth_ready, extended_verified;
+    int bluetooth_ready;
+    int extended_state;          // Extended mode on this firmware: 0 = nobody confirmed it yet, 1 = it works, 2 = off, no buttons arrived with it
     int bluetooth_search;        // firmwares without a table: 1 = found, 2 = not found, 3 = off in the INI file, 4 = off after a crash,
                                  // 5 = the kernel cannot be read, 6 = no crash guard. 0 = not used
     int more_bluetooth;        // Another brand over Bluetooth: 0 = off, 1 = on, 2 = place not found, 3 = off after a crash, 4 = failed
@@ -66,8 +66,8 @@ struct HidStatus {
     bool ble_unsaved;
     int pairing_fix;             // 0 = not used on this firmware, 1 = on, 2 = off in the INI file, 3 = off after a crash, 4 = failed
 
-    HidStatus() : fw_bcd(0), experimental_extended(0), guide_action(2), back_touchpad(false), swap_triggers(false), switch_positional(true), mute_touchpad(false),
-                  bluetooth_ready(-1), extended_verified(-1), bluetooth_search(-1), more_bluetooth(-1), ble_state(-1), ble_id(0), ble_seconds(0), ble_others(0), ble_stopped(false), ble_link(0), ble_link_error(0), ble_player(0), ble_unsaved(false), pairing_fix(-1) {}
+    HidStatus() : fw_bcd(0), guide_action(2), back_touchpad(false), swap_triggers(false), switch_positional(true), mute_touchpad(false),
+                  bluetooth_ready(-1), extended_state(-1), bluetooth_search(-1), more_bluetooth(-1), ble_state(-1), ble_id(0), ble_seconds(0), ble_others(0), ble_stopped(false), ble_link(0), ble_link_error(0), ble_player(0), ble_unsaved(false), pairing_fix(-1) {}
 
     // False when the file is missing, of an older payload or still being written: "out" does not change
     static bool read(HidStatus& out);

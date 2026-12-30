@@ -1446,8 +1446,7 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
           cfg.ds_speaker_volume <= 0 ? std::string("Muted") : format("%d%%", cfg.ds_speaker_volume),
           cfg.ds_speaker_volume > 0, cfg.ds_speaker_volume < 100, NULL, cfg.ds_speaker_volume },
         { ICON_MUTE, "Mute Button", "Other actions are in Buttons.", TOGGLE(DS_MUTE_OPTIONS, cfg.ds_mute_action) },
-        { ICON_BLUETOOTH, "Bluetooth Mode", cfg.ds_bt_mode == 2 ? "Untested firmware: may crash the PS4." :
-                                            cfg.ds_bt_mode == 1 ? "With vibration, motion and triggers." : "Buttons and sticks only.",
+        { ICON_BLUETOOTH, "Bluetooth Mode", cfg.ds_bt_mode == 1 ? "With vibration, motion and triggers." : "Buttons and sticks only.",
           STEPS(DS_BT_MODE_OPTIONS, cfg.ds_bt_mode) }
     };
     const int listW = 860;
@@ -1477,9 +1476,9 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
         bool ext = devices[0].extended;
         std::string firmware = status.fw_bcd ? format("%X.%02X", (status.fw_bcd >> 8) & 0xFF, status.fw_bcd & 0xFF) : std::string();
         const char* reason = ext ? "" :
-            status.experimental_extended == 2 ? "Experimental mode was turned off after a crash." :
-            status.experimental_extended == 1 ? "This firmware is not tested. You can try Extended (Experim.)." :
-            devices[0].capacity_unsupported ? "This firmware is not supported by Extended mode yet." :
+            status.fw_bcd && status.fw_bcd < 0x0900 ? "Extended mode needs firmware 9.00 or later." :
+            status.extended_state == 2 ? "Off: no buttons arrived with Extended mode on this PS4." :
+            devices[0].extended_refused ? "The PS4 does not accept Extended mode for this controller." :
             "Extended mode is off, or the controller is still connecting.";
         struct { const char* label; std::string value; Color color; } details[] = {
             { "Bluetooth reports", ext ? "0x31, 78 bytes" : "0x01, 10 bytes", COLOR_WHITE },

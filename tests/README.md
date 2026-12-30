@@ -67,9 +67,9 @@ On a console, check that the PS4 gives the mouse too (`onefamily.log`: `claim=0x
 
 `motion.c` runs the drift correction and the PS4 and Switch translators on simulated sensors: a controller on a table, in a hand, moved slowly, with vibration and with a changing error. Build it like the first test, with `tests/motion.c daemon/src/translator.c -lm`. The DualSense is tested in `bt_reconnect.c`. On a console, check with a game that uses motion that the aim stops after 2 seconds on a table, and that a slow movement in the hand is not stopped.
 
-## bthid context and Extended (Experimental) host test
+## bthid context host test
 
-`bthid_context.c` runs the context resolver on a synthetic code image laid out like FW 9.00 and checks the crash guard. Kernel calls are simulated.
+`bthid_context.c` runs the context resolver on a synthetic code image laid out like FW 9.00. Kernel calls are simulated.
 
 ```sh
 gcc -std=gnu11 -O1 -g -w -ffunction-sections -fdata-sections -Wl,--gc-sections \
@@ -79,7 +79,7 @@ gcc -std=gnu11 -O1 -g -w -ffunction-sections -fdata-sections -Wl,--gc-sections \
 /tmp/onefamily-ctx && /tmp/onefamily-ctx crash
 ```
 
-On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52), `onefamily.log` must contain `bthid context: ... (matches the verified offset)`. Check this before trusting the experimental mode on other firmwares. On 10.01 the same line means that the console gives the address found by another project: only then Extended mode starts, with the crash guard.
+On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52), `onefamily.log` must contain `bthid context: ... (matches the verified offset)`. The address is used for the speaker (FW 9.00) and for Bluetooth Low Energy, not for Extended mode.
 
 ## DualSense speaker test host test (Issue #154)
 
@@ -89,7 +89,7 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 ## DualSense connection host test (Issue #152)
 
-`bt_reconnect.c` runs the whole Bluetooth driver against a simulated `/dev/bt` with the events of Issue #152: a DualSense that sends two reports and then nothing (#120, #125), and its next connection. It checks that `/dev/bt` stays open, that the virtual pad is kept, that a second DualSense is not disturbed, and the event log. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It cannot tell whether a real console recovers. `VERBOSE=1` prints the log.
+`bt_reconnect.c` runs the whole Bluetooth driver against a simulated `/dev/bt` with the events of Issue #152: a DualSense that sends two reports and then nothing (#120, #125), and its next connection. It checks that `/dev/bt` stays open, that the virtual pad is kept, that a second DualSense is not disturbed, and the event log. It also checks Extended mode: it starts without a change of the kernel, stays off when the 78-byte report is refused or below 9.00, and goes back to Safe Mode when no buttons arrive. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It cannot tell whether a real console recovers. `VERBOSE=1` prints the log.
 
 `pairing_test.c` checks the pairing test of the same problem on a code image laid out like the FW 9.00 disassembly of Issue #154: only the four bytes of the jump change, they are restored, and any other code is refused. Build it like `bthid_context.c`, with `daemon/src/translator.c`.
 

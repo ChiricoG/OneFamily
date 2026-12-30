@@ -90,7 +90,7 @@ static void reset(uint32_t fw, int option) {
     dualsense_audio_shutdown(); box_head = box_tail = 0;
     s_current_fw_bcd = fw; s_bt_fd = 3; g_daemon_config.dualsense_bt_mode = 1; g_daemon_config.dualsense_speaker_volume = 80; g_daemon_config.dualsense_game_audio = option;
     dev = &s_devices[0]; bt_device_init_entry(dev);
-    dev->address = 0x112233445566; dev->connected = dev->capacity_patched = dev->initialized_output = true; dev->vpad_slot = 0;
+    dev->address = 0x112233445566; dev->connected = dev->extended_ready = dev->initialized_output = true; dev->vpad_slot = 0;
     s_discovered_lock = 0x5A3000; s_discovered_unlock = 0x5A3080;
     cap = 78; error = 0; busy_us = busy_until = 0; no_net = no_opus = false; audio = state = modes = sockets = 0; all_log[0] = 0;
     s_audio.start_retry_us = s_audio.net_retry_us = s_audio.marker_retry_us = 0; s_audio.net_failed = s_audio.opus_lib = false;
@@ -103,7 +103,7 @@ int main(void) {
     reset(0x0900, 0); untouched();
     reset(0x1250, 1); untouched();
     reset(0x0900, 1); g_daemon_config.dualsense_speaker_volume = 0; untouched();
-    reset(0x0900, 1); dev->capacity_patched = false; untouched();                  // Safe Mode
+    reset(0x0900, 1); dev->extended_ready = false; untouched();                  // Safe Mode
 
     // On: the plugin gets its file, silence does not start anything, sound does, 100 reports a second
     reset(0x0900, 1); play(500, 100, 0); assert(marker && port_open && !bt_driver_audio_active() && !modes);
@@ -133,7 +133,7 @@ int main(void) {
 
     // The sound goes to the controller of the user who plays, and stops with that controller
     reset(0x0900, 1); BtDevice *two = &s_devices[1]; bt_device_init_entry(two); two->address = 0xABC;
-    two->connected = two->capacity_patched = two->initialized_output = true; two->vpad_slot = 1;
+    two->connected = two->extended_ready = two->initialized_output = true; two->vpad_slot = 1;
     play(300, 101, 7); assert(s_audio_address == 0xABC);
     play(300, 100, 9); assert(s_audio_address == 0xABC && last_opus[0] == 7);
     two->connected = false; now += 1000; dualsense_audio_poll(now); assert(!bt_driver_audio_active() && !s_audio_address);
