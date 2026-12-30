@@ -44,6 +44,8 @@ static bool s_bt_supported = false;
 static uint32_t s_current_fw_bcd = 0x1250;
 static uint32_t s_discovered_lock = 0;
 static uint32_t s_discovered_unlock = 0;
+static uint32_t s_allow_sites[6];         // allowlist checks changed by OneFamily: place of the vendor ID
+static uint32_t s_allow_site_count = 0;
 static uint32_t s_derived_ctx_off = 0;   // bthid context found by resolve_bthid_context(), 0 = not found
 static bool     s_ext_blocked = false;   // Extended (Experimental) crashed the console earlier
 
@@ -128,6 +130,7 @@ static void dualsense_audio_stop(const char *reason, bool restore_link);
 static void dualsense_audio_shutdown(void);
 static void disconnect_test_poll(uint64_t now_us);
 static void pairing_test_poll(uint64_t now_us);
+static void bluetooth_check_poll(uint64_t now_us);
 static void pairing_test_restore(void);
 static void pairing_test_event(uint8_t type, uint64_t address);
 static bool pairing_fix_firmware(void);
@@ -1092,6 +1095,8 @@ static int apply_kernel_allowlist_patch(int restore, uint32_t fw_version) {
         s_discovered_lock = req.discovered_lock;
         s_discovered_unlock = req.discovered_unlock;
         resolve_bthid_context(req.discovered_offsets, req.pair_count, fw_version);
+        s_allow_site_count = req.pair_count < 6 ? req.pair_count : 6;
+        for (uint32_t i = 0; i < s_allow_site_count; ++i) s_allow_sites[i] = req.discovered_offsets[2 * i];
     }
 
     if (ret == 0 && req.is_dynamic && !restore) {
@@ -2260,6 +2265,7 @@ void bt_driver_poll_step(void) {
     dualsense_audio_poll(now_us);
     disconnect_test_poll(now_us);
     pairing_test_poll(now_us);
+    bluetooth_check_poll(now_us);
     for (int i = 0; i < BT_MAX_DEVICES; ++i) bt_check_silence(&s_devices[i], now_us);
 
     // Feature Report 0x05 request for factory IMU calibration and 0x01 -> 0x31 extended mode switch
@@ -3809,6 +3815,155 @@ static void disconnect_test_poll(uint64_t now_us) {
     }
     s_disc_address = address;
     s_disc_start_us = now_us;
+}
+
+// -------------------------------------------------------------
+// Bluetooth check (Issue #154)
+// -------------------------------------------------------------
+// Only reads. Answers two questions about a console, for controllers other than the DualSense over Bluetooth:
+//  1. Does the Bluetooth chip support Low Energy? The kernel keeps the answer of the chip to HCI Read Local
+//     Supported Features in the bthid context (@MaCHeaMaRoBi, FW 9.00: ctx + 0x18, 8 bytes).
+//  2. Where is the second entry of the allowlist? Next to Thrustmaster 044F:1000, which OneFamily gives to the
+//     DualSense, the same checks accept Guillemot 06F8 with two product IDs in a row (first seen in the notes of
+//     AnyPad PS4 for FW 13.52, confirmed by @MaCHeaMaRoBi on FW 9.00):
+//         cmp vid, 0x06F8 / jne refuse / add pid, 0x1FAF / cmp pid, 2 / jb accept
+#define BTCHECK_REQUEST_FILE "/data/onefamily/bluetooth.check"
+#define BTCHECK_FEATURES_OFF 0x18
+#define BTCHECK_SITES        8
+#define BTCHECK_CODE         48
+#define BTCHECK_NEAR         0x30 // 06F8 -> 1FAF, and 044F -> 06F8
+
+struct BtCheckSite {
+    uint32_t vid_off, pid_off;      // the values 0x06F8 and 0x1FAF
+    uint8_t  code[BTCHECK_CODE];    // from 3 bytes before 0x06F8, for the log
+};
+
+struct BtCheckRequest {
+    uint32_t ctx_off;               // 0 = not known on this firmware
+    uint32_t have_features;         // Output
+    uint8_t  features[8];           // Output
+    uint32_t vid_matches;           // Output: comparisons with 06F8
+    uint32_t count;                 // Output: those followed by 1FAF
+    struct BtCheckSite sites[BTCHECK_SITES];
+};
+
+struct BtCheckArgs {
+    void* function;
+    struct BtCheckRequest* request;
+};
+
+static inline uint32_t code_u16(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8);
+}
+
+// Only reads kernel code, inside the window already covered by the allowlist scan
+static int find_second_entry(const uint8_t *base, struct BtCheckRequest *r) {
+    r->vid_matches = r->count = 0;
+    for (uint32_t a = AOB_SAFE_SCAN_START + 0x10; a < AOB_SAFE_SCAN_END - 0x100; ++a) {
+        if (base[a] != 0xF8 || base[a + 1] != 0x06 || !aob_is_cmp_imm(base + a)) continue;
+        r->vid_matches++;
+        for (uint32_t p = a + 4; p < a + BTCHECK_NEAR; ++p) {
+            if (code_u16(base + p) != 0x1FAF) continue;
+            if (r->count < BTCHECK_SITES) {
+                struct BtCheckSite *s = &r->sites[r->count];
+                s->vid_off = a;
+                s->pid_off = p;
+                for (uint32_t i = 0; i < BTCHECK_CODE; ++i) s->code[i] = base[a - 3 + i];
+            }
+            r->count++;
+            break;
+        }
+    }
+    return 0;
+}
+
+static int read_bluetooth_check(void* thread, struct BtCheckArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct BtCheckRequest* r = args->request;
+    if (r->ctx_off) {
+        const volatile uint8_t* context = *(const volatile uint8_t* volatile*)(base + r->ctx_off);
+        if (((uint64_t)context >> 48) == 0xFFFF) {
+            for (int i = 0; i < 8; ++i) r->features[i] = context[BTCHECK_FEATURES_OFF + i];
+            r->have_features = 1;
+        }
+    }
+    return find_second_entry((const uint8_t*)base, r);
+}
+
+// Every chip that can drive a DualShock 4 has these: 3 and 5 slot packets, encryption, role switch, EDR and secure
+// simple pairing. If they are missing, the 8 bytes are something else on this firmware.
+static bool bluetooth_features_valid(const uint8_t *f) {
+    return (f[0] & 0x27) == 0x27 && (f[3] & 0x06) != 0 && (f[6] & 0x08) != 0;
+}
+
+static void bluetooth_check_run(void) {
+    static struct BtCheckRequest req; // written from Ring 0: its pages must already be resident
+    memset(&req, 0, sizeof(req));
+    uint32_t verified = verified_ctx_off(s_current_fw_bcd);
+    req.ctx_off = verified ? verified : s_derived_ctx_off;
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: FW 0x%04X, context 0x%07X (%s)", s_current_fw_bcd, req.ctx_off,
+               verified ? "verified" : req.ctx_off ? "derived" : "not known");
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
+
+    long rc = daemon_syscall(SYS_KEXEC, (long)read_bluetooth_check, (long)&req, 0);
+    if (rc != 0) {
+        daemon_log(LOG_LEVEL_WARN, "Bluetooth check: failed (rc=%ld)", rc);
+        daemon_notify("OneFamily: Bluetooth check failed (%ld)", rc);
+        return;
+    }
+
+    const uint8_t *f = req.features;
+    const char *le = "not known";
+    if (req.have_features && bluetooth_features_valid(f)) {
+        le = (f[4] & 0x40) ? "yes" : "no";
+        daemon_log(LOG_LEVEL_INFO, "Bluetooth check: Low Energy = %s, together with normal Bluetooth = %s, "
+                   "features=%02X %02X %02X %02X %02X %02X %02X %02X", le, (f[6] & 0x02) ? "yes" : "no",
+                   f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+    } else {
+        // The bytes are not shown: on another firmware they could be anything, also an address
+        daemon_log(LOG_LEVEL_INFO, "Bluetooth check: Low Energy = not known (%s)",
+                   req.have_features ? "the features are in another place on this firmware" : "no context");
+    }
+
+    uint32_t beside = 0;
+    for (uint32_t i = 0; i < s_allow_site_count; ++i) {
+        bool found = false;
+        for (uint32_t j = 0; j < req.count && j < BTCHECK_SITES; ++j) {
+            uint32_t vid = req.sites[j].vid_off;
+            if (vid > s_allow_sites[i] && vid - s_allow_sites[i] < BTCHECK_NEAR) found = true;
+        }
+        if (found) ++beside;
+    }
+    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: second entry in %u of %u places (06F8 compared %u times, %u with 1FAF)",
+               beside, s_allow_site_count, req.vid_matches, req.count);
+    for (uint32_t j = 0; j < req.count && j < BTCHECK_SITES; ++j) {
+        const struct BtCheckSite *s = &req.sites[j];
+        char hex[2 * BTCHECK_CODE + 1];
+        for (uint32_t i = 0; i < BTCHECK_CODE; ++i) snprintf(hex + 2 * i, 3, "%02X", s->code[i]);
+        daemon_log(LOG_LEVEL_INFO, "  06F8=0x%06X, 1FAF=0x%06X, code[-3] %s", s->vid_off, s->pid_off, hex);
+    }
+    daemon_notify("OneFamily: Bluetooth check done, see the log. Low Energy: %s. Second entry: %u of %u",
+                  le, beside, s_allow_site_count);
+}
+
+static void bluetooth_check_poll(uint64_t now_us) {
+    static uint64_t s_next_check_us = 0;
+    if (now_us < s_next_check_us) return;
+    s_next_check_us = now_us + 2000000ULL;
+    if (!ext_marker_exists(BTCHECK_REQUEST_FILE)) return;
+    // Removed before anything else, so a crash can never repeat the check at the next start
+    daemon_sys_unlink(BTCHECK_REQUEST_FILE);
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
+    if (ext_marker_exists(BTCHECK_REQUEST_FILE)) {
+        s_next_check_us = ~0ULL;
+        daemon_log(LOG_LEVEL_WARN, "Bluetooth check: cannot delete %s, not started", BTCHECK_REQUEST_FILE);
+        return;
+    }
+    bluetooth_check_run();
 }
 
 // -------------------------------------------------------------

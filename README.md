@@ -284,6 +284,16 @@ Extended 78-byte Bluetooth mode (`0x31`, required for wireless rumble, lightbar 
 
 On those firmwares you can opt in to **Companion App → Controllers → DualSense settings → Bluetooth Mode → Extended (Experim.)** (`dualsense_bt_mode = 2`). OneFamily then uses the context address it reads from the kernel code of your console. This has not been verified on your firmware and **may crash the console**: save your game first. If the console crashes while the mode is being tried, OneFamily goes back to Safe Mode at the next start; to try again, select another mode and then Experimental. Please report the result with your `onefamily.log`, so the offset can be added to the verified list.
 
+### Help with other Bluetooth controllers
+
+New in v1.3.2-beta1.
+
+OneFamily may support more Bluetooth controllers in the future, such as the Switch Pro or the Xbox Series. A small check tells what your console can do. It only reads and changes nothing.
+
+1. While OneFamily is running, create the empty file `/data/onefamily/bluetooth.check` by FTP. Firmware 9.00 or later.
+2. Wait for the message on the TV.
+3. Add the lines with `Bluetooth check` from `/data/onefamily/onefamily.log`, and the lines below them, to issue [#154](https://github.com/ChiricoG/OneFamily/issues/154), with the model of your PS4 (CUH-...).
+
 ### Several USB controllers at the same time
 
 Up to 4 USB controllers work at the same time, each as its own virtual DualShock 4. Two-player arcade encoders that expose both players in one USB interface are supported: player 2 joins on the first button press. Controllers are read in turn, so with two or more connected the latency can be a few milliseconds higher. To go back to a single controller, add `multi_usb = 0` to `/data/onefamily/onefamily.ini`.

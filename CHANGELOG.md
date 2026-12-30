@@ -26,6 +26,7 @@ All notable changes to the OneFamily project are documented in this file.
   - **Checks**: The payload, the automatic start, the firmware, the DualSense, the controllers, the game plugins and the last problem in the log, each with what to do.
   - **Report**: Cross writes `/data/onefamily/report.txt`, one file to attach to an issue: checks, settings, changed buttons and logs. The names of the PS4 users and the Bluetooth addresses are hidden.
   - **Log**: Triangle shows it on the TV, all lines or only the problems.
+- **Bluetooth Check**: Create the empty file `/data/onefamily/bluetooth.check` and the log shows if the Bluetooth chip supports Low Energy, and if the kernel has room for a second type of controller next to the DualSense. It only reads. For the work on other Bluetooth controllers (#154).
 - **Motion Sensors Without Drift**: When a controller lies still for 2 seconds, OneFamily measures the error of its gyroscope and removes it, so the aim no longer moves by itself. For the DualSense in Extended mode, the Switch Pro Controller and third-party PS4 controllers. A line with `motion drift corrected` in the log shows the values.
 
 ### Fixed
