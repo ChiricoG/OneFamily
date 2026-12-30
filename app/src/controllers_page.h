@@ -9,7 +9,7 @@ class ControllersPage {
 public:
     ControllersView view;
 
-    ControllersPage() : missedReads(0), extraPads(0), goneReads(0), shown(false), reloadCards(true), findFrames(0), askId(0), stickUp(0), settleFrames(0), assignPressed(0), ds4Back(ControllersView::LIST) {}
+    ControllersPage() : missedReads(0), extraPads(0), goneReads(0), shown(false), reloadCards(true), findFrames(0), askId(0), stickUp(0), settleFrames(0), assignPressed(0), ds4Back(ControllersView::LIST), payloadRuns(false), searchId(0), searchFrames(0), pickFrames(0), chosen(0), wantsReport(false) {}
 
     // About 3 times per second. connectedPads = controllers that the PS4 reports, running = the payload answers
     void poll(int connectedPads, bool running);
@@ -19,6 +19,9 @@ public:
 
     // Once per frame while the tab is shown. Returns a message for the user, empty = none
     std::string update(uint32_t pressed, PadInput& input, int& leaveFrames, ConfigManager& config);
+
+    // The user wants a report about a connection that failed. True once
+    bool take_wants_report() { bool wants = wantsReport; wantsReport = false; return wants; }
 
     // Another tab, or the end of the app
     void stop();
@@ -48,7 +51,7 @@ private:
     void close_page();
     void open_buttons(const PadCard& card);
     void vibrate(int slot, bool on);
-    std::string update_list(uint32_t pressed);
+    std::string update_list(uint32_t pressed, const AppConfig& cfg);
     std::string update_buttons(uint32_t pressed, PadInput& input, int& leaveFrames);
     std::string update_dialog(uint32_t pressed);
     std::string start_stick();
@@ -69,6 +72,18 @@ private:
     std::string update_kbm(uint32_t pressed, PadInput& input, int& leaveFrames);
     std::string update_kbm_dialog(uint32_t pressed);
     std::string update_keys(uint32_t pressed);
+
+    // connect_page.cpp
+    bool payloadRuns;
+    int searchId, searchFrames;         // request to the payload, 0 = none, and how long ago
+    int pickFrames, chosen;             // how long a controller can be connected, and the one that the user selected:
+                                        // its pick, or its row as a negative number, 0 = none
+    bool wantsReport;
+    void open_connect(const AppConfig& cfg);
+    void show_nearby();
+    void connect(ConfigManager& config);
+    void update_link(uint32_t pressed, ConfigManager& config);
+    void update_connect(uint32_t pressed, ConfigManager& config);
 };
 
 // Vibration through the payload. Slot 1..4 = only the controller of that virtual pad, 0 = the first one on USB

@@ -489,8 +489,8 @@ void UI::render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int sele
     } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::KEYS) {
         render_keys(scene, controllers, padData, tester.leaveFrames);
         if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers, padData);
-    } else if (currentTabId == TAB_DIAGNOSTICS && diagnostics.search.page != SearchView::CLOSED) {
-        render_search(scene, diagnostics);
+    } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::CONNECT) {
+        render_search(scene, controllers.search);
     } else if (currentTabId == TAB_DIAGNOSTICS && diagnostics.log) {
         render_log(scene, diagnostics);
     } else if (currentTabId == TAB_DIAGNOSTICS) {
@@ -516,11 +516,11 @@ void UI::render_settings(Scene2D* scene, const AppConfig& cfg, int selectedCard)
         { ICON_SWAP, "Swap Bumpers & Triggers", "LB and RB act as triggers, LT and RT as bumpers.", TOGGLE(SWAP_OPTIONS, cfg.swap_index) },
         { ICON_VIBRATION, "Controller Vibration", "Rumble in games.", TOGGLE(RUMBLE_OPTIONS, cfg.rumble_index) },
         { ICON_LAYOUT, "Switch Controller Layout", "By position (bottom button = Cross) or by letter (A = Circle, B = Cross).", TOGGLE(SWITCH_OPTIONS, cfg.switch_index) },
-        { ICON_BLUETOOTH, "More Bluetooth Controllers", cfg.more_bluetooth == 4 ? "Xbox Series, and newer Xbox One. The first time: Diagnostics > Controllers." :
+        { ICON_BLUETOOTH, "More Bluetooth Controllers", cfg.more_bluetooth == 4 ? "Xbox Series, Xbox One and Elite 2. The first time: Controllers > Connect by Bluetooth." :
             cfg.more_bluetooth == 3 ? "Xbox One S with older software. For newer ones choose Xbox Series." :
             cfg.more_bluetooth == 2 ? "Buttons and sticks only. Choose it if a controller stops answering." :
             cfg.more_bluetooth == 1 ? "Switch Pro and Joy-Con. Hold the sync button, then pair it in the PS4 settings." :
-            "One brand at a time, together with the DualSense. Experimental.", STEPS(MORE_BT_OPTIONS, cfg.more_bluetooth) },
+            "One brand at a time, together with the DualSense.", STEPS(MORE_BT_OPTIONS, cfg.more_bluetooth) },
         { ICON_BELL, "System Notifications", "Pop-up messages when a controller connects or disconnects.", TOGGLE(NOTIFICATIONS_OPTIONS, cfg.notifications_index) },
         { ICON_BACK, "Back / View Button", "What the Xbox View / Back or the Switch Minus button does.", TOGGLE(BACK_BUTTON_OPTIONS, cfg.back_button_index) },
         { ICON_TOUCHPAD, "Touchpad Combo Button", "Hold it with a direction for touchpad clicks. With Deferred, Share alone still works.", STEPS(COMBO_MODIFIER_OPTIONS, cfg.combo_modifier_index) }
@@ -761,10 +761,10 @@ static std::string changes_text(int changes) {
 void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
     draw_page_title(scene, "Controllers", "Choose a controller to change its buttons or settings.", CONTENT_W);
 
-    const int listW = 860, cardH = 146, kbmH = CONTENT_H - 4 * (cardH + GAP);
+    const int listW = 860, cardH = 122, lineH = (CONTENT_H - 4 * cardH - 5 * GAP) / 2;
     for (int i = 0; i < 4; i++) {
         int x = CONTENT_X, y = CONTENT_Y + i * (cardH + GAP), tx = x + PAD + 92, right = x + listW - PAD;
-        bool used = i < (int)view.cards.size(), selected = used && !view.kbmSelected && i == view.selected;
+        bool used = i < (int)view.cards.size(), selected = used && view.line == ControllersView::PADS && i == view.selected;
         draw_card(scene, x, y, listW, cardH, selected);
         draw_circle(scene, x + PAD + 32, y + cardH / 2, 32, used ? COLOR_BLUE : COLOR_WELL);
         if (!used) {
@@ -779,12 +779,12 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
         if (pad.slot > 0) draw_text_centered(scene, format("P%d", pad.player), fontCardTitle, x + PAD + 32, y + cardH / 2, 60, COLOR_WHITE);
         else draw_icon(scene, ICON_TESTER, x + PAD + 32, y + cardH / 2, COLOR_WHITE);
 
-        draw_text(scene, card.native ? "DualShock 4" : pad.name, fontCardTitle, tx, y + 34, 460, COLOR_WHITE);
-        draw_text(scene, card.native ? std::string("PS4 controller") : player_name(pad), fontCardDesc, tx, y + 64, 460, selected ? COLOR_TEXT : COLOR_TEXT_DIM);
+        draw_text(scene, card.native ? "DualShock 4" : pad.name, fontCardTitle, tx, y + 28, 460, COLOR_WHITE);
+        draw_text(scene, card.native ? std::string("PS4 controller") : player_name(pad), fontCardDesc, tx, y + 56, 460, selected ? COLOR_TEXT : COLOR_TEXT_DIM);
         if (!card.native) {
             const char* link = pad.bluetooth ? "Bluetooth" : "USB";
-            draw_text_right(scene, link, fontValue, right, y + 34, 200, COLOR_TEXT);
-            draw_icon(scene, pad.bluetooth ? ICON_BLUETOOTH : ICON_USB, right - scene->GetTextWidth(link, fontValue) - 28, y + 34, COLOR_BLUE_BRIGHT);
+            draw_text_right(scene, link, fontValue, right, y + 28, 200, COLOR_TEXT);
+            draw_icon(scene, pad.bluetooth ? ICON_BLUETOOTH : ICON_USB, right - scene->GetTextWidth(link, fontValue) - 28, y + 28, COLOR_BLUE_BRIGHT);
         }
 
         IconId icon = ICON_OK;
@@ -798,14 +798,14 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
         else if (pad.silent == 2) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Press a button to check it"; }
         else if (pad.slot == 0) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Waiting for a free player"; }
         else if (pad.is_dualsense() && !pad.extended) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Working in Safe mode"; }
-        draw_icon(scene, icon, tx + 12, y + 108, color);
-        draw_text(scene, text, fontValue, tx + 38, y + 108, 420, color);
+        draw_icon(scene, icon, tx + 12, y + 94, color);
+        draw_text(scene, text, fontValue, tx + 38, y + 94, 420, color);
         if (pad.battery >= 0) {
-            draw_text_right(scene, battery_text(pad), fontCardDesc, right, y + 94, 260, COLOR_TEXT);
-            draw_bar(scene, right - 220, y + 116, 220, 10, pad.battery, battery_color(pad.battery));
+            draw_text_right(scene, battery_text(pad), fontCardDesc, right, y + 76, 260, COLOR_TEXT);
+            draw_bar(scene, right - 220, y + 98, 220, 10, pad.battery, battery_color(pad.battery));
         } else if (card.changes > 0) {
             draw_text_right(scene, buttons_changed(card.changes, card.pad.is_generic()),
-                            fontCardDesc, right, y + 108, 260, COLOR_BLUE_BRIGHT);
+                            fontCardDesc, right, y + 94, 260, COLOR_BLUE_BRIGHT);
         }
     }
 
@@ -813,13 +813,22 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
     const bool kbmOn = view.kbm.cfg.enabled != 0, kbmFound = kbm.keyboard || kbm.mouse;
     const char* found = kbm.keyboard && kbm.mouse ? "Mouse and keyboard connected" : kbm.keyboard ? "Only a keyboard connected" : kbm.mouse ? "Only a mouse connected" : "Not connected";
     {
-        int x0 = CONTENT_X, y0 = CONTENT_Y + CONTENT_H - kbmH, cy = y0 + kbmH / 2;
-        draw_card(scene, x0, y0, listW, kbmH, view.kbmSelected);
+        const bool sel = view.line == ControllersView::CONNECT_LINE;
+        int x0 = CONTENT_X, y0 = CONTENT_Y + CONTENT_H - 2 * lineH - GAP, cy = y0 + lineH / 2;
+        draw_card(scene, x0, y0, listW, lineH, sel);
+        draw_circle(scene, x0 + PAD + 32, cy, 28, COLOR_WELL);
+        draw_icon(scene, ICON_BLUETOOTH, x0 + PAD + 32, cy, COLOR_TEXT);
+        draw_text(scene, "Connect by Bluetooth", fontCardTitle, x0 + PAD + 92, cy - 15, 460, COLOR_WHITE);
+        draw_text(scene, "Xbox Series, Xbox One and Elite 2", fontCardDesc, x0 + PAD + 92, cy + 16, 460, sel ? COLOR_TEXT : COLOR_TEXT_DIM);
+    }
+    {
+        int x0 = CONTENT_X, y0 = CONTENT_Y + CONTENT_H - lineH, cy = y0 + lineH / 2;
+        draw_card(scene, x0, y0, listW, lineH, view.line == ControllersView::KBM_LINE);
         draw_circle(scene, x0 + PAD + 32, cy, 28, kbm.slot > 0 ? COLOR_BLUE : COLOR_WELL);
         if (kbm.slot > 0) draw_text_centered(scene, format("P%d", kbm.player), fontCardTitle, x0 + PAD + 32, cy, 50, COLOR_WHITE);
         else draw_icon(scene, ICON_KEYBOARD, x0 + PAD + 32, cy, COLOR_TEXT);
         draw_text(scene, "Mouse and keyboard", fontCardTitle, x0 + PAD + 92, cy - 15, 460, COLOR_WHITE);
-        draw_text(scene, found, fontCardDesc, x0 + PAD + 92, cy + 16, 460, view.kbmSelected ? COLOR_TEXT : COLOR_TEXT_DIM);
+        draw_text(scene, found, fontCardDesc, x0 + PAD + 92, cy + 16, 460, view.line == ControllersView::KBM_LINE ? COLOR_TEXT : COLOR_TEXT_DIM);
         draw_text_right(scene, !kbmOn ? "Off" : kbm.paused ? "Paused" : kbm.slot > 0 ? "Working" : kbm.ready ? "Press a key" : kbm.failed ? "Not working" : kbmFound ? "Starting" : "On", fontValue, x0 + listW - PAD, cy, 200,
                         !kbmOn ? COLOR_TEXT_DIM : kbm.paused || (kbm.slot == 0 && !kbm.ready) ? COLOR_YELLOW : COLOR_GREEN);
     }
@@ -828,9 +837,28 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
     const PadCard* current = view.current();
     Hint hints[6] = { { BTN_L1, BTN_R1, "Tabs", false } };
     int hintCount = 1;
-    if (!view.cards.empty()) hints[hintCount++] = Hint{ BTN_ARROWS, BTN_NONE, "Choose", true };
+    hints[hintCount++] = Hint{ BTN_ARROWS, BTN_NONE, "Choose", true };
 
-    if (view.kbmSelected) {
+    if (view.line == ControllersView::CONNECT_LINE) {
+        int h = 296;
+        draw_card(scene, x, y, w, h);
+        draw_card_title(scene, ICON_BLUETOOTH, "Xbox controllers", x, y, w);
+        draw_paragraph(scene, "For Xbox Series, and for Xbox One and Elite 2 with current software. Next to the DualSense and to the controllers by USB.",
+                       fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_button(scene, BTN_CROSS, x + PAD + 16, y + h - 52);
+        draw_text(scene, "Connect one", fontValue, x + PAD + 52, y + h - 65, w - 2 * PAD - 52, COLOR_WHITE);
+        draw_text(scene, "Only the first time", fontFooter, x + PAD + 52, y + h - 39, w - 2 * PAD - 52, COLOR_TEXT_DIM);
+        y += h + GAP;
+        h = CONTENT_Y + CONTENT_H - y;
+        draw_card(scene, x, y, w, h);
+        draw_card_title(scene, ICON_INFO, "Other controllers", x, y, w);
+        draw_text(scene, "DualSense", fontValue, x + PAD, y + 88, w - 2 * PAD, COLOR_WHITE);
+        draw_paragraph(scene, "In the PS4: Settings > Devices > Bluetooth Devices.", fontCardDesc, x + PAD, y + 120, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_text(scene, "Switch Pro, Joy-Con, first Xbox One S", fontValue, x + PAD, y + 212, w - 2 * PAD, COLOR_WHITE);
+        draw_paragraph(scene, "First choose the brand in Settings > More Bluetooth Controllers of this app, then connect it in the PS4 in the same way.",
+                       fontCardDesc, x + PAD, y + 244, w - 2 * PAD, 30, COLOR_TEXT);
+        hints[hintCount++] = Hint{ BTN_CROSS, BTN_NONE, "Open", true };
+    } else if (view.line == ControllersView::KBM_LINE) {
         struct { const char* label; std::string value; Color color; } details[] = {
             { "Use as a controller", kbmOn ? "On" : "Off", kbmOn ? COLOR_GREEN : COLOR_TEXT_DIM },
             { "Player", kbm.slot > 0 ? format("%d", kbm.player) : std::string("None"), COLOR_WHITE },
@@ -1517,16 +1545,9 @@ void UI::render_diagnostics(Scene2D* scene, const DiagnosticsView& view) {
         draw_paragraph(scene, it.todo, fontCardDesc, x + PAD, y + 306, w - 2 * PAD, 30, COLOR_TEXT);
     }
 
-    // The report, or the search for controllers
+    // The report
     y += h + GAP; h = CONTENT_Y + CONTENT_H - y;
-    if (view.row == DiagnosticsView::CONTROLLERS) {
-        draw_card(scene, x, y, w, h);
-        draw_card_title(scene, ICON_BLUETOOTH, "Newer Xbox controllers", x, y, w);
-        draw_paragraph(scene, "They use Bluetooth Low Energy. See if this PS4 can find one nearby.", fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
-        draw_paragraph(scene, "Only a search: nothing is connected.", fontFooter, x + PAD, y + 166, w - 2 * PAD, 28, COLOR_TEXT_DIM);
-        draw_button(scene, BTN_CROSS, x + PAD + 16, y + h - 44);
-        draw_text(scene, "Open the search", fontValue, x + PAD + 48, y + h - 44, w - 2 * PAD - 48, COLOR_WHITE);
-    } else if (view.reportKb) {
+    if (view.reportKb) {
         draw_panel(scene, x, y, w, h, 14, COLOR_GREEN_CARD, COLOR_GREEN, 2);
         draw_card_title(scene, ICON_OK, format("Report ready, %d KB", view.reportKb), x, y, w);
         draw_text(scene, view.reportPath, fontValue, x + PAD, y + 88, w - 2 * PAD, COLOR_WHITE);
@@ -1541,7 +1562,7 @@ void UI::render_diagnostics(Scene2D* scene, const DiagnosticsView& view) {
         draw_text(scene, "Create the report", fontValue, x + PAD + 48, y + h - 44, w - 2 * PAD - 48, COLOR_WHITE);
     }
     const Hint hints[] = {
-        { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Choose", true }, { BTN_CROSS, BTN_NONE, view.row == DiagnosticsView::CONTROLLERS ? "Search" : "Report", true },
+        { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Choose", true }, { BTN_CROSS, BTN_NONE, "Report", true },
         { BTN_TRIANGLE, BTN_NONE, "Log", true }, { BTN_SQUARE, BTN_NONE, "Check again", false }, { BTN_OPTIONS, BTN_NONE, "Exit", false }
     };
     draw_footer(scene, problems ? ICON_INFO : ICON_OK, problems ? format(problems == 1 ? "%d thing to look at" : "%d things to look at", problems) : std::string("No problems found"),
@@ -1549,27 +1570,28 @@ void UI::render_diagnostics(Scene2D* scene, const DiagnosticsView& view) {
 }
 
 // Why a connection stopped: BLE_ERROR_* in daemon/include/ble_search.h
-static const char* link_problem(int error) {
+static const char ASK_FOR_REPORT[] = " If it happens again, create a report with Square and open an issue on github.com/ChiricoG/OneFamily.";
+
+static std::string link_problem(int error) {
     static const char* const TEXTS[] = {
-        "It stopped. Please create a report and add it to issue #154.",
-        "OneFamily could not get this PS4 ready. If the PS4 stopped before, turn More Bluetooth Controllers off and on in Settings. Otherwise please create a report.",
+        "It stopped.",
+        "OneFamily could not get this PS4 ready. If the PS4 stopped before, turn More Bluetooth Controllers off and on in Settings.",
         "The Bluetooth of the PS4 was busy. Close the Bluetooth page of the PS4 settings, wait a moment and try again.",
         "The controller did not answer. Hold the small button until the Xbox logo blinks fast, keep it near and try again.",
-        "The pairing did not work. Make the controller blink fast and try again. If it stays like this, please create a report for issue #154.",
-        "This PS4 did not accept the model. Please create a report and add it to issue #154.",
+        "The pairing did not work. Make the controller blink fast and try again.",
+        "This PS4 did not accept the model.",
         "Too many controllers. Turn one off, or remove old ones in the PS4: Settings > Devices > Bluetooth Devices.",
-        "It is connected, but no button arrived. Please create a report and add it to issue #154.",
+        "It is connected, but no button arrived.",
         "The connection ended. Make the controller blink fast and try again.",
         "It was stopped."
     };
-    return error == LinkView::NO_PAYLOAD ? "OneFamily did not answer. Go back and press Square to check it again." :
+    return error == LinkView::NO_PAYLOAD ? "OneFamily did not answer. Open Diagnostics and press Square to check it." :
            TEXTS[error > 0 && error < (int)(sizeof(TEXTS) / sizeof(TEXTS[0])) ? error : 0];
 }
 
-void UI::render_link(Scene2D* scene, const DiagnosticsView& view) {
-    const LinkView& v = view.search.link;
+void UI::render_link(Scene2D* scene, const LinkView& v) {
     const bool done = v.step == LinkView::DONE, failed = v.error != 0;
-    draw_page_title(scene, "Connect a Controller", v.name + " by Bluetooth Low Energy. Experimental.", CONTENT_W);
+    draw_page_title(scene, "Connect a Controller", v.name + " by Bluetooth", CONTENT_W);
     static const struct { const char *title, *before, *during, *after, *failed; } STEPS[LinkView::STEPS] = {
         { "Connection", "The PS4 and the controller are paired", "Waiting for the controller", "Paired, and the PS4 accepts the model", "Not connected" },
         { "Saved", "To connect again without pairing", "Saving", "The PS4 remembers it", "The PS4 did not save it" },
@@ -1599,23 +1621,22 @@ void UI::render_link(Scene2D* scene, const DiagnosticsView& view) {
     y += h + GAP; h = CONTENT_Y + CONTENT_H - y;
     draw_panel(scene, x, y, w, h, 14, done ? COLOR_GREEN_CARD : failed ? COLOR_RED_CARD : COLOR_CARD, done ? COLOR_GREEN : failed ? COLOR_RED : COLOR_CARD_BORDER, 2);
     draw_card_title(scene, done ? ICON_OK : failed ? ICON_FAIL : ICON_BLUETOOTH, done ? "It works" : failed ? format("Stopped at step %d", v.step) : std::string("Connecting"), x, y, w);
-    draw_paragraph(scene, done ? (v.unsaved ? "The PS4 did not save it: after you turn it off, connect it again from here. Please create a report." :
-                                   "You can go back and play. Please create a report and add it to issue #154.") :
-        failed ? link_problem(v.error) :
-        "Press some buttons on the other controllers meanwhile: they must keep working.", fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+    draw_paragraph(scene, done ? (v.unsaved ? "You can go back and play. The PS4 did not save it: after you turn it off, connect it again from here." :
+                                   "You can go back and play. Next time, press the Xbox button to turn it on.") :
+        failed ? link_problem(v.error) + (v.needs_report() ? ASK_FOR_REPORT : "") :
+        std::string("Do not turn it off. This takes up to 30 seconds."), fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
     if (v.runs()) draw_bar(scene, x + PAD, y + h - 60, w - 2 * PAD, 12, (v.step - 1) * 100 / LinkView::STEPS, COLOR_BLUE_BRIGHT);
     Hint hints[3]; int n = 0;
     if (failed) hints[n++] = Hint{ BTN_CROSS, BTN_NONE, "Try again", true };
-    if (failed || done) hints[n++] = Hint{ BTN_SQUARE, BTN_NONE, "Report", true };
-    hints[n++] = Hint{ BTN_CIRCLE, BTN_NONE, failed || done ? "Back" : "Cancel", true };
-    draw_footer(scene, ICON_BLUETOOTH, done ? "Connected" : failed ? "Not connected" : "Connecting", "Bluetooth Low Energy", COLOR_TEXT_DIM, hints, n);
+    if (v.needs_report()) hints[n++] = Hint{ BTN_SQUARE, BTN_NONE, "Report", true };
+    hints[n++] = Hint{ BTN_CIRCLE, BTN_NONE, done ? "Done" : failed ? "Back" : "Cancel", true };
+    draw_footer(scene, ICON_BLUETOOTH, done ? "Connected" : failed ? "Not connected" : "Connecting", "Bluetooth", COLOR_TEXT_DIM, hints, n);
 }
 
-void UI::render_search(Scene2D* scene, const DiagnosticsView& view) {
-    const SearchView& v = view.search;
-    if (v.link.step) return render_link(scene, view);
+void UI::render_search(Scene2D* scene, const SearchView& v) {
+    if (v.link.step) return render_link(scene, v.link);
     const bool searching = v.page == SearchView::SEARCHING, finished = v.page == SearchView::FINISHED, no = v.page == SearchView::NOT_POSSIBLE;
-    draw_page_title(scene, "Bluetooth Search", "Finds controllers that use Bluetooth Low Energy, such as the Xbox Series.", CONTENT_W);
+    draw_page_title(scene, "Connect by Bluetooth", "Xbox Series, Xbox One and Elite 2 controllers.", CONTENT_W);
     const int listW = 860, rows = 5, rowH = (CONTENT_H - (rows - 1) * GAP) / rows;
     for (int i = 0; i < rows; i++) {
         int y = CONTENT_Y + i * (rowH + GAP), cy = y + rowH / 2, tx = CONTENT_X + PAD + 88, right = CONTENT_X + listW - PAD;
@@ -1629,7 +1650,7 @@ void UI::render_search(Scene2D* scene, const DiagnosticsView& view) {
         }
         const NearbyPad& p = v.pads[i];
         draw_text(scene, p.name, fontCardTitle, tx, cy - 20, 500, COLOR_WHITE);
-        draw_text(scene, p.note, fontCardDesc, tx, cy + 18, 520, p.known ? COLOR_GREEN : COLOR_TEXT_DIM);
+        draw_text(scene, p.note, fontCardDesc, tx, cy + 18, 520, p.pick ? COLOR_GREEN : COLOR_TEXT_DIM);
         if (!p.signal) continue;
         draw_text_right(scene, p.signal > 2 ? "Strong signal" : p.signal > 1 ? "Good signal" : "Weak signal", fontCardDesc, right, cy - 20, 200, COLOR_TEXT);
         for (int b = 0; b < 3; b++) draw_bar(scene, right - 220 + b * 76, cy + 14, 68, 10, b < p.signal ? 100 : 0, p.signal > 1 ? COLOR_GREEN : COLOR_YELLOW);
@@ -1637,7 +1658,7 @@ void UI::render_search(Scene2D* scene, const DiagnosticsView& view) {
     int x = CONTENT_X + listW + GAP, w = CONTENT_X + CONTENT_W - x, y = CONTENT_Y, h = 400;
     draw_card(scene, x, y, w, h);
     draw_card_title(scene, ICON_INFO, "Before you start", x, y, w);
-    static const char* const steps[3] = { "Update the controller with the Xbox Accessories app on a PC.", "Turn the controller on.",
+    static const char* const steps[3] = { "An older controller needs an update: Xbox Accessories app on a PC.", "Turn the controller on.",
                                           "Hold the small button at the top until the Xbox logo blinks fast." };
     for (int i = 0; i < 3; i++) {
         int cy = y + 116 + i * 96;
@@ -1648,37 +1669,35 @@ void UI::render_search(Scene2D* scene, const DiagnosticsView& view) {
     y += h + GAP; h = CONTENT_Y + CONTENT_H - y;
     int found = (int)v.pads.size();
     const bool pick = v.can_connect();
-    if (finished) draw_panel(scene, x, y, w, h, 14, found ? COLOR_GREEN_CARD : COLOR_CARD, found ? COLOR_GREEN : COLOR_CARD_BORDER, 2); else draw_card(scene, x, y, w, h);
+    if (finished) draw_panel(scene, x, y, w, h, 14, pick ? COLOR_GREEN_CARD : COLOR_CARD, pick ? COLOR_GREEN : COLOR_CARD_BORDER, 2); else draw_card(scene, x, y, w, h);
     if (searching) {
         draw_card_title(scene, ICON_BLUETOOTH, format("Searching, %d seconds left", v.seconds), x, y, w);
         draw_bar(scene, x + PAD, y + 92, w - 2 * PAD, 12, (SearchView::SECONDS - v.seconds) * 100 / SearchView::SECONDS, COLOR_BLUE_BRIGHT);
-        draw_paragraph(scene, !pick ? "Press some buttons on the other controllers meanwhile: they must keep working." :
+        draw_paragraph(scene, !pick ? "The controller appears here as soon as the PS4 finds it. Keep it near." :
             v.otherBrand.empty() ? "You can connect it now. Save and close your game first." :
             "You can connect it now. " + v.otherBrand + " controllers by Bluetooth stop working then. Save and close your game first.", fontCardDesc, x + PAD, y + 144, w - 2 * PAD, 30, COLOR_TEXT);
     } else if (finished) {
-        draw_card_title(scene, found ? ICON_OK : ICON_INFO, found ? (pick ? "Connect it?" : "Not yet possible") : "Nothing found", x, y, w);
-        draw_paragraph(scene, found ? (!pick ? "OneFamily can connect only Xbox controllers for now. Please create a report and add it to issue #154." :
+        draw_card_title(scene, pick ? ICON_OK : ICON_INFO, found ? (pick ? "Connect it?" : "Not supported") : "Nothing found", x, y, w);
+        draw_paragraph(scene, found ? (!pick ? "Only Xbox controllers can be connected here. Try this one with a cable." :
             !v.otherBrand.empty() ? v.otherBrand + " controllers by Bluetooth stop working: only one brand at a time can be used next to the DualSense." :
-            std::string("It will work next to the DualSense. Experimental: if the PS4 stops, OneFamily does not try again until you ask for it.")) : std::string(
-            v.others ? "The search works, but no controller answered. Make it blink fast and try again." :
-            "No device at all answered. Please create a report and add it to issue #154."), fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+            std::string("It works next to the DualSense and to the controllers by USB.")) :
+            std::string("No controller answered. Make it blink fast, keep it near and try again."), fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
         if (pick) draw_paragraph(scene, "Save and close your game first.", fontValue, x + PAD, y + h - 60, w - 2 * PAD, 28, COLOR_YELLOW);
-        else if (v.others) draw_paragraph(scene, format(v.others == 1 ? "%d other device nearby, not shown here and not in the report." : "%d other devices nearby, not shown here and not in the report.", v.others), fontFooter, x + PAD, y + h - 76, w - 2 * PAD, 28, COLOR_TEXT_DIM);
+        else if (v.others) draw_paragraph(scene, format(v.others == 1 ? "%d other Bluetooth device nearby." : "%d other Bluetooth devices nearby.", v.others), fontFooter, x + PAD, y + h - 76, w - 2 * PAD, 28, COLOR_TEXT_DIM);
     } else {
         draw_card_title(scene, no ? ICON_FAIL : ICON_BLUETOOTH, no ? v.title : format("%d seconds", (int)SearchView::SECONDS), x, y, w);
-        draw_paragraph(scene, no ? v.text :
-            v.stopped ? "The PS4 or OneFamily stopped during the last search. You can try again, but it may happen again." :
-            v.untried ? "Nobody has tried it on this firmware yet. If the PS4 stops, OneFamily does not search again until you ask for it." :
-            "Experimental. If the PS4 stops, OneFamily does not search again until you ask for it.", fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_paragraph(scene, no ? v.text + (v.report ? ASK_FOR_REPORT : "") :
+            std::string(v.stopped ? "The PS4 or OneFamily stopped during the last search. You can try again, but it may happen again." :
+            "OneFamily shows the controllers nearby, and you choose the one to connect."), fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
         if (!no) draw_paragraph(scene, "Save and close your game first.", fontValue, x + PAD, y + h - 60, w - 2 * PAD, 28, COLOR_YELLOW);
     }
     Hint hints[4]; int n = 0;
     if (pick) hints[n++] = Hint{ BTN_CROSS, BTN_NONE, "Connect", true };
     if (!no) hints[n++] = Hint{ pick ? BTN_TRIANGLE : BTN_CROSS, BTN_NONE, searching ? "Stop" : finished ? "Search again" : "Search", true };
-    if (finished) hints[n++] = Hint{ BTN_SQUARE, BTN_NONE, "Report", true };
+    if (v.report) hints[n++] = Hint{ BTN_SQUARE, BTN_NONE, "Report", true };
     hints[n++] = Hint{ BTN_CIRCLE, BTN_NONE, "Back", true };
-    draw_footer(scene, ICON_BLUETOOTH, searching ? std::string("Searching") : found ? format(found == 1 ? "%d controller found" : "%d controllers found", found) : std::string("Bluetooth Low Energy"),
-                found ? "Choose one with the D-pad" : "Nothing is connected by itself", COLOR_TEXT_DIM, hints, n);
+    draw_footer(scene, ICON_BLUETOOTH, searching ? std::string("Searching") : found ? format(found == 1 ? "%d controller found" : "%d controllers found", found) : std::string("Xbox by Bluetooth"),
+                found > 1 ? "Choose one with the D-pad" : "Only the first time", COLOR_TEXT_DIM, hints, n);
 }
 
 void UI::render_log(Scene2D* scene, const DiagnosticsView& view) {
@@ -1785,7 +1804,7 @@ void UI::render_info(Scene2D* scene, const PkgUpdater* updater) {
     draw_card(scene, x, y, w, h);
     draw_card_title(scene, ICON_TESTER, "Supported controllers", x, y, w);
     draw_text(scene, "USB: Xbox One, Series X|S and 360, Switch, PS3, Stadia and most generic gamepads", fontCardDesc, textX, y + 82, textW, COLOR_TEXT);
-    draw_text(scene, "Bluetooth: DualSense. Others are experimental, see More Bluetooth Controllers in Settings", fontCardDesc, textX, y + 114, textW, COLOR_TEXT);
+    draw_text(scene, "Bluetooth: DualSense, and Xbox, Switch Pro or Joy-Con. See the Controllers page", fontCardDesc, textX, y + 114, textW, COLOR_TEXT);
     y += h + GAP;
 
     draw_card(scene, x, y, w, h);

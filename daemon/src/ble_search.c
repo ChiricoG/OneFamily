@@ -386,7 +386,6 @@ static void ble_log_result(void) {
     daemon_log(LOG_LEVEL_INFO, "Bluetooth search: %d controllers, %d other devices, %u reports, details of %d devices, %u of %d entries used%s",
                controllers, s_state.others, s_events, data, s_used, BLE_ENTRIES, s_missed ? ", more devices than it can count" : "");
     if (s_table_error || s_read_error) daemon_log(LOG_LEVEL_WARN, "Bluetooth search: reading failed, table %ld, events %ld", s_table_error, s_read_error);
-    int shapes = 0;
     for (int i = 0; i < s_count; ++i) {
         const struct BleDevice *d = &s_devices[i];
         char hex[2 * BLE_ENTRY + 1] = "";
@@ -394,10 +393,6 @@ static void ble_log_result(void) {
             for (int b = 0; b < BLE_ENTRY; ++b) snprintf(hex + 2 * b, 3, "%02X", d->entry[b]);
             daemon_log(LOG_LEVEL_INFO, "  controller: %s, signal %d, %s address, details %s", d->name[0] ? d->name : "no name",
                        d->signal, d->random ? "random" : "public", hex);
-        } else if (d->data && shapes++ < BLE_ENTRIES) {
-            // Nothing that says whose device it is
-            daemon_log(LOG_LEVEL_INFO, "  other device: %d and %d bytes, name of %d characters, input device: %s",
-                       d->length, d->answer_length, (int)strlen(d->name), d->hid ? "yes" : "no");
         }
     }
     if (s_table) daemon_log(LOG_LEVEL_INFO, "  table at +0x%X%s", s_table, s_table == BLE_TABLE ? "" : ", not the place of FW 9.00");

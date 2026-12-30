@@ -9,6 +9,7 @@
 #define private public
 #include "pkg_updater.h"
 #include "diagnostics_page.cpp"
+#include "connect_page.cpp"
 #undef private
 #include "ui.h"
 
@@ -22,6 +23,8 @@ UpdaterState PkgUpdater::get_state() const { return m_state; }
 UpdaterProgress PkgUpdater::get_progress() const { return m_progress; }
 std::string PkgUpdater::get_latest_version() const { return m_latestVersion; }
 std::string PkgUpdater::get_status_message() const { return m_statusMessage; }
+
+void ControllersPage::close_page() {}
 
 // The console around the Diagnostics page
 static long long s_uptime = -1;
@@ -269,7 +272,7 @@ int main(int argc, char** argv) {
     // Mouse and keyboard
     {
     ControllersView m; { PadCard c; c.pad = xbox; c.pad.slot = c.pad.player = 1; m.cards.push_back(c); c = PadCard(); c.native = true; m.cards.push_back(c); }
-    KbmStatus& s = m.status.kbm; s.keyboard = s.mouse = true; m.kbmSelected = true;
+    KbmStatus& s = m.status.kbm; s.keyboard = s.mouse = true; m.line = ControllersView::KBM_LINE;
     SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "kbm_list_off");
     m.page = ControllersView::KBM; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "kbm_off");
     m.dialog = ControllersView::TURN_ON; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "dialog_kbm_on"); m.dialog = ControllersView::NO_DIALOG;
@@ -437,34 +440,31 @@ int main(int argc, char** argv) {
         if (state == 1 || state == 3 || state == 7 || state == 11) { page.view.row = 4; DSHOW(state == 1 ? "diagnostics_nintendo_ready" : state == 3 ? "diagnostics_nintendo_crash" : state == 7 ? "diagnostics_xbox_missing" : "diagnostics_series_ready"); page.view.row = 0; }
     }
     cfg.more_bluetooth = 0;
-    // Search for newer Xbox controllers: every text of the page logic has to fit
+    // Connect by Bluetooth: every text of the page logic has to fit
     {
-        DiagnosticsView v = page.view;
-        #define SSHOW(name) do { ui.render(scene, cfg, TAB_DIAGNOSTICS, 0, 0, pad, tester, NULL, empty, v, &up); finish(scene, name); } while (0)
-        v.log = false; v.reportKb = 0; v.row = DiagnosticsView::CONTROLLERS; SSHOW("diagnostics_controllers");
-        v.search.page = SearchView::READY; SSHOW("search"); v.search.stopped = true; SSHOW("search_stopped"); v.search.stopped = false;
-        v.search.page = SearchView::SEARCHING; SSHOW("search_waiting"); v.search.seconds = 18;
-        v.search.pads.push_back(NearbyPad{ "Xbox Wireless Controller", "Xbox, OneFamily can connect it", 1, 3, true }); SSHOW("search_running");
-        v.search.pads.push_back(NearbyPad{ "Unknown controller", "It did not tell its name", 0, 1, false }); v.search.page = SearchView::FINISHED; v.search.others = 6; SSHOW("search_found");
-        { SearchView keep = v.search;
-          v.search.otherBrand = "Nintendo"; SSHOW("search_other_brand"); v.search.otherBrand = "Older Xbox One"; SSHOW("search_other_brand2"); v.search.otherBrand.clear(); v.search.row = 1; SSHOW("search_not_xbox"); v.search.row = 0;
-          v.search.page = SearchView::SEARCHING; SSHOW("search_running_pick"); v.search.otherBrand = "Older Xbox One"; SSHOW("search_running_brand"); v.search.otherBrand.clear(); v.search.page = SearchView::FINISHED;
-          LinkView& l = v.search.link; l.name = "Xbox Wireless Controller"; l.seconds = 28;
-          for (l.step = 1; l.step <= 4; l.step++) SSHOW(("link_step" + std::to_string(l.step)).c_str());
-          l.step = 4; l.player = 2; SSHOW("link_done"); l.unsaved = true; SSHOW("link_done_unsaved");
-          for (int i = 1; i <= 10; i++) { l.step = i == 7 || i == 8 ? 3 : 1; l.error = i == 10 ? (int)LinkView::NO_PAYLOAD : i; SSHOW(("link_failed" + std::to_string(i)).c_str()); }
-          v.search = keep; }
-        v.search.others = 1; for (int i = 0; i < 3; i++) v.search.pads.push_back(NearbyPad{ "8BitDo Ultimate Wireless Gamepad", "Answers to this PS4", 0, i, true }); SSHOW("search_full");
-        v.search.pads.clear(); SSHOW("search_nothing"); v.search.others = 0; SSHOW("search_nobody");
-        HealthReport on; ControllersView c; c.status.ble_state = 0;
-        { DiagnosticsPage p; p.view = v; p.view.search = SearchView(); p.firmware = 0x1352; on.state = HEALTH_RUNNING;
-          p.update_search(0, c, cfg, on); assert(p.view.search.page == SearchView::READY && p.view.search.untried); v.search = p.view.search; SSHOW("search_untried"); }
+        ControllersView v; SearchView& s = v.search;
+        #define SSHOW(name) do { ui.render(scene, cfg, TAB_CONTROLLERS, 0, 0, pad, tester, NULL, v, page.view, &up); finish(scene, name); } while (0)
+        v.line = ControllersView::CONNECT_LINE; SSHOW("connect_line"); v.page = ControllersView::CONNECT;
+        s.page = SearchView::READY; SSHOW("search"); s.stopped = true; SSHOW("search_stopped"); s.stopped = false;
+        s.page = SearchView::SEARCHING; SSHOW("search_waiting"); s.seconds = 18;
+        s.pads.push_back(NearbyPad{ "Xbox Wireless Controller", "Ready to connect", 1, 3 }); SSHOW("search_running");
+        s.otherBrand = "Older Xbox One"; SSHOW("search_running_brand"); s.otherBrand.clear();
+        s.pads.push_back(NearbyPad{ "Unknown controller", "Cannot be connected by Bluetooth", 0, 1 }); s.page = SearchView::FINISHED; s.others = 6; SSHOW("search_found");
+        s.otherBrand = "Nintendo"; SSHOW("search_other_brand"); s.otherBrand = "Older Xbox One"; SSHOW("search_other_brand2"); s.otherBrand.clear(); s.row = 1; SSHOW("search_not_xbox"); s.row = 0;
+        LinkView& l = s.link; l.name = "Xbox Wireless Controller"; l.seconds = 28;
+        for (l.step = 1; l.step <= 4; l.step++) SSHOW(("link_step" + std::to_string(l.step)).c_str());
+        l.step = 4; l.player = 2; SSHOW("link_done"); l.unsaved = true; SSHOW("link_done_unsaved");
+        for (int i = 1; i <= 10; i++) { l.step = i == 7 || i == 8 ? 3 : 1; l.error = i == 10 ? (int)LinkView::NO_PAYLOAD : i; SSHOW(("link_failed" + std::to_string(i)).c_str()); }
+        s.link = LinkView();
+        s.others = 1; for (int i = 0; i < 3; i++) s.pads.push_back(NearbyPad{ "8BitDo Ultimate Wireless Gamepad", "Cannot be connected by Bluetooth", 0, i }); SSHOW("search_full");
+        s.pads.clear(); SSHOW("search_nothing"); s.others = 0; SSHOW("search_nobody");
+        ConfigManager config;
         for (int i = 0; i < 9; i++) {
-            DiagnosticsPage p; p.view = v; p.view.search = SearchView(); p.firmware = i == 1 ? 0x0852 : 0x0900;
-            on.state = i == 0 ? HEALTH_STOPPED : HEALTH_RUNNING; c.status.ble_state = i == 2 ? -1 : 0; c.status.ble_id = 0;
-            p.update_search(0, c, cfg, on);
-            if (i > 2) { p.update_search(ORBIS_PAD_BUTTON_CROSS, c, cfg, on); c.status.ble_state = i; c.status.ble_id = i < 7 ? 1 : 0; for (int f = 0; f < 302; f++) p.update_search(0, c, cfg, on); }
-            assert(p.view.search.page == SearchView::NOT_POSSIBLE); v.search = p.view.search; SSHOW("search_not_possible");
+            ControllersPage p; HidStatus& st = p.view.status; p.payloadRuns = i != 0;
+            st.fw_bcd = i == 1 ? 0x0852 : 0x0900; st.ble_state = i == 2 ? -1 : 0; st.ble_id = 0;
+            p.open_connect(cfg);
+            if (i > 2) { p.update_connect(ORBIS_PAD_BUTTON_CROSS, config); st.ble_state = i; st.ble_id = i < 7 ? 1 : 0; for (int f = 0; f < 302; f++) p.update_connect(0, config); }
+            assert(p.view.search.page == SearchView::NOT_POSSIBLE && p.view.search.report == (i >= 5 && i < 7)); s = p.view.search; SSHOW("search_not_possible");
         }
     }
     page.checking = true; page.view.logPath.clear(); ALL_ROWS(); page.shownFrames = 1; ALL_ROWS();

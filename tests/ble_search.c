@@ -194,7 +194,7 @@ int main(int argc, char **argv) {
         static const char *const SECRET[] = { "Gianni", "Anna", "5CBA37", "C3B2A1", "45DE12", "785634", "5A1122", "554433", "A0B1C2", "F5E4D3", "112233", "CCBBAA", "A0AB51" };
         for (unsigned i = 0; i < sizeof SECRET / sizeof *SECRET; i++) assert(!strstr(all_log, SECRET[i]));
         assert(strstr(all_log, "2 controllers, 4 other devices, 8 reports, details of 5 devices") && strstr(all_log, "controller: Xbox Wireless Controller, signal -55, public address"));
-        assert(strstr(all_log, "C403") && strstr(all_log, "1218") && strstr(all_log, "other device: 9 and 16 bytes, name of 14 characters, input device: no"));
+        assert(strstr(all_log, "C403") && strstr(all_log, "1218") && !strstr(all_log, "other device:"));
 
         // Again: the old list is gone. Stop from the app
         ask("8 start\n", 0); assert(st().state == BLE_SEARCHING && st().id == 8 && !st().count && !st().others && scan_on == 2);

@@ -367,7 +367,7 @@ static DiagItem check_controllers(const ControllersView& view, int moreBluetooth
                             "Create a report. To try again, turn More Bluetooth Controllers off and on in Settings.");
         case 0: case 4: return item(T, DIAG_NOTE, onlyUsb, brand + " by Bluetooth could not be turned on.", "Restart the PS4. If it stays like this, create a report.");
         case 1: if (names.empty() && moreBluetooth == 4) return item(T, DIAG_OFF, "None", brand + " by Bluetooth is ready. A controller that was connected before needs only the Xbox button.",
-                            "The first time: press Cross here and search.");
+                            "The first time: Controllers > Connect by Bluetooth.");
                 if (names.empty()) return item(T, DIAG_OFF, "None", brand + " by Bluetooth is ready.",
                             "Hold the pairing button of the controller, then choose it in the PS4: Settings > Devices > Bluetooth Devices.");
         default: break;
@@ -521,150 +521,15 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const Hea
 // =============================================================================
 // Page
 // =============================================================================
-// =============================================================================
-// Search for Bluetooth Low Energy controllers
-// =============================================================================
-
-static void not_possible(SearchView& v, const std::string& title, const std::string& text) {
-    v.page = SearchView::NOT_POSSIBLE;
-    v.title = title;
-    v.text = text;
-}
-
-void DiagnosticsPage::show_nearby(const HidStatus& st) {
-    SearchView& v = view.search;
-    v.pads.clear();
-    v.row = chosen < 0 && -chosen <= (int)st.ble_pads.size() ? -chosen - 1 : 0;
-    for (size_t i = 0; i < st.ble_pads.size(); i++) {
-        const std::string& name = st.ble_pads[i].name;
-        const int pick = st.ble_pads[i].pick;
-        NearbyPad pad = { name.empty() ? "Unknown controller" : name, name.empty() ? "It did not tell its name" :
-                          pick ? "Xbox, OneFamily can connect it" : "Answers to this PS4", pick, st.ble_pads[i].signal, !name.empty() };
-        v.pads.push_back(pad);
-        // The list can grow above the one that the user selected. Before that: the first one that can be connected
-        if (pick && (chosen ? pick == chosen : !v.can_connect())) v.row = (int)i;
-    }
-}
-
-void DiagnosticsPage::connect(const HidStatus& st, int moreBluetooth) {
-    SearchView& v = view.search;
-    if (!v.can_connect()) return;
-    chosen = v.pads[v.row].pick;
-    v.link = LinkView();
-    v.link.step = 1;
-    v.link.name = v.pads[v.row].name;
-    v.page = SearchView::FINISHED; // the payload ends the search
-    wantsXbox = moreBluetooth != 4;
-    searchId = st.ble_id + 1;
-    searchFrames = 0;
-    ask_for_connection(searchId, chosen);
-}
-
-static const int ANSWER_FRAMES = 300;
-
-std::string DiagnosticsPage::update_link(uint32_t pressed, const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health) {
-    const HidStatus& st = controllers.status;
-    LinkView& v = view.search.link;
-    if (v.runs()) {
-        searchFrames++;
-        if (st.ble_id == searchId && st.ble_link > 0) {
-            v.step = st.ble_link > LinkView::DONE ? (int)LinkView::DONE : st.ble_link;
-            v.error = st.ble_link_error;
-            v.unsaved = st.ble_unsaved;
-            v.seconds = st.ble_seconds;
-            v.player = st.ble_player;
-        } else if (health.state != HEALTH_RUNNING || searchFrames > ANSWER_FRAMES) {
-            v.error = LinkView::NO_PAYLOAD;
-        }
-    }
-    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
-        if (v.runs()) ask_for_search(searchId, false);
-        v = LinkView();
-        searchId = 0;
-    } else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && v.error) {
-        connect(st, cfg.more_bluetooth);
-    } else if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && !v.runs()) {
-        read_files();
-        read_log();
-        return write_report(controllers, health) ? "Report ready: " + view.reportPath : "The report could not be saved in /data/onefamily";
-    }
-    return "";
-}
-
-// The payload searches, and only when it is asked. States: daemon/include/ble_search.h
-std::string DiagnosticsPage::update_search(uint32_t pressed, const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health) {
-    const HidStatus& st = controllers.status;
-    const uint32_t fw = firmware ? firmware : st.fw_bcd;
-    SearchView& v = view.search;
-    v.untried = fw != 0x0900;
-    if (v.link.step) return update_link(pressed, controllers, cfg, health);
-    v.otherBrand = cfg.more_bluetooth == 1 || cfg.more_bluetooth == 2 ? "Nintendo" : cfg.more_bluetooth == 3 ? "Older Xbox One" : "";
-
-    if (v.page == SearchView::CLOSED) {
-        v = SearchView();
-        v.untried = fw != 0x0900;
-        v.page = SearchView::READY;
-        v.stopped = st.ble_stopped;
-        searchId = 0;
-        if (health.state != HEALTH_RUNNING) not_possible(v, "OneFamily is not running", "Go back and choose the first line to see what to do.");
-        else if (fw && fw < 0x0900) not_possible(v, "Not on this PS4", "The search needs firmware 9.00 or later. This PS4 has " + firmware_name(fw) + ". Nothing was changed.");
-        else if (st.ble_state < 0) not_possible(v, "Not with this version", "The OneFamily that runs now cannot search. Restart the PS4 after an update.");
-        return "";
-    }
-
-    if (v.page == SearchView::SEARCHING && searchId) {
-        searchFrames++;
-        if (st.ble_id == searchId) {
-            v.seconds = st.ble_state == 1 ? st.ble_seconds : 0;
-            v.others = st.ble_others;
-            show_nearby(st);
-            if (st.ble_state == 2) v.page = SearchView::FINISHED;
-            else if (st.ble_state == 3) not_possible(v, "Not on this PS4", "The search needs firmware 9.00 or later. Nothing was changed.");
-            else if (st.ble_state == 4) not_possible(v, "Not on this PS4", "The Bluetooth chip of this PS4 says that it has no Low Energy, so it cannot find these controllers. Nothing was changed.");
-            else if (st.ble_state == 5) not_possible(v, "Not on this PS4", "OneFamily did not find what it needs in the system of this PS4. Nothing was changed. Please create a report and add it to issue #154.");
-            else if (st.ble_state != 1) not_possible(v, "It did not start", "Restart the PS4 and try again. If it stays like this, create a report and add it to issue #154.");
-        } else if (health.state != HEALTH_RUNNING || searchFrames > ANSWER_FRAMES) {
-            not_possible(v, "No answer", "OneFamily did not answer. Go back and press Square to check it again.");
-        }
-        if (v.page != SearchView::SEARCHING) searchId = 0;
-    }
-
-    const bool searching = v.page == SearchView::SEARCHING, pick = v.can_connect();
-    pickFrames = pick ? pickFrames + 1 : 0;
-    const int step = ((pressed & ORBIS_PAD_BUTTON_DOWN) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_UP) ? 1 : 0);
-    if (step && v.row + step >= 0 && v.row + step < (int)v.pads.size()) {
-        v.row += step;
-        chosen = v.pads[v.row].pick ? v.pads[v.row].pick : -v.row - 1;
-        return "";
-    }
-    // Who wanted to press "Stop" when the controller appeared does not connect it
-    if ((pressed & ORBIS_PAD_BUTTON_CROSS) && pick) {
-        if (!searching || pickFrames > 45) connect(st, cfg.more_bluetooth);
-        return "";
-    }
-    if (pick && (pressed & ORBIS_PAD_BUTTON_TRIANGLE)) pressed = ORBIS_PAD_BUTTON_CROSS;
-    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
-        if (searching) ask_for_search(searchId, false);
-        v = SearchView();
-        searchId = 0;
-    } else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && searching) {
-        ask_for_search(searchId, false);
-        if (st.ble_id != searchId) { // not even started
-            v.page = SearchView::READY;
-            searchId = 0;
-        }
-    } else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && v.page != SearchView::NOT_POSSIBLE) {
-        v = SearchView();
-        v.page = SearchView::SEARCHING;
-        searchId = st.ble_id + 1;
-        searchFrames = pickFrames = chosen = 0;
-        ask_for_search(searchId, true);
-    } else if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && v.page == SearchView::FINISHED) {
-        read_files();
-        read_log();
-        return write_report(controllers, health) ? "Report ready: " + view.reportPath : "The report could not be saved in /data/onefamily";
-    }
-    return "";
+std::string DiagnosticsPage::create_report(const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health) {
+    read_files();
+    read_log();
+    build(controllers, cfg, health);
+    const bool ok = write_report(controllers, health);
+    const std::string text = ok ? "Report ready: " + view.reportPath : "The report could not be saved in /data/onefamily";
+    shownFrames = 1;
+    stop();
+    return text;
 }
 
 bool DiagnosticsPage::step(HealthReport& health) {
@@ -691,7 +556,6 @@ std::string DiagnosticsPage::update(uint32_t pressed, uint32_t held, const Contr
         update_log(pressed, held);
         return "";
     }
-    if (view.search.page != SearchView::CLOSED) return update_search(pressed, controllers, cfg, health);
     if (shownFrames == 0) read_files();
     if (++shownFrames == LOG_DELAY) read_log();
     // The controllers can change while the page is open
@@ -713,8 +577,6 @@ std::string DiagnosticsPage::update(uint32_t pressed, uint32_t held, const Contr
         view.problemsOnly = false;
         logShift = heldFrames = 0;
         show_lines((int)allLines.size());
-    } else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && !checking && view.row == DiagnosticsView::CONTROLLERS) {
-        update_search(0, controllers, cfg, health);
     } else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && !checking) {
         read_files();
         read_log();

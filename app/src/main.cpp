@@ -523,17 +523,13 @@ int main() {
             }
         } else if (currentTabId == TAB_CONTROLLERS) {
             std::string message = controllers.update(justPressed, input, tester.leaveFrames, configMgr);
+            if (controllers.take_wants_report()) message = diagnostics.create_report(controllers.view, cfg, health);
             if (!message.empty()) {
                 toastText = message;
                 toastFrames = 180;
             }
         } else if (currentTabId == TAB_DIAGNOSTICS) {
             std::string message = diagnostics.update(justPressed, input.held, controllers.view, cfg, health);
-            if (diagnostics.take_wants_xbox()) {
-                cfg.more_bluetooth = 4;
-                configMgr.save();
-                notify_daemon_reload();
-            }
             if (!message.empty()) {
                 toastText = message;
                 toastFrames = 180;

@@ -4,9 +4,23 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [v1.3.2-beta1] - Pre-release (2026-12-30)
 
-> Settings for the original DualShock 4, mouse and keyboard, extra buttons, sticks of generic gamepads, Switch Pro, Joy-Con and Xbox One S by Bluetooth, the DualSense below firmware 9.00, and a Diagnostics page. Not tested on a console yet: please report how it works, with your firmware and the name of the game.
+> Xbox, Switch Pro and Joy-Con controllers by Bluetooth, settings for the original DualShock 4, mouse and keyboard, extra buttons, the DualSense below firmware 9.00, and a Diagnostics page.
+>
+> This is a beta: the functions are complete, but checked only with simulated controllers. If something does not work, open an issue with the report of the Companion App (Diagnostics > Cross).
 
 ### Added
+- **Xbox Controllers by Bluetooth**: Xbox Series, Xbox One and Elite 2 connect to the PS4 without a cable or adapter, also together with a DualSense. For firmware 9.00 and later (thanks to @MaCHeaMaRoBi for the analysis of the kernel and the tests).
+  - **Connect by Bluetooth**: A new line of the Controllers page. It finds the controllers nearby, connects the one you choose and shows each step, or why it stopped and what to do.
+  - **Only the first time**: After that, the Xbox button is enough while OneFamily is running.
+  - **What works**: Buttons, sticks, triggers, vibration, and a function for the Share button. No battery level.
+  - **How**: These controllers use Bluetooth Low Energy. The PS4 connects them with its own Bluetooth driver. OneFamily makes the kernel accept the model in six places, only if exactly those six are found, and puts them back when it closes.
+  - **Older Xbox One S**: With its first software it uses the other kind of Bluetooth: choose "Xbox One" in More Bluetooth Controllers and connect it in the PS4 settings. Also for controllers that connect as one.
+  - **Privacy**: Phones and other devices nearby are only counted. Their names and addresses are never shown or written.
+- **Switch Pro and Joy-Con by Bluetooth**: Settings > More Bluetooth Controllers > Nintendo, then connect the controller in the PS4 settings.
+  - **Joy-Con**: As on the Nintendo Switch, L + R joins the left and the right one, SL + SR uses one sideways. The PS4 asks who uses the controller only after this choice.
+  - **Buttons and sticks first**: Then OneFamily asks for motion sensors and vibration. If the PS4 does not let these larger messages through, it goes back to buttons and sticks. "Nintendo, Simple" does not ask.
+  - **Below 9.00**: Only where the DualSense works too, without motion and vibration.
+- **For Both**: One brand at a time, next to the DualSense and to controllers by USB. The kernel is changed only if every place is found, and put back when OneFamily closes. Changed buttons, layout, deadzone and shortcuts are the same as by USB. If the PS4 stops right after the change or a connection, the brand stays off until you turn it off and on.
 - **Original DualShock 4, Only in Games**: Until now OneFamily left this controller to the PS4. A new GoldHEN plugin, `onefamily_dualshock4.prx`, changes what games get from it. **Off by default**: Companion App > Controllers > DualShock 4 > Triangle > Changes in Games, with plugins on in the GoldHEN settings, then restart the game.
   - **Buttons**: Move a button, or set it to None, for example when R2 is broken and is pressed by itself. PS and Share belong to the PS4 and cannot be changed.
   - **Deadzones and vibration**: Separate deadzones for the left stick, right stick, L2 and R2, and less or no vibration.
@@ -31,31 +45,14 @@ All notable changes to the OneFamily project are documented in this file.
   - **Report**: Cross writes `/data/onefamily/report.txt`, one file to attach to an issue: checks, settings, changed buttons and logs. The names of the PS4 users and the Bluetooth addresses are hidden.
   - **Log**: Triangle shows it on the TV, all lines or only the problems.
 - **DualSense by Bluetooth on More Firmwares**: On a firmware without a table of addresses, OneFamily searches the five places of the kernel that accept the DualSense, by the distances between them that are the same from 9.00 to 14.02. Until now it did this only from 9.00 on.
-  - **Below 9.00, experimental**: Buttons, sticks and triggers only (Safe mode). Nobody has seen these places on a kernel from 5.00 to 8.52, so they may not be there: then nothing is changed, the log and the Diagnostics page say it, and USB controllers work as before. The kernel is read in a way that returns an error instead of stopping the console. The old explanation of the crash on 5.05 (v1.2.2: the kernel code ends at 4.5 MB) was wrong, and its cause is not known (#28).
+  - **Below 9.00**: Buttons, sticks and triggers only (Safe mode). The places may not be there on these firmwares: then nothing is changed, the log and the Diagnostics page say it, and USB controllers work as before. The kernel is read in a way that returns an error instead of stopping the console. The old explanation of the crash on 5.05 (v1.2.2: the kernel code ends at 4.5 MB) was wrong, and its cause is not known (#28).
   - **Safer from 9.00 on**: The kernel is changed only if all five places, each with its product, are where they are expected. Before, the nearest one was taken. OneFamily no longer calls two functions of the kernel at an estimated address, which is wrong on 9.00.
   - **Crash guard**: If the PS4 stops in the first 30 seconds, the next start is without Bluetooth, and the one after tries once more. After a second time it stays off for this version. Only for the first start of each version.
   - **Turn it off**: `dualsense_search = 0` in `/data/onefamily/onefamily.ini`. Firmwares with a table (9.00, 11.00, 12.50, 13.02, 13.50, 13.52, 14.00, 14.02) do not use the search.
-- **DualSense in Extended Mode on 10.01**: Vibration, motion sensors, touchpad, lights and adaptive triggers, without choosing the experimental mode ([#107](https://github.com/ChiricoG/OneFamily/issues/107)).
+- **DualSense in Extended Mode on 10.01**: Vibration, motion sensors, touchpad, lights and adaptive triggers ([#107](https://github.com/ChiricoG/OneFamily/issues/107)).
   - **How**: The address was used on a console by [AnyzBluetooth](https://github.com/z330/AnyzBluetooth) of @z330. OneFamily uses it only if the kernel code of your PS4 gives the same one, otherwise the DualSense stays in Safe Mode.
-  - **Crash guard**: Nobody has tried it with OneFamily yet. If the PS4 stops while the mode starts, the next start uses Safe Mode, until you select Safe Mode and then Extended.
-- **More Bluetooth Controllers, Experimental**: Switch Pro, Joy-Con and Xbox One S connect to the PS4 without a cable, also together with a DualSense. **Off by default**: Companion App > Settings > More Bluetooth Controllers, one brand at a time (#154, thanks to @MaCHeaMaRoBi for the check on a console).
-  - **How**: The kernel accepts a second type of controller next to the one that OneFamily gives to the DualSense. It is changed only if it is found beside all five places of the DualSense, and put back when OneFamily closes. The DualSense and USB controllers work as before in every case.
-  - **Joy-Con**: As on the Nintendo Switch, L + R joins the left and the right one, SL + SR uses one sideways. The PS4 asks who uses the controller only after this choice.
-  - **Xbox One S**: Buttons, sticks, triggers and vibration. Only with older software: newer software uses Bluetooth Low Energy, like the Xbox Series. Also for controllers that connect as an Xbox One S.
-  - **Nintendo, buttons and sticks first**: Then OneFamily asks for motion sensors and vibration. If the PS4 does not let these larger messages through, it goes back to buttons and sticks. "Nintendo, Simple" does not ask.
-  - **Below 9.00**: It is searched there too, next to what the DualSense needs. No motion and no vibration.
-  - **Diagnostics**: The Controllers check says if it is ready and how to pair the controller, or why it is off.
-  - **Same settings as by USB**: Changed buttons, Switch layout, deadzone and shortcuts. The Buttons page shows the real names also for a Joy-Con sideways.
-  - **Crash guard**: If the PS4 stops in the 30 seconds after the change or after a connection, the brand stays off until you turn it off and on.
+  - **Crash guard**: If the PS4 stops while the mode starts, the next start uses Safe Mode, until you select Safe Mode and then Extended.
 - **DualSense on 13.52**: One more place of the kernel compares the product of the controller, and OneFamily did not know it on this firmware. Now it is changed too, only if the comparison is there. It may help a DualSense that was already connected when OneFamily starts.
-- **Xbox Series by Bluetooth, Experimental**: Finds and connects controllers that use Bluetooth Low Energy: Xbox Series, and Xbox One and Elite 2 with software 5 or later. For firmware 9.00 and later. The search was tried on a console with 9.00, **the connection has never been tried with a real controller**. Companion App > Diagnostics > Controllers > Cross (#154, thanks to @MaCHeaMaRoBi for the analysis of the kernel and the test).
-  - **How**: The PS4 searches, pairs and connects with its own Bluetooth driver. OneFamily asks for it, and makes the kernel accept the model in six places, only if exactly those six are found. They are put back when OneFamily closes.
-  - **Only when you ask**: The search lasts 30 seconds, or less with Stop. Then you choose the controller, and the page shows each step, or why it stopped. After that the PS4 connects a saved controller by itself.
-  - **One brand at a time**: "Xbox Series" is a new choice of More Bluetooth Controllers. The app selects it when you connect one.
-  - **Buttons**: Buttons, sticks, triggers, vibration, and the Share button in the Buttons page. No battery level.
-  - **Careful**: If the PS4 stops, it stays off until you ask again. An old pairing of this controller is removed only if the first try is refused.
-  - **Privacy**: Phones, watches and other devices nearby are only counted. Their names and addresses are never shown or written.
-- **Bluetooth Check**: Create the empty file `/data/onefamily/bluetooth.check` and the log shows if the Bluetooth chip supports Low Energy, and if the kernel has room for a second type of controller next to the DualSense. It only reads. For the work on other Bluetooth controllers (#154).
 - **Motion Sensors Without Drift**: When a controller lies still for 2 seconds, OneFamily measures the error of its gyroscope and removes it, so the aim no longer moves by itself. For the DualSense in Extended mode, the Switch Pro Controller and third-party PS4 controllers. A line with `motion drift corrected` in the log shows the values.
 
 ### Fixed
@@ -65,7 +62,7 @@ All notable changes to the OneFamily project are documented in this file.
 - **Windows Build**: `build_app.ps1` did not compile `health.cpp`, so the Companion App could not be linked.
 
 ### Known Limits
-- **More Bluetooth Controllers**: Not tested on a console. The PS4 may not show the controller in its list, or may refuse it. Xbox Series controllers do not work by Bluetooth: they can only be searched for. One Joy-Con sideways has no D-pad, right stick, Share, touchpad and R3.
+- **Bluetooth**: One brand at a time next to the DualSense. Xbox controllers need firmware 9.00 or later. One Joy-Con sideways has no D-pad, right stick, Share, touchpad and R3.
 - **DualSense Edge**: The PS4 still refuses it over Bluetooth (`0x802F3701` in the log), so it does not work. The README and earlier notes said that it did, which was wrong. Its back and Fn buttons are ready for when it can connect.
 - **DualShock 4 in games only**: On the home screen, in the PS4 menus and in the Companion App the controller stays as it is.
 - **Extra buttons**: Not in Safe mode of the DualSense, where the controller does not send them. The paddles of the Xbox Elite controllers are not supported.

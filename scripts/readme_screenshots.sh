@@ -29,6 +29,8 @@ info_uptodate 07_info_tab
 dualsense_single 08_dualsense_tab
 health_not_started 09_not_running
 controllers_dualsense 10_controllers
+search_running 14_connect_bluetooth
+link_done 15_connected
 ds4_all_users 11_dualshock4_tab
 diagnostics_problems 12_diagnostics
 kbm_test 13_mouse_keyboard

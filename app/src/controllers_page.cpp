@@ -40,6 +40,7 @@ void send_vibe_to_daemon(uint8_t large, uint8_t small, uint8_t slot) {
 // =============================================================================
 void ControllersPage::poll(int connectedPads, bool running) {
     HidStatus fresh;
+    payloadRuns = running;
     if (!running) {
         view.status = HidStatus(); // the file of an earlier start
     } else if (HidStatus::read(fresh)) {
@@ -60,7 +61,7 @@ void ControllersPage::poll(int connectedPads, bool running) {
     rebuild_cards(native > shown && extraPads < 4 ? shown : native);
 
     // The controller of the open page went away
-    bool found = view.page == ControllersView::LIST || is_kbm();
+    bool found = view.page == ControllersView::LIST || view.page == ControllersView::CONNECT || is_kbm();
     for (size_t i = 0; i < view.cards.size() && !found; i++) {
         const PadCard& card = view.cards[i];
         if (view.page == ControllersView::DUALSHOCK || is_ds4_buttons()) found = card.native;
@@ -168,7 +169,8 @@ std::string ControllersPage::update(uint32_t pressed, PadInput& input, int& leav
     if (findFrames > 0 && --findFrames == 0) vibrate(0, false);
 
     std::string result;
-    if (view.page == ControllersView::LIST) result = update_list(pressed);
+    if (view.page == ControllersView::LIST) result = update_list(pressed, config.getConfig());
+    else if (view.page == ControllersView::CONNECT) update_connect(pressed, config);
     else if (is_kbm()) result = view.dialog != ControllersView::NO_DIALOG ? update_kbm_dialog(pressed) : update_kbm(pressed, input, leaveFrames);
     else if (view.page == ControllersView::DUALSENSE) result = update_dualsense(pressed, config);
     else if (view.page == ControllersView::DUALSHOCK) result = view.dialog != ControllersView::NO_DIALOG ? update_ds4_dialog(pressed) : update_dualshock(pressed);
@@ -178,21 +180,23 @@ std::string ControllersPage::update(uint32_t pressed, PadInput& input, int& leav
     return result.empty() ? message : result;
 }
 
-std::string ControllersPage::update_list(uint32_t pressed) {
-    int count = (int)view.cards.size(), lines = count + 1, line = view.kbmSelected ? count : view.selected;
+std::string ControllersPage::update_list(uint32_t pressed, const AppConfig& cfg) {
+    int count = (int)view.cards.size(), lines = count + 2, line = view.line == ControllersView::PADS && count ? view.selected : count + (view.line == ControllersView::KBM_LINE);
     if (pressed & ORBIS_PAD_BUTTON_UP) line = (line + lines - 1) % lines;
     if (pressed & ORBIS_PAD_BUTTON_DOWN) line = (line + 1) % lines;
     if (pressed & PAD_VERTICAL) {
-        view.kbmSelected = line == count;
-        if (!view.kbmSelected) view.selected = line;
+        view.line = line < count ? ControllersView::PADS : line == count ? ControllersView::CONNECT_LINE : ControllersView::KBM_LINE;
+        if (line < count) view.selected = line;
     }
-    if (view.kbmSelected && (pressed & ORBIS_PAD_BUTTON_CROSS)) {
+    if (view.line == ControllersView::CONNECT_LINE && (pressed & ORBIS_PAD_BUTTON_CROSS)) {
+        open_connect(cfg);
+    } else if (view.line == ControllersView::KBM_LINE && (pressed & ORBIS_PAD_BUTTON_CROSS)) {
         load_kbm();
         view.kbm.card = 0;
         view.testMode = false;
         view.page = ControllersView::KBM;
     }
-    if (view.kbmSelected || count == 0) return "";
+    if (view.line != ControllersView::PADS || count == 0) return "";
 
     const PadCard card = *view.current();
     if (card.native) {

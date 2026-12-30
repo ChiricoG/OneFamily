@@ -93,10 +93,6 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 `pairing_test.c` checks the pairing test of the same problem on a code image laid out like the FW 9.00 disassembly of Issue #154: only the four bytes of the jump change, they are restored, and any other code is refused. Build it like `bthid_context.c`, with `daemon/src/translator.c`.
 
-## Bluetooth check host test (Issue #154)
-
-`bluetooth_check.c` checks the read-only Bluetooth check: it runs once for each request file, finds the second entry of the allowlist on a code image with the places of FW 9.00, reads the Low Energy bit of the chip, and does not show bytes that are not the features of a chip. Build it like `bthid_context.c`, with `daemon/src/translator.c`. It cannot tell what a real console answers.
-
 ## Bluetooth Low Energy controllers host test (Issue #154)
 
 `ble_search.c` runs the search and the connection with a simulated `/dev/bt` that has the commands, events and errors of FW 9.00.
@@ -141,7 +137,7 @@ On a console, check that Square makes the right controller vibrate with two cont
 ```sh
 g++ -std=c++14 -g -w -fsanitize=address,undefined -DGRAPHICS_USES_FONT -Itests/host -Iapp/src -Iapp/src/common -Iinclude \
     $(pkg-config --cflags freetype2) tests/app_input.cpp app/src/config_manager.cpp app/src/hid_profile.cpp \
-    app/src/controllers_page.cpp app/src/kbm_page.cpp app/src/diagnostics_page.cpp -o /tmp/onefamily-input
+    app/src/controllers_page.cpp app/src/kbm_page.cpp app/src/connect_page.cpp app/src/diagnostics_page.cpp -o /tmp/onefamily-input
 ASAN_OPTIONS=detect_leaks=0 /tmp/onefamily-input
 ```
 

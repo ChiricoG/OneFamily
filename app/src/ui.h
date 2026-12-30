@@ -87,8 +87,46 @@ struct KbmView {
     }
 };
 
+// Search for Bluetooth Low Energy controllers, the page "Connect by Bluetooth"
+struct NearbyPad {
+    std::string name, note;
+    int pick;               // for the connection, 0 = OneFamily cannot connect it
+    int signal;             // 1 = weak, 2 = good, 3 = strong, 0 = not known
+};
+
+// Connection of one of them. Steps and errors: BLE_LINK_* and BLE_ERROR_* in daemon/include/ble_search.h
+struct LinkView {
+    enum { STEPS = 3, DONE = 4, NO_PAYLOAD = 100 };
+    int step;               // 0 = nothing, 1 to 3 = the one that runs
+    int error;              // 0 = none
+    bool unsaved;
+    int seconds, player;
+    std::string name;
+    LinkView() : step(0), error(0), unsaved(false), seconds(0), player(0) {}
+    bool needs_report() const { return error == 1 || error == 4 || error == 5 || error == 7; } // not explained by the controller or the user
+    bool runs() const { return step > 0 && step < DONE && !error; }
+};
+
+struct SearchView {
+    enum Page { CLOSED, READY, SEARCHING, FINISHED, NOT_POSSIBLE };
+    enum { SECONDS = 30 };
+    Page page;
+    int seconds, others;
+    std::vector<NearbyPad> pads;
+    int row;                        // selected controller
+    std::string otherBrand;         // has to be turned off for the connection
+    LinkView link;
+    std::string title, text;        // why it is not possible
+    bool report;                    // it should have worked: ask for a report
+    bool stopped;                   // the last search stopped the PS4
+
+    SearchView() : page(CLOSED), seconds(SECONDS), others(0), row(0), report(false), stopped(false) {}
+    bool can_connect() const { return row < (int)pads.size() && pads[row].pick > 0; }
+};
+
 struct ControllersView {
-    enum Page { LIST, BUTTONS, DUALSENSE, DUALSHOCK, KBM, KEYS };
+    enum Page { LIST, BUTTONS, DUALSENSE, DUALSHOCK, KBM, KEYS, CONNECT };
+    enum Line { PADS, CONNECT_LINE, KBM_LINE };
     enum Dialog { NO_DIALOG, ASSIGN, KEEP, TURN_ON, STICK, KEEP_STICK };
 
     HidStatus status;
@@ -111,12 +149,13 @@ struct ControllersView {
     int ds4User;
     bool ds4Conflict;               // another plugin changes the same buttons
     int ds4Card;
-    // Mouse and keyboard: the last line of the list
-    bool kbmSelected;
+    // The lines below the controllers
+    Line line;
     KbmView kbm;
+    SearchView search;
 
     ControllersView() : selected(0), page(LIST), row(0), testMode(false), dialog(NO_DIALOG), dialogFrames(0), dialogTotal(1), stickStep(0), dsCard(0),
-                        ds4User(0), ds4Conflict(false), ds4Card(0), kbmSelected(false) { memset(&ds4, 0, sizeof(ds4)); of_ds4_defaults(&ds4.s[0], 0); ds4.count = 1; }
+                        ds4User(0), ds4Conflict(false), ds4Card(0), line(PADS) { memset(&ds4, 0, sizeof(ds4)); of_ds4_defaults(&ds4.s[0], 0); ds4.count = 1; }
     const OfDs4Settings* ds4_own() const { return ds4User > 0 ? of_ds4_own(&ds4, ds4Users[ds4User].id) : NULL; }
     const OfDs4Settings& ds4_settings() const { return ds4_own() ? *ds4_own() : ds4.s[0]; }
     std::string ds4_user_name() const { return ds4User > 0 ? ds4Users[ds4User].name : std::string("All users"); }
@@ -137,45 +176,8 @@ struct DiagLine {
     std::string time, text;
 };
 
-// Search for Bluetooth Low Energy controllers, opened from the check of the controllers
-struct NearbyPad {
-    std::string name, note;
-    int pick;               // for the connection, 0 = OneFamily cannot connect it
-    int signal;             // 1 = weak, 2 = good, 3 = strong, 0 = not known
-    bool known;
-};
-
-// Connection of one of them. Steps and errors: BLE_LINK_* and BLE_ERROR_* in daemon/include/ble_search.h
-struct LinkView {
-    enum { STEPS = 3, DONE = 4, NO_PAYLOAD = 100 };
-    int step;               // 0 = nothing, 1 to 3 = the one that runs
-    int error;              // 0 = none
-    bool unsaved;
-    int seconds, player;
-    std::string name;
-    LinkView() : step(0), error(0), unsaved(false), seconds(0), player(0) {}
-    bool runs() const { return step > 0 && step < DONE && !error; }
-};
-
-struct SearchView {
-    enum Page { CLOSED, READY, SEARCHING, FINISHED, NOT_POSSIBLE };
-    enum { SECONDS = 30 };
-    Page page;
-    int seconds, others;
-    std::vector<NearbyPad> pads;
-    int row;                        // selected controller
-    std::string otherBrand;         // has to be turned off for the connection
-    LinkView link;
-    std::string title, text;        // why it is not possible
-    bool stopped;                   // the last search stopped the PS4
-    bool untried;                   // nobody has tried it on this firmware yet
-
-    SearchView() : page(CLOSED), seconds(SECONDS), others(0), row(0), stopped(false), untried(false) {}
-    bool can_connect() const { return row < (int)pads.size() && pads[row].pick > 0; }
-};
-
 struct DiagnosticsView {
-    enum { CHECKS = 7, CONTROLLERS = 4, LOG_ROWS = 18 };
+    enum { CHECKS = 7, LOG_ROWS = 18 };
     std::vector<DiagItem> items;    // empty = not ready
     int row;
     int reportKb;                   // size of the report just written, 0 = none
@@ -185,7 +187,6 @@ struct DiagnosticsView {
     std::vector<DiagLine> lines;    // the ones on the screen
     int logFirst, logTotal;
     std::string logPath;            // empty = no log
-    SearchView search;
 
     DiagnosticsView() : row(0), reportKb(0), log(false), problemsOnly(false), logFirst(0), logTotal(0) {}
 };
@@ -296,8 +297,8 @@ private:
     void render_dualshock(Scene2D* scene, const ControllersView& view);
     void render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard, const HidStatus& status);
     void render_diagnostics(Scene2D* scene, const DiagnosticsView& view);
-    void render_link(Scene2D* scene, const DiagnosticsView& view);
-    void render_search(Scene2D* scene, const DiagnosticsView& view);
+    void render_link(Scene2D* scene, const LinkView& v);
+    void render_search(Scene2D* scene, const SearchView& v);
     void render_log(Scene2D* scene, const DiagnosticsView& view);
     void render_info(Scene2D* scene, const PkgUpdater* updater);
 };

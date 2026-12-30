@@ -228,9 +228,9 @@ static void press_key(int key) {
 static void test_kbm() {
     const std::string old = get("/data/onefamily/onefamily.status");
     kbm_status("");
-    assert(ui.view.page == ControllersView::LIST && !ui.view.kbmSelected);
-    tap(UP); assert(ui.view.kbmSelected); tap(DOWN); assert(!ui.view.kbmSelected && ui.view.selected == 0); tap(UP);
-    tap(SQUARE); tap(TRIANGLE); assert(ui.view.kbmSelected && ui.view.page == ControllersView::LIST && get(VIBE) == "<none>");
+    assert(ui.view.page == ControllersView::LIST && ui.view.line == ControllersView::PADS);
+    tap(UP); assert(ui.view.line == ControllersView::KBM_LINE); tap(UP); assert(ui.view.line == ControllersView::CONNECT_LINE); tap(DOWN); tap(DOWN); assert(ui.view.line == ControllersView::PADS && ui.view.selected == 0); tap(UP);
+    tap(SQUARE); tap(TRIANGLE); assert(ui.view.line == ControllersView::KBM_LINE && ui.view.page == ControllersView::LIST && get(VIBE) == "<none>");
     tap(CROSS); assert(ui.view.page == ControllersView::KBM && !ui.view.kbm.cfg.enabled);
 
     // On only after the question
@@ -273,26 +273,29 @@ static void test_kbm() {
     // The keyboard goes away: the page stays. Off again, without a question
     kbm_status("kbm_ready = 1\nkbm_slot = 3\nkbm_player = 3\n"); assert(ui.view.status.kbm.slot == 3); status(""); frames(80); assert(ui.view.page == ControllersView::KBM);
     while (ui.view.kbm.card) tap(UP); tap(LEFT); assert(!kbm_file().enabled && ui.view.dialog == ControllersView::NO_DIALOG);
-    tap(CIRCLE); assert(ui.view.page == ControllersView::LIST && ui.view.kbmSelected && !s_exited); tap(DOWN);
+    tap(CIRCLE); assert(ui.view.page == ControllersView::LIST && ui.view.line == ControllersView::KBM_LINE && !s_exited); tap(DOWN);
     sceKernelUnlink(KBM_INI); sceKernelUnlink(OF_KBM_USER_FILE); sceKernelUnlink("/data/onefamily/onefamily.learned"); sceKernelUnlink(RELOAD);
     put("/data/onefamily/onefamily.status", old == "<none>" ? "" : old); frames(80);
 }
 
-// Search for newer Xbox controllers, from the line of the controllers. The payload answers in its status file
+// Connect by Bluetooth, from its line in the Controllers page. The payload answers in its status file
 static const char SEARCH[] = "/data/onefamily/onefamily.blesearch";
+static const char REPORT[] = "/data/onefamily/report.txt";
 static void ble(const char* fields) { put("/data/onefamily/onefamily.status", std::string("format = 2\nfw_bcd = 0x0900\nble_stopped = 0\n") + fields + xbox(1) + "end = 1\n"); frames(25); }
+static bool shown(SearchView::Page page) { return ui.view.page == ControllersView::CONNECT && ui.view.search.page == page; }
+static bool in_list() { return ui.view.page == ControllersView::LIST && ui.view.line == ControllersView::CONNECT_LINE && ui.view.search.page == SearchView::CLOSED && !s_exited; }
+static void back() { tap(CIRCLE); assert(in_list()); frames(35); } // for a moment no button is a command
 
 // Connection of a controller that the search found
 static void test_connection(const SearchView& v) {
-    static const char SEARCH[] = "/data/onefamily/onefamily.blesearch", RELOAD[] = "/data/onefamily/onefamily.reload";
     #define FOUND "ble_seconds = 9\nble_pad = 1 Gamepad\nble_pick = 0\nble_pad = 3 Xbox Wireless Controller\nble_pick = 7\n"
     #define LINK(step, error) ble("ble_state = 2\nble_id = 7\nble_pad = 3 Xbox Wireless Controller\nble_pick = 7\nble_link = " #step "\nble_link_error = " #error "\nble_seconds = 21\n")
-    assert(v.page == SearchView::CLOSED && ui.cfg.more_bluetooth == 0);
-    ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); assert(v.page == SearchView::READY); tap(CROSS); assert(get(SEARCH) == "6 start\n");
+    assert(in_list() && ui.cfg.more_bluetooth == 0);
+    ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); assert(shown(SearchView::READY)); tap(CROSS); assert(get(SEARCH) == "6 start\n");
 
     // Found while it searches: the Xbox is selected, but a Cross meant for "Stop" in that moment does nothing
     put("/data/onefamily/onefamily.status", std::string("format = 2\nfw_bcd = 0x0900\nble_state = 1\nble_id = 6\n" FOUND) + xbox(1) + "end = 1\n");
-    for (int i = 0; i < 60 && v.pads.empty(); i++) frames(1); assert(v.row == 1 && v.can_connect()); sceKernelUnlink(SEARCH); tap(CROSS); assert(v.page == SearchView::SEARCHING && !v.link.step && get(SEARCH) == "<none>");
+    for (int i = 0; i < 60 && v.pads.empty(); i++) frames(1); assert(v.row == 1 && v.can_connect()); sceKernelUnlink(SEARCH); tap(CROSS); assert(shown(SearchView::SEARCHING) && !v.link.step && get(SEARCH) == "<none>");
     tap(UP); frames(30); assert(v.row == 0 && !v.can_connect()); tap(UP); assert(v.row == 0); tap(DOWN); tap(DOWN); assert(v.row == 1);
     ble("ble_state = 1\nble_id = 6\nble_pad = 1 Gamepad\nble_pick = 0\nble_pad = 2 Xbox Wireless Controller\nble_pick = 3\nble_pad = 3 Xbox Wireless Controller\nble_pick = 7\n"); assert(v.row == 2 && v.pads[2].pick == 7); // the same one
     tap(TRIANGLE); assert(get(SEARCH) == "6 stop\n" && !v.link.step); frames(60);
@@ -300,60 +303,63 @@ static void test_connection(const SearchView& v) {
     // The setting is saved before the payload is asked
     sceKernelUnlink(RELOAD); tap(CROSS); assert(v.link.step == 1 && v.link.runs() && v.link.name == "Xbox Wireless Controller" && get(SEARCH) == "7 connect 7\n");
     assert(ui.cfg.more_bluetooth == 4 && get(INI_FILE_PATH).find("more_bluetooth = 4\n") != std::string::npos && get(RELOAD) != "<none>");
-    sceKernelUnlink(SEARCH); tap(CROSS); tap(TRIANGLE); tap(SQUARE); tap(DOWN); tap(OPTIONS); tap(R1); tap(L1); assert(!s_exited && ui.tab == TAB_DIAGNOSTICS && v.link.step == 1 && get(SEARCH) == "<none>");
+    sceKernelUnlink(SEARCH); tap(CROSS); tap(TRIANGLE); tap(SQUARE); tap(DOWN); tap(OPTIONS); tap(R1); tap(L1); assert(!s_exited && ui.tab == TAB_CONTROLLERS && v.link.step == 1 && get(SEARCH) == "<none>");
     LINK(1, 0); assert(v.link.seconds == 21); LINK(2, 0); assert(v.link.step == 2); LINK(3, 0); assert(v.link.step == 3 && v.link.runs()); frames(400); assert(v.link.runs());
     ble("ble_state = 2\nble_id = 7\nble_link = 4\nble_link_error = 0\nble_player = 2\nble_unsaved = 1\n"); assert(v.link.step == LinkView::DONE && v.link.player == 2 && v.link.unsaved && !v.link.runs());
-    tap(CROSS); assert(v.link.step == LinkView::DONE && get(SEARCH) == "<none>"); tap(SQUARE); assert(has(ui.toast, "Report ready"));
-    tap(CIRCLE); assert(!v.link.step && v.page == SearchView::FINISHED && get(SEARCH) == "<none>");
+    // It worked: no report, and Circle shows the controllers
+    sceKernelUnlink(REPORT); tap(CROSS); tap(SQUARE); assert(v.link.step == LinkView::DONE && get(SEARCH) == "<none>" && get(REPORT) == "<none>");
+    tap(CIRCLE); assert(ui.view.page == ControllersView::LIST && ui.view.line == ControllersView::PADS && !v.link.step && get(SEARCH) == "<none>"); frames(35); tap(UP); tap(UP);
 
-    // Try again after an error, cancel, no answer
-    tap(CROSS); assert(v.link.step == 1 && get(SEARCH) == "8 connect 7\n"); tap(CIRCLE); assert(!v.link.step && v.page == SearchView::FINISHED && get(SEARCH) == "8 stop\n");
-    ble("ble_state = 2\nble_id = 6\n"); tap(CROSS); assert(get(SEARCH) == "7 connect 7\n"); LINK(1, 3); assert(v.link.error == 3 && !v.link.runs()); sceKernelUnlink(SEARCH);
-    tap(CROSS); assert(v.link.step == 1 && !v.link.error && get(SEARCH) == "8 connect 7\n"); frames(320); assert(v.link.error == LinkView::NO_PAYLOAD); tap(CIRCLE); assert(v.page == SearchView::FINISHED);
-    tap(TRIANGLE); assert(v.page == SearchView::SEARCHING && v.pads.empty()); tap(CIRCLE); assert(v.page == SearchView::CLOSED);
+    // Try again after an error, cancel, no answer. A report only for what the user cannot solve
+    #define SEARCH_AGAIN() do { ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); tap(CROSS); ble("ble_state = 2\nble_id = 6\n" FOUND); assert(shown(SearchView::FINISHED) && v.can_connect()); } while (0)
+    SEARCH_AGAIN(); tap(CROSS); assert(v.link.step == 1 && get(SEARCH) == "7 connect 7\n"); tap(CIRCLE); assert(!v.link.step && shown(SearchView::FINISHED) && get(SEARCH) == "7 stop\n");
+    ble("ble_state = 2\nble_id = 6\n"); tap(CROSS); assert(get(SEARCH) == "7 connect 7\n"); LINK(1, 3); assert(v.link.error == 3 && !v.link.runs()); tap(SQUARE); assert(get(REPORT) == "<none>");
+    LINK(1, 5); sceKernelUnlink(SEARCH); tap(CROSS); assert(v.link.step == 1 && !v.link.error && get(SEARCH) == "8 connect 7\n"); frames(320); assert(v.link.error == LinkView::NO_PAYLOAD); tap(CIRCLE); assert(shown(SearchView::FINISHED));
+    ble("ble_state = 2\nble_id = 6\n"); tap(CROSS); LINK(1, 5); assert(v.link.error == 5); tap(SQUARE); assert(has(ui.toast, "Report ready") && has(report(), "ble_link_error = 5") && v.link.error == 5 && ui.tab == TAB_CONTROLLERS); tap(CIRCLE);
+    tap(TRIANGLE); assert(shown(SearchView::SEARCHING) && v.pads.empty()); back();
     // Another brand is on: the page says that it stops
     static const char* const BRANDS[] = { "", "Nintendo", "Nintendo", "Older Xbox One" };
     for (int more = 3; more >= 0; more--) {
         while (ui.tab != TAB_SETTINGS) tap(L1); while (ui.card != 5) tap(DOWN); tap(LEFT); assert(ui.cfg.more_bluetooth == more); while (ui.card != 0) tap(DOWN);
-        while (ui.tab != TAB_DIAGNOSTICS) tap(R1); while (ui.diag.row != DiagnosticsView::CONTROLLERS) tap(DOWN);
-        ble("ble_state = 0\nble_id = 0\n"); tap(CROSS); frames(2); assert(v.page == SearchView::READY && v.otherBrand == BRANDS[more]); tap(CIRCLE);
+        while (ui.tab != TAB_CONTROLLERS) tap(R1); assert(in_list());
+        ble("ble_state = 0\nble_id = 0\n"); tap(CROSS); frames(2); assert(shown(SearchView::READY) && v.otherBrand == BRANDS[more]); tap(CROSS); assert(v.otherBrand == BRANDS[more]); back();
     }
 }
 static void test_search() {
     const std::string old = get("/data/onefamily/onefamily.status");
-    const SearchView& v = ui.diag.search;
-    sceKernelUnlink(SEARCH);
-    while (ui.diag.row != DiagnosticsView::CONTROLLERS) tap(DOWN);
-    // An older payload does not know it
-    tap(CROSS); assert(v.page == SearchView::NOT_POSSIBLE && v.title == "Not with this version"); tap(CROSS); tap(SQUARE); assert(v.page == SearchView::NOT_POSSIBLE && get(SEARCH) == "<none>");
-    tap(OPTIONS); tap(R1); tap(L1); assert(!s_exited && ui.tab == TAB_DIAGNOSTICS); tap(CIRCLE); assert(v.page == SearchView::CLOSED && !s_exited && ui.diag.row == 4);
+    const SearchView& v = ui.view.search;
+    sceKernelUnlink(SEARCH); sceKernelUnlink(REPORT);
+    // Without the payload, then with an older one that does not know it
+    while (ui.view.line != ControllersView::CONNECT_LINE) tap(DOWN); assert(in_list());
+    ble(""); tap(CROSS); assert(shown(SearchView::NOT_POSSIBLE) && v.title == "Restart the PS4"); tap(CROSS); tap(SQUARE); assert(shown(SearchView::NOT_POSSIBLE) && get(SEARCH) == "<none>" && get(REPORT) == "<none>");
+    tap(OPTIONS); tap(R1); tap(L1); assert(!s_exited && ui.tab == TAB_CONTROLLERS); back();
 
     // Nothing is asked until Cross. Circle leaves
-    ble("ble_state = 0\nble_id = 0\n"); tap(CROSS); assert(v.page == SearchView::READY && !v.stopped && get(SEARCH) == "<none>");
-    tap(TRIANGLE); tap(SQUARE); tap(DOWN); assert(v.page == SearchView::READY && !ui.diag.log && get(SEARCH) == "<none>"); tap(CIRCLE); assert(v.page == SearchView::CLOSED && get(SEARCH) == "<none>");
+    ble("ble_state = 0\nble_id = 0\n"); tap(CROSS); assert(shown(SearchView::READY) && !v.stopped && get(SEARCH) == "<none>");
+    tap(TRIANGLE); tap(SQUARE); tap(DOWN); assert(shown(SearchView::READY) && get(SEARCH) == "<none>"); back(); assert(get(SEARCH) == "<none>");
 
-    tap(CROSS); tap(CROSS); assert(v.page == SearchView::SEARCHING && get(SEARCH) == "1 start\n" && v.seconds == 30); sceKernelUnlink(SEARCH);
+    tap(CROSS); tap(CROSS); assert(shown(SearchView::SEARCHING) && get(SEARCH) == "1 start\n" && v.seconds == 30); sceKernelUnlink(SEARCH);
     ble("ble_state = 1\nble_id = 1\nble_seconds = 18\nble_others = 6\nble_pad = 3 Xbox Wireless Controller\nble_pick = 0\nble_pad = 0\nble_pad = 1 Gamepad = X\n");
-    assert(v.page == SearchView::SEARCHING && v.seconds == 18 && v.pads.size() == 3 && v.pads[0].name == "Xbox Wireless Controller" && v.pads[0].signal == 3 && !v.can_connect());
-    assert(v.pads[1].name == "Unknown controller" && !v.pads[1].known && v.pads[1].signal == 0 && v.pads[2].name == "Gamepad = X" && v.others == 6);
-    tap(CROSS); assert(get(SEARCH) == "1 stop\n" && v.page == SearchView::SEARCHING);
+    assert(shown(SearchView::SEARCHING) && v.seconds == 18 && v.pads.size() == 3 && v.pads[0].name == "Xbox Wireless Controller" && v.pads[0].signal == 3 && !v.can_connect());
+    assert(v.pads[1].name == "Unknown controller" && v.pads[1].signal == 0 && v.pads[2].name == "Gamepad = X" && v.others == 6);
+    tap(CROSS); assert(get(SEARCH) == "1 stop\n" && shown(SearchView::SEARCHING));
     ble("ble_state = 2\nble_id = 1\nble_seconds = 0\nble_others = 1\nble_pad = 3 Xbox Wireless Controller\n");
-    assert(v.page == SearchView::FINISHED && v.pads.size() == 1 && v.others == 1);
-    frames(400); assert(v.page == SearchView::FINISHED);
-    tap(SQUARE); assert(has(ui.toast, "Report ready") && has(report(), "ble_pad = 3 Xbox Wireless Controller")); assert(v.page == SearchView::FINISHED);
+    assert(shown(SearchView::FINISHED) && v.pads.size() == 1 && v.others == 1);
+    frames(400); assert(shown(SearchView::FINISHED)); tap(SQUARE); assert(get(REPORT) == "<none>");
 
     // Again: the old result does not count. Circle also stops it
-    sceKernelUnlink(SEARCH); tap(CROSS); assert(v.page == SearchView::SEARCHING && v.pads.empty() && get(SEARCH) == "2 start\n"); frames(30); assert(v.page == SearchView::SEARCHING);
-    tap(CROSS); assert(v.page == SearchView::READY && get(SEARCH) == "2 stop\n"); tap(CROSS); assert(get(SEARCH) == "2 start\n");
-    ble("ble_state = 1\nble_id = 2\nble_seconds = 29\n"); tap(CIRCLE); assert(v.page == SearchView::CLOSED && get(SEARCH) == "2 stop\n");
+    sceKernelUnlink(SEARCH); tap(CROSS); assert(shown(SearchView::SEARCHING) && v.pads.empty() && get(SEARCH) == "2 start\n"); frames(30); assert(shown(SearchView::SEARCHING));
+    tap(CROSS); assert(shown(SearchView::READY) && get(SEARCH) == "2 stop\n"); tap(CROSS); assert(get(SEARCH) == "2 start\n");
+    ble("ble_state = 1\nble_id = 2\nble_seconds = 29\n"); back(); assert(get(SEARCH) == "2 stop\n");
 
-    // Every other answer
+    // Every other answer. A report only when it should have worked
     for (int state = 3; state <= 6; state++) {
         ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); tap(CROSS); assert(get(SEARCH) == "6 start\n");
-        ble(("ble_state = " + std::to_string(state) + "\nble_id = 6\n").c_str()); assert(v.page == SearchView::NOT_POSSIBLE && !v.title.empty() && !v.text.empty()); tap(CIRCLE);
+        ble(("ble_state = " + std::to_string(state) + "\nble_id = 6\n").c_str()); assert(shown(SearchView::NOT_POSSIBLE) && !v.title.empty() && !v.text.empty() && v.report == (state >= 5));
+        tap(SQUARE); assert((get(REPORT) != "<none>") == (state >= 5) && (state < 5 || has(ui.toast, "Report ready"))); back();
     }
-    ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); tap(CROSS); frames(320); assert(v.page == SearchView::NOT_POSSIBLE && v.title == "No answer"); tap(CIRCLE);
-    ble("ble_state = 0\nble_id = 0\nble_stopped = 1\n"); tap(CROSS); assert(v.page == SearchView::READY && v.stopped && !v.untried); tap(CIRCLE);
+    ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); tap(CROSS); frames(320); assert(shown(SearchView::NOT_POSSIBLE) && v.title == "No answer"); back();
+    ble("ble_state = 0\nble_id = 0\nble_stopped = 1\n"); tap(CROSS); assert(shown(SearchView::READY) && v.stopped); back();
     test_connection(v);
     sceKernelUnlink(SEARCH); put("/data/onefamily/onefamily.status", old); frames(40);
 }
@@ -402,7 +408,6 @@ static void test_diagnostics() {
     tap(SQUARE); assert(ui.diag.problemsOnly && ui.diag.logTotal == 1 && ui.diag.lines.size() == 1); tap(SQUARE); assert(ui.diag.logFirst == 290);
     tap(CIRCLE); assert(!ui.diag.log && !s_exited);
 
-    test_search();
     while (ui.diag.row) tap(UP);
 
     // Report: the checks of this moment, the settings and the logs
@@ -609,6 +614,7 @@ int main() {
     tap(CIRCLE); assert(!s_exited && ui.tab == TAB_CONTROLLERS);
     test_dualshock();
     test_kbm();
+    test_search();
     test_extras();
     test_diagnostics();
     rest(1); status(xbox(1) + SENSE); frames(120);
