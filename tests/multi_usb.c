@@ -11,7 +11,7 @@ PluginConfig g_config;
 static uint64_t now = 10000000;
 
 enum { XINPUT, ARCADE, KEYBOARD, GIP, RECEIVER, XI2KBD, SECONDHID, KBDMEDIA, SMALLMPS, MOUSEAXES };
-typedef struct { bool plugged; int kind; uint8_t address; uint16_t vid, pid; uint8_t report[32]; int len; struct { uint8_t d[32]; int n; } next[3]; int queued; bool open; int writes; uint8_t out[8]; } Fake;
+typedef struct { bool plugged; int kind; uint8_t address; uint16_t vid, pid; uint8_t report[64]; int len; struct { uint8_t d[64]; int n; } next[3]; int queued; bool open; int writes; uint8_t out[8]; } Fake;
 static Fake bus[6];
 static libusb_device *listed[6];
 static int list_calls;
@@ -41,9 +41,11 @@ int daemon_sys_mkdir(const char *p, int m) { return 0; }
 // Files shared with the Companion App, only in /data
 static char status[4096], learn[32], learned[32];
 static int status_writes;
-static char *file(int fd) { return fd == 7 ? status : fd == 8 ? learned : learn; }
+static struct { const char *name; char text[128]; } profiles[2] = {{"054C_0CE6.ini"}, {"054C_0DF2.ini"}};
+static char *file(int fd) { return fd >= 20 ? profiles[fd - 20].text : fd == 7 ? status : fd == 8 ? learned : learn; }
 int daemon_sys_open(const char *path, int flags, int mode) {
     if (strncmp(path, "/data/", 6)) return -1;
+    for (int i = 0; i < 2; i++) if (strstr(path, profiles[i].name)) return profiles[i].text[0] ? 20 + i : -1;
     return strstr(path, ".status") ? 7 : strstr(path, ".learned") ? 8 : strstr(path, ".learn") && learn[0] ? 9 : -1;
 }
 int daemon_sys_close(int fd) { return 0; }
@@ -177,7 +179,7 @@ static int32_t interrupt(libusb_device_handle *h, uint8_t ep, uint8_t *d, int32_
     if (f->kind == SMALLMPS && f->len > n) { memcpy(d, f->report, n); *done = n; f->len -= n; memmove(f->report, f->report + n, f->len); return 0; }
     if (!f->len) { now += to * 1000; return (int32_t)0x80240007; }
     memcpy(d, f->report, f->len); *done = f->len; f->len = 0; now += f->queued ? 100 : 500;
-    if (f->queued) { memcpy(f->report, f->next[0].d, 32); f->len = f->next[0].n; memmove(f->next, f->next + 1, 2 * sizeof f->next[0]); f->queued--; }
+    if (f->queued) { memcpy(f->report, f->next[0].d, 64); f->len = f->next[0].n; memmove(f->next, f->next + 1, 2 * sizeof f->next[0]); f->queued--; }
     return 0;
 }
 
@@ -192,8 +194,8 @@ static void arcade_report(int i, uint8_t rid, uint8_t x, uint16_t buttons) {
     bus[i].report[0] = rid; bus[i].report[1] = (uint8_t)(x | (buttons << 4)); bus[i].report[2] = (uint8_t)(buttons >> 4); bus[i].len = 3;
 }
 static void queue(int i, const uint8_t *d, int n) {
-    if (!bus[i].len) { memset(bus[i].report, 0, 32); memcpy(bus[i].report, d, n); bus[i].len = n; return; }
-    memset(bus[i].next[bus[i].queued].d, 0, 32); memcpy(bus[i].next[bus[i].queued].d, d, n); bus[i].next[bus[i].queued++].n = n;
+    if (!bus[i].len) { memset(bus[i].report, 0, 64); memcpy(bus[i].report, d, n); bus[i].len = n; return; }
+    memset(bus[i].next[bus[i].queued].d, 0, 64); memcpy(bus[i].next[bus[i].queued].d, d, n); bus[i].next[bus[i].queued++].n = n;
 }
 // What main.c does
 static const char *get_status(void) { app_link_write_status(); assert(strstr(status, "\nend = 1\n")); return status; }
@@ -202,7 +204,69 @@ static void ask(const char *request) { strcpy(learn, request); learned[0] = 0; a
 static void again(void) { run(300000); memset(taken, 0, sizeof taken); memset(detached, 0, sizeof detached); claimed = logs = notes = adds = 0; }
 static int pad_count(void) { int n = 0; for (int i = 0; i < VPAD_MAX_SLOTS; i++) n += pads[i].active; return n; }
 
+// Share button of the Xbox Series controllers: where it is, a short press, its rule, and that the PS4 never sees the bit
+static int share_at(int len, uint16_t vid, uint16_t pid) {
+    uint8_t r[64] = { 0x20, 0, 1, (uint8_t)(len - 4) };
+    int found = 0;
+    for (int i = 4; i < len; i++) { r[i] = 1; if (xboxone_share_pressed(r, len, vid, pid)) { assert(!found); found = i; } r[i] = 0; }
+    return found;
+}
+static void test_xbox_share(int i, int slot) {
+    // SDL_hidapi_xboxone.c counts without the four bytes of the header: 14, 14, 18 for Microsoft, 28 and 42 for two others
+    assert(share_at(36, 0x045E, 0x0B12) == 18 && share_at(44, 0x045E, 0x0B12) == 18 && share_at(48, 0x045E, 0x0B12) == 22);
+    assert(share_at(50, 0x0E6F, 0x02D6) == 32 && share_at(64, 0x044F, 0xD012) == 46 && share_at(36, 0x2DC8, 0x200F) == 18);
+    assert(!share_at(18, 0x045E, 0x0B12) && !share_at(36, 0x045E, 0x02EA) && !share_at(36, 0x045E, 0x0B00));
+    uint8_t padded[64] = { 0x20, 0, 1, 44 }; padded[22] = 1; assert(xboxone_share_pressed(padded, 64, 0x045E, 0x0B12));
+
+    uint8_t up[48] = { 0x20, 0, 1, 44 }, down[48] = { 0x20, 0, 2, 44 }, a[48] = { 0x20, 0, 3, 44 };
+    down[22] = 1; a[4] = 0x10;
+    assert(strstr(get_status(), "extras = xbox_share\n"));
+    queue(i, down, 48); run(20000); assert(pads[slot].data.buttons == 0);            // no rule: nothing
+    queue(i, up, 48); run(20000);
+    char request[16]; snprintf(request, sizeof request, "31 %d\n", slot + 1); ask(request);
+    queue(i, down, 48); run(20000); assert(!strcmp(learned, "31 18\n"));
+    queue(i, up, 48); run(50000); app_link_poll_learn(now);
+
+    usb_select(0); s_remap_rules[0] = (ButtonRemapRule){ DS4_EXTRA_XBOX_SHARE, DS4_BUTTON_L2 }; s_remap_rule_count = 1;
+    queue(i, down, 48); run(20000); assert(pads[slot].data.buttons == DS4_BUTTON_L2 && pads[slot].data.analogButtons.l2 == 255);
+    queue(i, a, 48); run(20000); assert(pads[slot].data.buttons == DS4_BUTTON_CROSS && pads[slot].data.analogButtons.l2 == 0);
+    // Pressed and released between two reads: still seen, then released
+    queue(i, up, 48); run(20000); queue(i, down, 48); queue(i, up, 48);
+    bool seen = false; for (int k = 0; k < 40; k++) { run(1000); seen |= pads[slot].data.buttons == DS4_BUTTON_L2; }
+    assert(seen && pads[slot].data.buttons == 0);
+    usb_select(0); s_remap_rule_count = 0;
+}
+
+// Mute, back and Fn buttons over Bluetooth, and which file is used
+static uint32_t bt_becomes(uint16_t pid, uint32_t buttons) {
+    OrbisPadData d; memset(&d, 0, sizeof d); d.buttons = buttons; usb_driver_apply_bt_remap(&d, pid); return d.buttons;
+}
+static void test_dualsense_extras(void) {
+    assert(dualsense_extra_buttons(0xF7, 0x0CE6) == DS4_EXTRA_MUTE && dualsense_extra_buttons(0x03, 0x0DF2) == 0);
+    assert(dualsense_extra_buttons(0x10, 0x0DF2) == DS4_EXTRA_FN_LEFT && dualsense_extra_buttons(0x20, 0x0DF2) == DS4_EXTRA_FN_RIGHT);
+    assert(dualsense_extra_buttons(0x40, 0x0DF2) == DS4_EXTRA_BACK_LEFT && dualsense_extra_buttons(0x84, 0x0DF2) == (DS4_EXTRA_BACK_RIGHT | DS4_EXTRA_MUTE));
+    assert(!(DS4_EXTRA_MASK & (0xFFFF | DS4_BUTTON_PS | DS4_BUTTON_TOUCHPAD)));
+
+    usb_driver_load_remap_for_bt();
+    assert(bt_becomes(0x0DF2, DS4_EXTRA_MASK | DS4_BUTTON_R1) == DS4_BUTTON_R1);     // no file: nothing
+    g_daemon_config.dualsense_mute_action = 1;
+    assert(bt_becomes(0x0CE6, DS4_EXTRA_MUTE) == DS4_BUTTON_TOUCHPAD && bt_becomes(0x0CE6, 0) == 0);
+    strcpy(profiles[0].text, "mute = none\ncircle = r1\n"); usb_driver_load_remap_for_bt();
+    assert(bt_becomes(0x0CE6, DS4_EXTRA_MUTE) == 0);                                 // the rule wins over the old setting
+    assert(bt_becomes(0x0DF2, DS4_BUTTON_CIRCLE) == DS4_BUTTON_R1 && bt_becomes(0, DS4_BUTTON_CIRCLE) == DS4_BUTTON_R1); // the Edge has no file yet
+    strcpy(profiles[1].text, "back_left = cross\nBACK_RIGHT = left\nfn_left = mute\nmute = options\n"); usb_driver_load_remap_for_bt();
+    assert(bt_becomes(0x0DF2, DS4_EXTRA_BACK_LEFT | DS4_BUTTON_CIRCLE) == (DS4_BUTTON_CROSS | DS4_BUTTON_CIRCLE));
+    assert(bt_becomes(0x0DF2, DS4_EXTRA_BACK_RIGHT) == DS4_BUTTON_DPAD_LEFT && bt_becomes(0x0DF2, DS4_EXTRA_FN_LEFT) == 0); // "mute" is not a target
+    assert(bt_becomes(0x0DF2, DS4_EXTRA_MUTE) == DS4_BUTTON_OPTIONS && bt_becomes(0x0CE6, DS4_EXTRA_MUTE) == 0);
+    strcpy(profiles[1].text, "# nothing changed\n"); usb_driver_load_remap_for_bt();
+    assert(bt_becomes(0x0DF2, DS4_BUTTON_CIRCLE) == DS4_BUTTON_CIRCLE);
+    profiles[0].text[0] = 0; strcpy(profiles[1].text, "circle = l1\n"); usb_driver_load_remap_for_bt();
+    assert(bt_becomes(0, DS4_BUTTON_CIRCLE) == DS4_BUTTON_L1 && bt_becomes(0x0CE6, DS4_BUTTON_CIRCLE) == DS4_BUTTON_CIRCLE);
+    profiles[1].text[0] = 0; usb_driver_load_remap_for_bt(); g_daemon_config.dualsense_mute_action = 0;
+}
+
 int main(void) {
+    test_dualsense_extras();
     setvbuf(stdout, NULL, _IONBF, 0);
     p_sceUsbdGetDeviceList = get_list; p_sceUsbdFreeDeviceList = free_list; p_sceUsbdGetDeviceDescriptor = get_desc;
     p_sceUsbdGetActiveConfigDescriptor = get_cfg; p_sceUsbdOpen = dev_open; p_sceUsbdClose = dev_close;
@@ -322,6 +386,7 @@ int main(void) {
     // Any other GIP controller still gets Power On only
     gip_n = 0; plug(4, GIP, 14, 0x045E, 0x0B12); run(2000000);
     assert(usb_active_count() == 1 && gip[0] == 0x05 && !memchr(gip, 0x06, gip_n));
+    test_xbox_share(4, 0);
     bus[4].plugged = false; run(100000);
 
     // Xbox One: a tap that starts and ends inside one burst is sent once, then released without another report

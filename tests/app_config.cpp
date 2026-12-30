@@ -126,10 +126,45 @@ int main() {
     PadStatus sw = xbox; sw.type = "switch_pro"; sw.pid = 1; p.load(sw, other);
     assert(p.value(ACT_CROSS) == "A" && p.value(ACT_SQUARE) == "X" && p.value(ACT_L1) == "ZL" && p.value(ACT_TOUCHPAD) == "Minus" && p.value(ACT_SHARE) == "Home" && p.value(ACT_PS) == "None");
 
-    // Over Bluetooth the payload uses the file of the DualSense Edge when the first one has no rules
+    // Safe mode, the model is not known: the payload uses the file of the DualSense Edge when the first one has no rules
     put("/data/onefamily/controllers/054C_0DF2.ini", "mute = x\nl3 = ps\n");
+    p.load(st.pads[1], st); assert(p.value(ACT_PS) == "PS" && !p.extra_count());
+    st.pads[1].model_unknown = true;
     p.load(st.pads[1], st); assert(p.value(ACT_PS) == "L3, PS");
     p.assign(ACT_R3, 0); assert(p.save() && has(get("/data/onefamily/controllers/054C_0DF2.ini"), "r3 = none\n") && get("/data/onefamily/controllers/054C_0CE6.ini") == "<none>");
+
+    // Extra buttons: they do something in addition to the others, and nothing by themselves
+    const char *SINI = "/data/onefamily/controllers/054C_0CE6.ini", *EINI = "/data/onefamily/controllers/054C_0DF2.ini";
+    put(STATUS, (list + "extras = mute\nmodel_unknown = 1\nend = 1\n").c_str()); assert(HidStatus::read(st) && st.pads[1].extras == "mute" && st.pads[1].model_unknown && !st.pads[0].model_unknown && !st.mute_touchpad);
+    put(STATUS, ("mute_touchpad = 1\n" + list + "end = 1\n").c_str());
+    PadStatus edge = st.pads[1]; edge.pid = 0x0DF2; edge.model_unknown = false; edge.extras = "mute,back_left,back_right,fn_left,fn_right,new_one";
+    put(SINI, "circle = r1\n"); sceKernelUnlink(EINI); sceKernelUnlink("/user/data/onefamily/controllers/054C_0DF2.ini");
+    p.load(edge, st);                                               // no file of its own yet: the one of the DualSense
+    assert(p.extra_count() == 5 && p.extra_name(0) == "Mute" && p.extra_name(1) == "Back left" && p.extra_name(4) == "Fn right" && p.extra_value(1) == "None");
+    assert(p.value(ACT_R1) == "R1, Circle" && p.changes() == 2);
+    p.assign(ACT_CROSS, 22);                                        // the number that the payload sends for "Back left"
+    assert(p.value(ACT_CROSS) == "Cross +1" && p.extra_value(1) == "Cross" && p.extra_changed(1) && !p.is_changed(ACT_CROSS) && p.changes() == 3);
+    p.cycle(ACT_CROSS, 1); assert(p.extra_value(1) == "Cross"); p.cycle(ACT_CROSS, -1); assert(p.value(ACT_CROSS) == "Cross +1");
+    assert(p.copy_to_extra(2, bit_source(ORBIS_PAD_BUTTON_CIRCLE)) && p.extra_value(2) == "R1" && !p.copy_to_extra(2, 19) && !p.copy_to_extra(2, 9 + 20));
+    p.cycle_extra(3, -1); assert(p.extra_value(3) == "PS"); p.cycle_extra(3, 1); assert(p.extra_value(3) == "None");
+    while (p.extra_value(4) != "D-pad left") p.cycle_extra(4, 1);
+    assert(p.save()); h = get(EINI);
+    assert(has(h, "\nback_left = cross\n") && has(h, "\nback_right = r1\n") && has(h, "\nfn_right = left\n") && has(h, "\ncircle = r1\n") && !has(h, "mute") && !has(h, "fn_left"));
+    assert(get(SINI) == "circle = r1\n");
+    p.load(edge, st); assert(p.extra_value(4) == "D-pad left" && p.value(ACT_CROSS) == "Cross +1" && p.changes() == 5);
+    p.reset_defaults(); assert(p.changes() == 0 && p.save() && !get(EINI).empty() && get(EINI) != "<none>");
+    p.load(edge, st); assert(p.changes() == 0 && p.value(ACT_R1) == "R1"); // not the file of the DualSense again
+    // Mute as the touchpad, the setting that was there before, is the default. None is a choice then
+    HidStatus mute = st; mute.mute_touchpad = true; p.load(edge, mute);
+    assert(p.extra_value(0) == "Touchpad" && p.value(ACT_TOUCHPAD) == "Touchpad +1" && p.changes() == 0);
+    while (p.extra_value(0) != "None") p.cycle_extra(0, 1);
+    assert(p.save() && has(get(EINI), "\nmute = none\n"));
+    p.load(edge, mute); assert(p.extra_value(0) == "None" && p.changes() == 1);
+    // A rule for a button that is not there now stays in the file
+    PadStatus safe = edge; safe.extras = ""; put(EINI, "fn_left = l2\nl3 = r3\n"); p.load(safe, st); assert(p.extra_count() == 0);
+    p.assign(ACT_SHARE, bit_source(ORBIS_PAD_BUTTON_L1)); assert(p.save() && has(get(EINI), "\nfn_left = l2\n") && has(get(EINI), "\nl1 = create\n"));
+    PadStatus series = xbox; series.extras = "xbox_share"; put(XINI, ""); p.load(series, st);
+    assert(p.extra_count() == 1 && p.extra_name(0) == "Share" && p.value(ACT_SHARE) == "View"); put(XINI, h.c_str());
 
     // Disk full: the old file stays, and the app is told
     h = get(XINI); p.load(xbox, st); p.assign(ACT_PS, 0); g_fail_write = true; assert(!p.save()); g_fail_write = false; assert(get(XINI) == h && p.edited());

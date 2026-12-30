@@ -232,11 +232,13 @@ std::string ControllersPage::update_buttons(uint32_t pressed, PadInput& input, i
     }
     int move = ((pressed & ORBIS_PAD_BUTTON_DOWN) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_UP) ? 1 : 0);
     if (move != 0) {
-        do view.row = (view.row + ACT_COUNT + move) % ACT_COUNT;
+        int rows = ACT_COUNT + view.profile.extra_count();
+        do view.row = (view.row + rows + move) % rows;
         while (is_ds4_buttons() && (view.row == ACT_PS || view.row == ACT_SHARE)); // the PS4 keeps these two
     }
-    if (pressed & ORBIS_PAD_BUTTON_LEFT) view.profile.cycle(view.row, -1);
-    if (pressed & ORBIS_PAD_BUTTON_RIGHT) view.profile.cycle(view.row, 1);
+    int step = ((pressed & ORBIS_PAD_BUTTON_RIGHT) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_LEFT) ? 1 : 0);
+    if (step != 0 && view.row >= ACT_COUNT) view.profile.cycle_extra(view.row - ACT_COUNT, step);
+    else if (step != 0) view.profile.cycle(view.row, step);
 
     if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
         if (is_ds4_buttons()) return save_ds4_buttons();
@@ -279,6 +281,7 @@ std::string ControllersPage::update_dialog(uint32_t pressed) {
             return "No button was pressed, nothing changed";
         }
         if (!view.profile.has_source(source)) return "This button cannot be changed";
+        if (view.row >= ACT_COUNT) return view.profile.copy_to_extra(view.row - ACT_COUNT, source) ? "" : "Press one of the normal buttons";
         view.profile.assign(view.row, source);
         return "";
     }

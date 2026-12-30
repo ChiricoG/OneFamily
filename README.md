@@ -127,7 +127,7 @@ The original DualShock 4 is left to the PS4, which already supports it. Its butt
 - DualSense over USB: the cable only charges it.
 - Bluetooth controllers other than the DualSense, and Bluetooth mice and keyboards.
 - Joy-Cons and the Switch 2 Pro Controller.
-- Back buttons of the DualSense Edge, and the Share button of the Xbox Series controller.
+- Paddles of the Xbox Elite controllers.
 
 ### DualSense and Firmware
 
@@ -141,6 +141,18 @@ The original DualShock 4 is left to the PS4, which already supports it. Its butt
 1. With the controller off, hold **Create** and **PS** until the lightbar blinks quickly.
 2. On the PS4 open **Settings > Devices > Bluetooth Devices**.
 3. Select **Wireless Controller** and confirm.
+
+### Extra Buttons
+
+New in v1.3.2-beta1, not tested on a console yet. Some controllers have buttons that a DualShock 4 does not have:
+
+| Controller | Extra buttons |
+| :--- | :--- |
+| Xbox Series X\|S by USB, and licensed controllers with a Share button | Share |
+| DualSense, Extended mode | Mute |
+| DualSense Edge, Extended mode | Mute, two back buttons, two Fn buttons |
+
+They do nothing until you choose: in the Companion App open **Controllers**, choose the controller, press **Cross** and go down to **Extra buttons**. They work in addition to the other buttons, so with Cross on a back button the Cross button still works too. The DualSense Edge has its own settings.
 
 ### Original DualShock 4
 

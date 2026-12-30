@@ -22,6 +22,8 @@ typedef struct {
     int silent;                 // 1 = nothing arrives, 2 = nothing arrived yet, maybe nobody pressed a button
     bool wait_cross;            // PS2 adapter: a pad joins when Cross is held
     bool motion, vibration;
+    const char *extras;         // buttons that a DualShock 4 does not have: keys of the profile file, NULL = none
+    bool model_unknown;         // DualSense in Safe mode: it may be an Edge
     // Generic HID only
     int nbuttons;
     const uint32_t *button_defaults; // mapping before the profile file; NULL = not a generic controller

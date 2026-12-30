@@ -15,10 +15,11 @@ static uint8_t events[64][16];
 static struct { uint64_t address; uint8_t data[12]; } reports[64];
 static int event_count, report_count, fd_open, opens, registered, slots_open, slot_opens, slot_closes, open_rc, sent;
 static OrbisPadData last_pad;
+static uint32_t last_input, kernel_pid;
 static char all_log[1 << 18];
 
 void daemon_log(int l, const char *f, ...) { char t[512]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); if (strlen(all_log) + strlen(t) + 2 < sizeof all_log) { strcat(all_log, t); strcat(all_log, "\n"); } if (getenv("VERBOSE")) printf("[%7.3f] %s\n", now / 1e6, t); }
-void app_link_input(int slot, uint32_t pressed) {}
+void app_link_input(int slot, uint32_t pressed) { last_input = pressed; }
 void daemon_notify(const char *f, ...) {}
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
@@ -36,7 +37,7 @@ int daemon_kernel_get_handle(void) { return 1; }
 static int sw_version(void *p) { ((uint32_t *)p)[9] = 0x14020001; return 0; }
 int daemon_sys_dlsym(int h, const char *n, void **o) { *o = sw_version; return 0; }
 void usb_driver_load_remap_for_bt(void) {}
-void usb_driver_apply_bt_remap(OrbisPadData *d) {}
+void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t pid) {}
 int vpad_ensure_subsystem(void) { return 0; }
 int vpad_get_assigned_slot_num(int s) { return s + 1; }
 int32_t vpad_get_slot_user_id(int s) { (void)s; return -1; }
@@ -56,10 +57,11 @@ long daemon_syscall(long n, ...) {
     va_list v; va_start(v, n); long a = va_arg(v, long), b = va_arg(v, long), c = va_arg(v, long); va_end(v);
     if (n == SYS_SYNC || n == SYS_FSYNC) return 0;
     if (n == SYS_KQUEUE) return 4;
-    if (n == SYS_KEXEC) return 0;
+    if (n == SYS_KEXEC) { if (a == (long)controller_capacity) ((struct CapacityRequest *)b)->pid = kernel_pid; return 0; }
     assert(n == SYS_IOCTL && a == 3 && fd_open);
     if (b == 0x8004622BL) { registered++; return 0; }
     if (b == 0x8004622CL) { registered--; return 0; }
+    if (b == 0x80206232L || b == 0x8010622FL) return 0; // output report, calibration
     assert(b == 0x80206233L);
     struct { uint64_t address; uint8_t *d; uint64_t size, id; } *r = (void *)c;
     for (int i = 0; i < report_count; i++) if (reports[i].address == r->address) {
@@ -106,6 +108,25 @@ static void test_motion_drift(void) {
     assert(pad.acell.y < 0.0001f && pad.acell.y > -0.0001f);
 }
 
+// Extended mode: Mute, and the buttons that only the Edge has. The app gets the model and its buttons
+static void test_extras(void) {
+    static BtDevice *d = &s_devices[0];
+    AppLinkPad pad[2];
+    for (int edge = 0; edge < 2; edge++) {
+        restart(); s_current_fw_bcd = 0x0900; kernel_pid = edge ? 0x0DF2 : 0x0CE6;
+        connect_pad(PAD_A); assert(d->capacity_patched && d->pid == kernel_pid && bt_driver_app_pads(pad, 0, 2) == 1);
+        assert(pad[0].pid == kernel_pid && !pad[0].model_unknown && !strcmp(pad[0].name, edge ? "DualSense Edge" : "DualSense"));
+        assert(!strcmp(pad[0].extras, edge ? "mute,back_left,back_right,fn_left,fn_right" : "mute"));
+        uint8_t r[78] = { 0x31, 0, 128, 128, 128, 128, 0, 0, 0, 8, 0, 0xF4 };
+        uint32_t crc = bt_calc_crc32(0xA1, r, 74); memcpy(r + 74, &crc, 4);
+        decode_dualsense_bt_report(d, r, sizeof r);
+        assert(last_input == (edge ? DS4_EXTRA_MASK & ~DS4_EXTRA_XBOX_SHARE : DS4_EXTRA_MUTE));
+    }
+    // Safe mode: the model is not known, and the simple report does not have these buttons
+    restart(); s_current_fw_bcd = 0x1402; connect_pad(PAD_A);
+    assert(!d->pid && bt_driver_app_pads(pad, 0, 2) == 1 && pad[0].pid == 0x0CE6 && pad[0].model_unknown && !pad[0].extras);
+}
+
 int main(void) {
     test_motion_drift();
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -143,6 +164,7 @@ int main(void) {
     assert(count("event 0x18 [1800000000000000053D9F56270C0000]") == 1 && count("event 0x1B") == 1);
     for (int i = 0; i < 500; i++) { event(0x1C, PAD_B); event(0x1F, PAD_B); run(0.02); }
     assert(count("event 0x1C") >= 8 && count("event 0x1C") <= 11 && !count("event 0x1F"));
+    test_extras();
     bt_driver_shutdown(); assert(!slots_open && !fd_open);
     puts("bt_reconnect: OK");
     return 0;

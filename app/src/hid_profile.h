@@ -19,11 +19,13 @@ struct PadStatus {
     bool motion, vibration;
     int nbuttons;             // generic controllers only, like the following ones
     bool builtin, axis_l2, axis_r2;
+    bool model_unknown;       // DualSense in Safe mode: it may be an Edge
+    std::string extras;       // buttons that a DualShock 4 does not have: "mute,back_left,back_right,..."
     std::string defaults;     // mapping before the profile file: "cross,circle,none,..."
 
     PadStatus() : slot(0), player(0), vid(0), pid(0), bluetooth(false), battery(-1), charging(false), extended(false),
                   capacity_unsupported(false), silent(0), wait_cross(false), motion(false), vibration(false), nbuttons(0),
-                  builtin(false), axis_l2(false), axis_r2(false) {}
+                  builtin(false), axis_l2(false), axis_r2(false), model_unknown(false) {}
     bool is_generic() const { return type == "generic_hid"; }
     bool is_dualsense() const { return type == "dualsense"; }
     bool same_as(const PadStatus& o) const { return slot == o.slot && vid == o.vid && pid == o.pid && type == o.type && bluetooth == o.bluetooth; }
@@ -46,12 +48,12 @@ struct HidStatus {
     int experimental_extended;   // 0 = not available, 1 = available, 2 = disabled after a crash
     // Settings that change what a button of the controller becomes
     int guide_action;            // 0 = touchpad, 1 = share, others = PS button
-    bool back_touchpad, swap_triggers, switch_positional;
+    bool back_touchpad, swap_triggers, switch_positional, mute_touchpad;
     // For the Diagnostics page, -1 = not known (no payload, or an older one)
     int bluetooth_ready, extended_verified;
     int pairing_fix;             // 0 = not used on this firmware, 1 = on, 2 = off in the INI file, 3 = off after a crash, 4 = failed
 
-    HidStatus() : fw_bcd(0), experimental_extended(0), guide_action(2), back_touchpad(false), swap_triggers(false), switch_positional(true),
+    HidStatus() : fw_bcd(0), experimental_extended(0), guide_action(2), back_touchpad(false), swap_triggers(false), switch_positional(true), mute_touchpad(false),
                   bluetooth_ready(-1), extended_verified(-1), pairing_fix(-1) {}
 
     // False when the file is missing, of an older payload or still being written: "out" does not change
@@ -108,6 +110,14 @@ public:
     int  changes() const;
     bool edited() const;                            // not saved yet
 
+    // Buttons that a DualShock 4 does not have. They do something in addition to the others: nothing is taken away
+    int  extra_count() const;
+    std::string extra_name(int n) const;
+    std::string extra_value(int n) const;
+    bool extra_changed(int n) const;
+    void cycle_extra(int n, int dir);
+    bool copy_to_extra(int n, int source);          // does the same as this button. False = not possible
+
     bool has_source(int source) const { return source >= 1 && source <= MAX_SOURCES && !names[source - 1].empty(); }
     void assign(int action, int source);            // source 0 = None. The action that loses the button gets the old one
     void cycle(int action, int dir);
@@ -130,12 +140,14 @@ private:
     void copy(uint32_t* to, const uint32_t* from);
     uint32_t swap(uint32_t bits) const;
     int  first_source(int action) const;
+    int  extra_source(int n) const;
     void set_names(const PadStatus& pad, const HidStatus& settings);
     bool parse_button_line(const std::string& line, int& button, uint32_t& bit) const;
     bool parse_rule_line(const std::string& line, int& source, uint32_t& bit) const;
     void apply_buttons(const std::string& content, uint32_t* map) const;
     bool apply_rules(const std::string& content, uint32_t* map) const;
     std::string make_button_file() const;
+    bool is_edge() const;
     std::string make_rule_file() const;
 };
 

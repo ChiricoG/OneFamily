@@ -53,7 +53,8 @@ static void finish(Scene2D* scene, const char* name) {
     if (strncmp(name, "dialog_", 7) == 0) {
         size_t title = 0;
         while (title < s_boxes.size() && s_boxes[title].text.compare(0, 9, "Press the") != 0 && s_boxes[title].text.compare(0, 8, "Keep the") != 0 &&
-               s_boxes[title].text.compare(0, 8, "Turn on ") != 0) title++;
+               s_boxes[title].text.compare(0, 8, "Turn on ") != 0 &&
+               s_boxes[title].text.compare(0, 9, "Which but") != 0) title++;
         assert(title < s_boxes.size());
         s_boxes.erase(s_boxes.begin(), s_boxes.begin() + title);
     }
@@ -183,6 +184,18 @@ int main(int argc, char** argv) {
     view.testMode = true; tester.leaveFrames = 30; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "buttons_testmode"); view.testMode = false; tester.leaveFrames = 0;
     view.pad = xbox; view.profile.load(xbox, view.status); view.profile.assign(ACT_TOUCHPAD, 2);
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "buttons_xbox");
+    {   // Buttons that a DualShock 4 does not have
+        ControllersView v = view;
+        PadStatus x = xbox; x.extras = "xbox_share"; v.pad = x; v.profile.load(x, v.status); v.row = ACT_COUNT;
+        v.profile.copy_to_extra(0, 7); v.profile.cycle_extra(0, 8);
+        SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, "extra_xbox");
+        PadStatus e = ds; e.name = "DualSense Edge"; e.pid = 0x0DF2; e.extras = "mute,back_left,back_right,fn_left,fn_right"; v.pad = e; v.profile.load(e, v.status);
+        v.profile.assign(ACT_CROSS, 22); v.profile.assign(ACT_TOUCHPAD, 23); v.profile.assign(ACT_TOUCHPAD, 24); v.profile.copy_to_extra(4, 2); v.row = ACT_COUNT + 1;
+        SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, "extra_edge");
+        v.testMode = true; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, "extra_edge_test"); v.testMode = false;
+        for (int i = 0; i < 19; i++) { for (int n = 0; n < 5; n++) v.profile.cycle_extra(n, 1); v.row = i; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, ("extra_all" + std::to_string(i)).c_str()); }
+        v.row = ACT_COUNT + 2; v.dialog = ControllersView::ASSIGN; v.dialogTotal = 300; v.dialogFrames = 240; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, "dialog_extra");
+    }
     PadStatus sw = xbox; sw.type = "switch_pro"; sw.name = "Nintendo Switch Pro Controller";
     HidStatus crowded; crowded.guide_action = 1; crowded.swap_triggers = true;
     view.pad = sw; view.profile.load(sw, crowded); view.profile.assign(ACT_TOUCHPAD, 2); view.row = 13;

@@ -39,6 +39,16 @@
 // PS button - not in standard enum
 #define DS4_BUTTON_PS           0x010000
 
+// Buttons that a DualShock 4 does not have. The PS4 never sees these bits: a rule of the profile turns them into
+// one of the buttons above, or they do nothing. Same bits in app/src/hid_profile.cpp.
+#define DS4_EXTRA_XBOX_SHARE    0x00020000
+#define DS4_EXTRA_MUTE          0x00040000
+#define DS4_EXTRA_BACK_LEFT     0x00200000
+#define DS4_EXTRA_BACK_RIGHT    0x00400000
+#define DS4_EXTRA_FN_LEFT       0x00800000
+#define DS4_EXTRA_FN_RIGHT      0x01000000
+#define DS4_EXTRA_MASK          0x01E60000
+
 /*
  * DS4 Analog stick constants
  */

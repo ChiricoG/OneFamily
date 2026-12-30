@@ -11,6 +11,8 @@
 #include "usb_driver.h"
 #include "translator.h"
 #include "motion_fusion.h"
+#include "ds4.h"
+#include "ps_controllers.h"
 #include "daemon_syscalls.h"
 #include "vpad.h"
 #include "log.h"
@@ -19,11 +21,6 @@
 #include "onefamily_audio.h"
 #include <string.h>
 #include <stdio.h>
-
-// Sony DualSense Identifiers
-#define SONY_VID                 0x054C
-#define SONY_DUALSENSE_PID       0x0CE6
-#define SONY_DUALSENSE_EDGE_PID  0x0DF2
 
 // Syscall Numbers for FreeBSD / Orbis OS
 #define SYS_READ      3
@@ -62,6 +59,7 @@ typedef struct {
 
 typedef struct {
     uint64_t address;         // Bluetooth MAC address (0 = free entry)
+    uint16_t pid;             // model read from the kernel in Extended mode, 0 = not known
     int      vpad_slot;       // virtual pad slot index (0..3, or -1)
     bool     connected;       // reports currently arriving
     bool     extended_mode;   // true once 78-byte 0x31 reports are active
@@ -1129,6 +1127,7 @@ struct CapacityRequest {
     uint32_t unlock_off;
     uint32_t ctx_off;
     uint32_t target;    // 78, or SPK_REPORT_SIZE during the speaker test
+    uint32_t pid;       // Output: 0x0CE6 or 0x0DF2 (Edge)
 };
 
 struct CapacityArgs {
@@ -1176,6 +1175,8 @@ static int controller_capacity(void* thread, struct CapacityArgs* args) {
                  *(volatile uint16_t*)(device + 0x2A) != 0x0DF2)) {
                 continue;
             }
+
+            r->pid = *(volatile uint16_t*)(device + 0x2A);
 
             uint32_t* capacity = (void*)(link + 0x1574);
             if (*capacity != 22 && *capacity != 49 && *capacity != 78 && *capacity != SPK_REPORT_SIZE) {
@@ -1528,6 +1529,10 @@ static int apply_controller_capacity(BtDevice* dev, int restore) {
                 dev->original_capacity = req.original;
             }
             dev->capacity_patched = true;
+            if (dev->pid != req.pid && (req.pid == SONY_DUALSENSE_PID || req.pid == SONY_DUALSENSE_EDGE_PID)) {
+                dev->pid = (uint16_t)req.pid;
+                daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): model 054C:%04X", (unsigned long long)dev->address, dev->pid);
+            }
         } else {
             dev->capacity_patched = false;
         }
@@ -1592,7 +1597,9 @@ int bt_driver_app_pads(AppLinkPad *pads, int count, int max) {
         bool nothing = dev->reports_seen < 10 && now >= dev->last_input_time + 3000000ULL;
         if (!dev->connected && !(ext && nothing && dev->away_since != 0 && dev->last_ev_type != 0x19)) continue;
         pads[count++] = (AppLinkPad){
-            .slot = dev->vpad_slot, .type = "dualsense", .name = "DualSense", .vid = 0x054C, .pid = 0x0CE6, .bluetooth = true,
+            .slot = dev->vpad_slot, .type = "dualsense", .name = dev->pid == SONY_DUALSENSE_EDGE_PID ? "DualSense Edge" : "DualSense",
+            .vid = 0x054C, .pid = dev->pid ? dev->pid : SONY_DUALSENSE_PID, .model_unknown = !dev->pid, .bluetooth = true,
+            .extras = ext ? DUALSENSE_EXTRAS(dev->pid) : NULL,
             .battery = dev->last_logged_battery_pct, .charging = dev->battery_status == 1, .extended = ext,
             .capacity_unsupported = dev->capacity_unsupported, .silent = !nothing ? 0 : ext ? 1 : 2,
             .motion = ext, .vibration = ext && !dev->output_unsupported,
@@ -1936,15 +1943,13 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
     }
     if (data[9] & 0x02) ds4.buttons |= DS4_BUTTON_TOUCHPAD;
 
-    // DualSense Mute Button (bit 2 of data[9])
-    if (g_daemon_config.dualsense_mute_action == 1 && (data[9] & 0x04)) {
-        ds4.buttons |= DS4_BUTTON_TOUCHPAD;
-    }
+    // Mute, and the back and Fn buttons of the Edge. Only in Extended mode: the simple report does not have them.
+    ds4.buttons |= dualsense_extra_buttons(data[9], dev->pid);
 
     app_link_input(dev->vpad_slot, ds4.buttons & ~DS4_DPAD_MASK);
 
     // Apply per-controller custom button remap rules (054C_0CE6.ini / 054C_0DF2.ini)
-    usb_driver_apply_bt_remap(&ds4);
+    usb_driver_apply_bt_remap(&ds4, dev->pid);
 
     // Universal Shortcuts & Deferred Share / De-ghosting for DualSense BT (Issues #82, #83, #88, #89, #100)
     int combo_mod = g_daemon_config.touchpad_combo_modifier;

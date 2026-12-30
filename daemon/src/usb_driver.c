@@ -172,6 +172,7 @@ typedef struct {
     int last_guide_pressed;
     uint8_t xboxone_guide;
     XboxOneReport xone_last;    // last input report as sent by the controller
+    bool xone_share;            // Share button in that report
     bool xone_resend;           // a short tap was held for one frame, the real state still has to be sent
     int consecutive_disconnects, consecutive_transfer_errors, consecutive_timeouts;
     int x360_ep_out_stalls, xone_ep_out_stalls, ds4_ep_out_stalls;
@@ -318,8 +319,22 @@ static const RemapButtonDef s_remap_btns[REMAP_BTN_COUNT] = {
     { "down",     DS4_BUTTON_DPAD_DOWN }
 };
 
-static ButtonRemapRule s_bt_remap_rules[MAX_REMAP_RULES];
-static int s_bt_remap_rule_count = 0;
+// Buttons that a DualShock 4 does not have: only on the left side of a rule
+static const RemapButtonDef s_extra_btns[] = {
+    { "xbox_share", DS4_EXTRA_XBOX_SHARE },
+    { "mute",       DS4_EXTRA_MUTE },
+    { "back_left",  DS4_EXTRA_BACK_LEFT },
+    { "back_right", DS4_EXTRA_BACK_RIGHT },
+    { "fn_left",    DS4_EXTRA_FN_LEFT },
+    { "fn_right",   DS4_EXTRA_FN_RIGHT }
+};
+
+// DualSense and DualSense Edge over Bluetooth
+static struct {
+    ButtonRemapRule rules[MAX_REMAP_RULES];
+    int count;
+    bool exists;
+} s_bt_remap, s_bt_edge_remap;
 
 static bool remap_str_eq(const char* a, const char* b) {
     if (!a || !b) return false;
@@ -374,9 +389,20 @@ static bool parse_remap_btn_name(const char* name, uint32_t* out_bit) {
     return false;
 }
 
-static void load_controller_remap_ini_into(uint16_t vid, uint16_t pid, ButtonRemapRule* out_rules, int* out_count) {
+static bool parse_remap_source(const char* name, uint32_t* out_bit) {
+    for (size_t i = 0; i < sizeof(s_extra_btns) / sizeof(s_extra_btns[0]); i++) {
+        if (remap_str_eq(name, s_extra_btns[i].name)) {
+            *out_bit = s_extra_btns[i].bit;
+            return true;
+        }
+    }
+    return parse_remap_btn_name(name, out_bit);
+}
+
+// Returns true when there is a file, also without any rule
+static bool load_controller_remap_ini_into(uint16_t vid, uint16_t pid, ButtonRemapRule* out_rules, int* out_count) {
     *out_count = 0;
-    if (vid == 0 && pid == 0) return;
+    if (vid == 0 && pid == 0) return false;
 
     char path[128];
     snprintf(path, sizeof(path), "/data/onefamily/controllers/%04X_%04X.ini", vid, pid);
@@ -385,13 +411,13 @@ static void load_controller_remap_ini_into(uint16_t vid, uint16_t pid, ButtonRem
         snprintf(path, sizeof(path), "/user/data/onefamily/controllers/%04X_%04X.ini", vid, pid);
         fd = daemon_sys_open(path, 0 /* O_RDONLY */, 0);
     }
-    if (fd < 0) return;
+    if (fd < 0) return false;
 
     char buf[2048];
     memset(buf, 0, sizeof(buf));
     int n = daemon_sys_read(fd, buf, sizeof(buf) - 1);
     daemon_sys_close(fd);
-    if (n <= 0) return;
+    if (n <= 0) return false;
 
     char* line = buf;
     while (line && *line) {
@@ -419,7 +445,7 @@ static void load_controller_remap_ini_into(uint16_t vid, uint16_t pid, ButtonRem
                 key += 6;
             }
             uint32_t src_bit = 0, dst_bit = 0;
-            if (parse_remap_btn_name(key, &src_bit) && src_bit != 0 && parse_remap_btn_name(val, &dst_bit)) {
+            if (parse_remap_source(key, &src_bit) && src_bit != 0 && parse_remap_btn_name(val, &dst_bit)) {
                 daemon_log(LOG_LEVEL_INFO, "  Remap rule [%d]: %s (0x%08X) -> %s (0x%08X)",
                            *out_count, key, src_bit, val, dst_bit);
                 out_rules[*out_count].src_bit = src_bit;
@@ -433,6 +459,7 @@ static void load_controller_remap_ini_into(uint16_t vid, uint16_t pid, ButtonRem
     if (*out_count > 0) {
         daemon_log(LOG_LEVEL_INFO, "Loaded %d custom button remap rule(s) from %s", *out_count, path);
     }
+    return true;
 }
 
 static void load_controller_remap_ini(uint16_t vid, uint16_t pid) {
@@ -440,16 +467,13 @@ static void load_controller_remap_ini(uint16_t vid, uint16_t pid) {
 }
 
 void usb_driver_load_remap_for_bt(void) {
-    load_controller_remap_ini_into(0x054C, 0x0CE6, s_bt_remap_rules, &s_bt_remap_rule_count);
-    if (s_bt_remap_rule_count == 0) {
-        load_controller_remap_ini_into(0x054C, 0x0DF2, s_bt_remap_rules, &s_bt_remap_rule_count);
-    }
+    s_bt_remap.exists = load_controller_remap_ini_into(0x054C, SONY_DUALSENSE_PID, s_bt_remap.rules, &s_bt_remap.count);
+    s_bt_edge_remap.exists = load_controller_remap_ini_into(0x054C, SONY_DUALSENSE_EDGE_PID, s_bt_edge_remap.rules, &s_bt_edge_remap.count);
 }
 
 // All rules see the original state, so two buttons can be swapped. L2/R2 are analog too: the value has to
 // follow the rule, otherwise a remapped or disabled trigger still acts in games that read the analog axis.
 static void apply_remap_rules(const ButtonRemapRule *rules, int count, OrbisPadData *ds4) {
-    if (count <= 0) return;
     const uint32_t orig_btns = ds4->buttons;
     const uint8_t orig_l2 = ds4->analogButtons.l2, orig_r2 = ds4->analogButtons.r2;
     for (int i = 0; i < count; i++) {
@@ -466,10 +490,19 @@ static void apply_remap_rules(const ButtonRemapRule *rules, int count, OrbisPadD
         if (rules[i].dst_bit == DS4_BUTTON_L2 && value > ds4->analogButtons.l2) ds4->analogButtons.l2 = value;
         if (rules[i].dst_bit == DS4_BUTTON_R2 && value > ds4->analogButtons.r2) ds4->analogButtons.r2 = value;
     }
+    // Still there: Mute has no rule
+    if ((ds4->buttons & DS4_EXTRA_MUTE) && g_daemon_config.dualsense_mute_action == 1) ds4->buttons |= DS4_BUTTON_TOUCHPAD;
+    ds4->buttons &= ~DS4_EXTRA_MASK;
 }
 
-void usb_driver_apply_bt_remap(OrbisPadData* ds4) {
-    if (ds4) apply_remap_rules(s_bt_remap_rules, s_bt_remap_rule_count, ds4);
+// ButtonProfile::load() of the Companion App makes the same choice.
+void usb_driver_apply_bt_remap(OrbisPadData* ds4, uint16_t pid) {
+    if (!ds4) return;
+    bool edge = false;
+    if (pid == SONY_DUALSENSE_EDGE_PID) edge = s_bt_edge_remap.exists; // before, both models had one file
+    else if (pid == 0) edge = s_bt_remap.count == 0;                   // model not known: the file that has rules
+    if (edge) apply_remap_rules(s_bt_edge_remap.rules, s_bt_edge_remap.count, ds4);
+    else apply_remap_rules(s_bt_remap.rules, s_bt_remap.count, ds4);
 }
 
 void usb_driver_reload_remap(void) {
@@ -552,7 +585,7 @@ static void close_controller(void) {
     g_usb_state.connected = false;
     s_xboxone_guide = 0;
     memset(&s_usb->xone_last, 0, sizeof(s_usb->xone_last));
-    s_usb->xone_resend = false;
+    s_usb->xone_resend = s_usb->xone_share = false;
     s_logged_first_report = 0;
     s_logged_x360_report = 0;
     s_logged_xone_report = 0;
@@ -1985,6 +2018,7 @@ int usb_driver_app_pads(AppLinkPad *pads, int count, int max) {
             .vibration = type != CONTROLLER_SWITCH && (type != CONTROLLER_XBOXONE || g_daemon_config.enable_rumble),
         };
         if (type == CONTROLLER_GENERIC_HID) generic_hid_describe(&pad);
+        if (type == CONTROLLER_XBOXONE && xboxone_has_share(pad.vid, pad.pid)) pad.extras = "xbox_share";
         pad.wait_cross = is_twin_usb() && s_primary.slot < 0 && s_secondary.slot < 0;
         if (count < max && (s_primary.slot >= 0 || s_secondary.slot < 0)) pads[count++] = pad;
         if (count < max && s_secondary.slot >= 0) {
@@ -2298,6 +2332,7 @@ static void send_xboxone_state(void) {
     sync_translator_config();
     translator_convert_xboxone(&s_usb->xone_last, &ds4, &s_trans_cfg);
     if (s_xboxone_guide) ds4.buttons |= get_guide_button_mask();
+    if (s_usb->xone_share) ds4.buttons |= DS4_EXTRA_XBOX_SHARE;
     handle_pad_input_and_send(&ds4);
 }
 
@@ -2557,7 +2592,7 @@ static void poll_controller(int active) {
     // Only drain already-queued packets when initial xfer completed fast (< 2000 us),
     // and abort immediately if a drain xfer approaches its timeout (>= 400 us) so we never block waiting for future frames.
     bool is_high_polling = (g_usb_state.bInterval > 0 && g_usb_state.bInterval < 4);
-    bool xone_burst = false;
+    bool xone_burst = false, xone_share = g_usb_state.type == CONTROLLER_XBOXONE && ret == 0 && xboxone_share_pressed(rx, transferred, g_usb_state.vid, g_usb_state.pid);
     bool should_drain = (is_high_polling || g_usb_state.type == CONTROLLER_XBOXONE);
     if (ret == 0 && should_drain && xfer_dur_us < 2000ULL &&
         ((g_usb_state.type == CONTROLLER_XBOX360 && transferred >= 14) ||
@@ -2598,6 +2633,7 @@ static void poll_controller(int active) {
                         // Accumulate button/D-pad transitions so short taps in the burst are never skipped
                         xone_burst_btn_low |= next_rx[4];
                         xone_burst_btn_high |= next_rx[5];
+                        xone_share |= xboxone_share_pressed(next_rx, next_transferred, g_usb_state.vid, g_usb_state.pid);
                         // Adopt newest input report directly for sticks, triggers, and physical state
                         memcpy(rx, next_rx, next_transferred);
                         transferred = next_transferred;
@@ -2647,7 +2683,8 @@ static void poll_controller(int active) {
         // while any button or D-pad tap that occurred during the burst is guaranteed to be held for this 4ms frame.
         if (g_usb_state.type == CONTROLLER_XBOXONE && rx[0] == XBOXONE_REPORT_INPUT && transferred >= 6) {
             memcpy(&s_usb->xone_last, rx, transferred < (int)sizeof(XboxOneReport) ? (size_t)transferred : sizeof(XboxOneReport));
-            xone_burst = (xone_burst_btn_low & ~rx[4]) || (xone_burst_btn_high & ~rx[5]);
+            s_usb->xone_share = xboxone_share_pressed(rx, transferred, g_usb_state.vid, g_usb_state.pid);
+            xone_burst = (xone_burst_btn_low & ~rx[4]) || (xone_burst_btn_high & ~rx[5]) || (xone_share && !s_usb->xone_share);
             rx[4] |= xone_burst_btn_low;
             rx[5] |= xone_burst_btn_high;
         }
@@ -2732,12 +2769,16 @@ static void poll_controller(int active) {
                                (unsigned)xone_ptr->left_trigger, (unsigned)xone_ptr->right_trigger);
                     s_logged_xone_report++;
                 }
-                if (!xone_burst) memcpy(&s_usb->xone_last, xone_ptr, sizeof(XboxOneReport));
+                if (!xone_burst) {
+                    memcpy(&s_usb->xone_last, xone_ptr, sizeof(XboxOneReport));
+                    s_usb->xone_share = xone_share;
+                }
                 s_usb->xone_resend = xone_burst;
                 translator_convert_xboxone(xone_ptr, &ds4, &s_trans_cfg);
                 if (s_xboxone_guide) {
                     ds4.buttons |= get_guide_button_mask();
                 }
+                if (xone_share) ds4.buttons |= DS4_EXTRA_XBOX_SHARE;
                 handle_pad_input_and_send(&ds4);
             } else if (rx[0] == XBOXONE_REPORT_GUIDE) {
                 // Send GIP ACK to controller if requested (GIP_OPT_ACK: 0x10 or 0x01)

@@ -968,9 +968,10 @@ void UI::render_buttons(Scene2D* scene, const ControllersView& view, const Orbis
         BTN_CROSS, BTN_CIRCLE, BTN_SQUARE, BTN_TRIANGLE, BTN_L1, BTN_R1, BTN_L2, BTN_R2, BTN_SHARE, BTN_OPTIONS,
         BTN_PS, BTN_TOUCHPAD, BTN_L3, BTN_R3
     };
-    const int rows = ACT_COUNT / 2, colW = (CONTENT_W - GAP) / 2, rowGap = 10, valueW = 260;
+    const int extras = profile.extra_count(), extraRows = (extras + 2) / 3, headH = extras ? 40 : 0;
+    const int rows = ACT_COUNT / 2, colW = (CONTENT_W - GAP) / 2, rowGap = extras ? 8 : 10, valueW = 260;
     const int gridY = CONTENT_Y + 52 + GAP;
-    const int rowH = (CONTENT_Y + CONTENT_H - gridY - (rows - 1) * rowGap) / rows;
+    const int rowH = (CONTENT_Y + CONTENT_H - gridY - headH - (rows + extraRows - 1) * rowGap) / (rows + extraRows);
     for (int i = 0; i < ACT_COUNT; i++) {
         int x = CONTENT_X + (i / rows) * (colW + GAP), y = gridY + (i % rows) * (rowH + rowGap);
         bool selected = !testMode && view.row == i;
@@ -995,6 +996,23 @@ void UI::render_buttons(Scene2D* scene, const ControllersView& view, const Orbis
         if (profile.is_changed(i)) draw_circle(scene, vx - 20, vy + 24, 6, COLOR_BLUE_BRIGHT);
     }
 
+    // Buttons that a DualShock 4 does not have: here the row is the button, and the value what it does
+    const int extraY = gridY + rows * (rowH + rowGap), extraW = (CONTENT_W - 2 * GAP) / 3, actionW = 232;
+    if (extras) {
+        draw_text(scene, extras == 1 ? "Extra button" : "Extra buttons", fontCardTitle, CONTENT_X + 4, extraY + headH / 2 - 4, 200, COLOR_WHITE);
+        draw_text_right(scene, "They do this in addition to the buttons above.", fontCardDesc, CONTENT_X + CONTENT_W - 4, extraY + headH / 2 - 4, 700, COLOR_TEXT_DIM);
+    }
+    for (int i = 0; i < extras; i++) {
+        int x = CONTENT_X + (i % 3) * (extraW + GAP), y = extraY + headH + (i / 3) * (rowH + rowGap);
+        bool selected = !testMode && view.row == ACT_COUNT + i;
+        draw_card(scene, x, y, extraW, rowH, selected);
+        draw_text(scene, profile.extra_name(i), fontCardTitle, x + PAD, y + rowH / 2, 140, COLOR_WHITE);
+        SettingRow value = { ICON_REMAP, "", "", profile.extra_value(i), true, true, NULL, -1 };
+        int vx = x + extraW - 12 - actionW, vy = y + (rowH - 48) / 2;
+        draw_stepper(scene, vx, vy, actionW, 48, value, selected);
+        if (profile.extra_changed(i)) draw_circle(scene, vx - 16, vy + 24, 6, COLOR_BLUE_BRIGHT);
+    }
+
     if (testMode) {
         const Hint hints[] = { { BTN_R3, BTN_NONE, "Hold to leave test mode", true } };
         draw_footer(scene, ICON_REMAP, "Test mode", "Press the buttons of the controller to see what they do", COLOR_GREEN, hints, 1);
@@ -1004,7 +1022,8 @@ void UI::render_buttons(Scene2D* scene, const ControllersView& view, const Orbis
         { BTN_CROSS, BTN_NONE, "Assign", true }, { BTN_ARROWS, BTN_NONE, "Change", false }, { BTN_SQUARE, BTN_NONE, "Defaults", false },
         { BTN_TRIANGLE, BTN_NONE, "Undo", false }, { BTN_CIRCLE, BTN_NONE, profile.edited() ? "Save and go back" : "Back", true }
     };
-    draw_footer(scene, ICON_REMAP, "Press Cross to assign", "Then press the button you want", COLOR_TEXT_DIM, hints, 5);
+    bool extra = view.row >= ACT_COUNT;
+    draw_footer(scene, ICON_REMAP, extra ? "Left and right to choose" : "Press Cross to assign", extra ? "Or Cross, then the button to copy" : "Then press the button you want", COLOR_TEXT_DIM, hints, 5);
 }
 
 void UI::render_dialog(Scene2D* scene, const ControllersView& view) {
@@ -1042,14 +1061,16 @@ void UI::render_dialog(Scene2D* scene, const ControllersView& view) {
     }
     if (view.dialog == ControllersView::ASSIGN) {
         draw_icon(scene, ICON_REMAP, cx, y + 66, COLOR_BLUE_BRIGHT);
-        draw_text_centered(scene, std::string("Press the button for ") + ButtonProfile::ACTIONS[view.row].display_name, fontTitle, cx, y + 128, w - 60, COLOR_WHITE);
+        bool extra = view.row >= ACT_COUNT;
+        draw_text_centered(scene, extra ? "Which button should " + view.profile.extra_name(view.row - ACT_COUNT) + " copy?" :
+                           std::string("Press the button for ") + ButtonProfile::ACTIONS[view.row].display_name, fontTitle, cx, y + 128, w - 60, COLOR_WHITE);
         draw_text_centered(scene, view.pad.type == "ds4" ? std::string("Only this press is read, it does not control the app.") :
                            format("Use the controller of Player %d. Only this press is read, it does not control the app.", view.pad.player),
                            fontCardDesc, cx, y + 186, w - 60, COLOR_TEXT);
         draw_bar(scene, x + 120, y + 240, w - 240, 10, percent, COLOR_BLUE_BRIGHT);
         draw_text_centered(scene, format(seconds == 1 ? "Closes in %d second, nothing changes" : "Closes in %d seconds, nothing changes", seconds),
                            fontFooter, cx, y + 280, w - 80, COLOR_TEXT_DIM);
-        draw_text_centered(scene, "Now: " + view.profile.value(view.row), fontValue, cx, y + 338, w - 80, COLOR_TEXT);
+        draw_text_centered(scene, "Now: " + (extra ? view.profile.extra_value(view.row - ACT_COUNT) : view.profile.value(view.row)), fontValue, cx, y + 338, w - 80, COLOR_TEXT);
         return;
     }
     if (view.dialog == ControllersView::TURN_ON) {
@@ -1304,7 +1325,7 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
         { ICON_SPEAKER, "Speaker Volume", cfg.ds_game_audio ? "Volume of Game Audio." : "Used when Game Audio is on.",
           cfg.ds_speaker_volume <= 0 ? std::string("Muted") : format("%d%%", cfg.ds_speaker_volume),
           cfg.ds_speaker_volume > 0, cfg.ds_speaker_volume < 100, NULL, cfg.ds_speaker_volume },
-        { ICON_MUTE, "Mute Button", "Can be used as the touchpad click.", TOGGLE(DS_MUTE_OPTIONS, cfg.ds_mute_action) },
+        { ICON_MUTE, "Mute Button", "Other actions are in Buttons.", TOGGLE(DS_MUTE_OPTIONS, cfg.ds_mute_action) },
         { ICON_BLUETOOTH, "Bluetooth Mode", cfg.ds_bt_mode == 2 ? "Untested firmware: may crash the PS4." :
                                             cfg.ds_bt_mode == 1 ? "With vibration, motion and triggers." : "Buttons and sticks only.",
           STEPS(DS_BT_MODE_OPTIONS, cfg.ds_bt_mode) }

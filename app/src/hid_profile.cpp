@@ -56,6 +56,16 @@ static const struct { const char* name; uint32_t bit; bool alias; } BUTTON_NAMES
     { "home", DS4_PS, true }, { "guide", DS4_PS, true }
 };
 
+// Only the left side of a rule: "back_left = cross". The payload uses bits that a DualShock 4 never sends
+static const struct { const char* key; const char* name; uint32_t bit; } EXTRAS[] = {
+    { "xbox_share", "Share", 0x00020000 }, { "mute", "Mute", 0x00040000 },
+    { "back_left", "Back left", 0x00200000 }, { "back_right", "Back right", 0x00400000 },
+    { "fn_left", "Fn left", 0x00800000 }, { "fn_right", "Fn right", 0x01000000 }
+};
+static const size_t EXTRA_BUTTONS = sizeof(EXTRAS) / sizeof(EXTRAS[0]);
+static const uint32_t EXTRA_BITS = 0x01E60000;
+static bool is_extra(int source) { return (EXTRA_BITS >> (source - 1) & 1) != 0; }
+
 static bool find_button(const std::string& name, bool aliases, uint32_t& bit) {
     for (size_t i = 0; i < sizeof(BUTTON_NAMES) / sizeof(BUTTON_NAMES[0]); i++) {
         if (BUTTON_NAMES[i].alias && !aliases) continue;
@@ -68,6 +78,7 @@ static bool find_button(const std::string& name, bool aliases, uint32_t& bit) {
 }
 
 static const char* button_key(uint32_t bit) {
+    for (size_t i = 0; i < EXTRA_BUTTONS; i++) if (EXTRAS[i].bit == bit) return EXTRAS[i].key;
     for (size_t i = 0; i < sizeof(BUTTON_NAMES) / sizeof(BUTTON_NAMES[0]); i++) {
         if (BUTTON_NAMES[i].bit == bit) return BUTTON_NAMES[i].name;
     }
@@ -175,6 +186,7 @@ bool HidStatus::read(HidStatus& out) {
                 else if (k == "back_action") st.back_touchpad = n == 1;
                 else if (k == "swap_triggers") st.swap_triggers = n != 0;
                 else if (k == "switch_positional") st.switch_positional = n != 0;
+                else if (k == "mute_touchpad") st.mute_touchpad = n != 0;
             }
             else if (k == "slot") pad->slot = n;
             else if (k == "player") pad->player = n;
@@ -191,12 +203,14 @@ bool HidStatus::read(HidStatus& out) {
             else if (k == "silent") pad->silent = n;
             else if (k == "wait_cross") pad->wait_cross = n != 0;
             else if (k == "motion") pad->motion = n != 0;
+            else if (k == "model_unknown") pad->model_unknown = n != 0;
             else if (k == "vibration") pad->vibration = n != 0;
             else if (k == "nbuttons") pad->nbuttons = n < 0 ? 0 : n > ButtonProfile::MAX_SOURCES ? ButtonProfile::MAX_SOURCES : n;
             else if (k == "builtin") pad->builtin = n != 0;
             else if (k == "axis_l2") pad->axis_l2 = n != 0;
             else if (k == "axis_r2") pad->axis_r2 = n != 0;
             else if (k == "defaults") pad->defaults = v;
+            else if (k == "extras") pad->extras = v;
         }
         if (!complete || format != 2) return false;
         out = st;
@@ -279,6 +293,10 @@ void ButtonProfile::set_names(const PadStatus& pad, const HidStatus& settings) {
         std::string& name = names[bit_source(ACTIONS[becomes].ds4_bit) - 1];
         name += (name.empty() ? "" : " / ") + std::string(MODELS[model].labels[i]);
     }
+    std::vector<std::string> extras = split(pad.extras, ',');
+    for (size_t i = 0; i < extras.size(); i++) {
+        for (size_t e = 0; e < EXTRA_BUTTONS; e++) if (extras[i] == EXTRAS[e].key) names[bit_source(EXTRAS[e].bit) - 1] = EXTRAS[e].name;
+    }
 }
 
 // "button5 = l1 # comment"
@@ -302,7 +320,8 @@ bool ButtonProfile::parse_rule_line(const std::string& line, int& source, uint32
     std::string key = trim(s.substr(0, eq));
     if (key.compare(0, 6, "remap_") == 0 || key.compare(0, 6, "REMAP_") == 0) key = key.substr(6);
     uint32_t from = 0;
-    if (!find_button(key, true, from) || from == 0 || !find_button(trim(s.substr(eq + 1)), true, bit)) return false;
+    for (size_t i = 0; i < EXTRA_BUTTONS; i++) if (strcasecmp(key.c_str(), EXTRAS[i].key) == 0) from = EXTRAS[i].bit;
+    if ((from == 0 && !find_button(key, true, from)) || from == 0 || !find_button(trim(s.substr(eq + 1)), true, bit)) return false;
     source = bit_source(from);
     return has_source(source); // rules for the D-pad, or for a button this controller does not have, stay as they are
 }
@@ -329,6 +348,9 @@ bool ButtonProfile::apply_rules(const std::string& content, uint32_t* map) const
     }
     return seen != 0;
 }
+
+static const uint16_t DUALSENSE_VID = 0x054C, DUALSENSE_PID = 0x0CE6, DUALSENSE_EDGE_PID = 0x0DF2;
+bool ButtonProfile::is_edge() const { return file_vid == DUALSENSE_VID && file_pid == DUALSENSE_EDGE_PID; }
 
 static std::string profile_name(uint16_t vid, uint16_t pid, bool lower = false) {
     char name[32];
@@ -360,7 +382,8 @@ void ButtonProfile::load(const PadStatus& pad, const HidStatus& settings) {
     text.clear();
     set_names(pad, settings);
 
-    for (int i = 0; i < MAX_SOURCES; i++) defaults[i] = generic ? 0 : has_source(i + 1) ? 1u << i : 0;
+    for (int i = 0; i < MAX_SOURCES; i++) defaults[i] = generic || is_extra(i + 1) ? 0 : has_source(i + 1) ? 1u << i : 0;
+    if (settings.mute_touchpad && names[bit_source(EXTRAS[1].bit) - 1] == "Mute") defaults[bit_source(EXTRAS[1].bit) - 1] = ORBIS_PAD_BUTTON_TOUCH_PAD;
     if (generic) {
         std::vector<std::string> given = split(pad.defaults, ',');
         for (size_t i = 0; i < given.size() && i < (size_t)MAX_SOURCES; i++) {
@@ -380,11 +403,12 @@ void ButtonProfile::load(const PadStatus& pad, const HidStatus& settings) {
     } else {
         copy(target, defaults);
         read_profile(profile_name(file_vid, file_pid), text);
-        if (!apply_rules(text, target) && pad.is_dualsense() && pad.bluetooth) {
-            // Over Bluetooth both DualSense models use one file, the one of the Edge when the first has no rules
+        // The same choice as the payload, usb_driver_apply_bt_remap()
+        if (is_edge() && text.empty()) read_profile(profile_name(DUALSENSE_VID, DUALSENSE_PID), text); // before, both models had one file
+        if (!apply_rules(text, target) && pad.is_dualsense() && pad.bluetooth && pad.model_unknown) {
             std::string edge;
-            if (read_profile(profile_name(0x054C, 0x0DF2), edge) && apply_rules(edge, target)) {
-                file_pid = 0x0DF2;
+            if (read_profile(profile_name(DUALSENSE_VID, DUALSENSE_EDGE_PID), edge) && apply_rules(edge, target)) {
+                file_pid = DUALSENSE_EDGE_PID;
                 text = edge;
             }
         }
@@ -419,27 +443,31 @@ void ButtonProfile::store(OfDs4Settings& settings) const {
 
 int ButtonProfile::first_source(int action) const {
     for (int i = 0; i < MAX_SOURCES; i++) {
-        if (has_source(i + 1) && (target[i] & ACTIONS[action].ds4_bit)) return i + 1;
+        if (has_source(i + 1) && (generic || !is_extra(i + 1)) && (target[i] & ACTIONS[action].ds4_bit)) return i + 1;
     }
     return 0;
 }
 
 std::string ButtonProfile::value(int action) const {
     std::string text;
-    int count = 0;
-    for (int i = 0; i < MAX_SOURCES; i++) {
+    int count = 0, added = 0;
+    for (int n = 0; n < 2 * MAX_SOURCES; n++) { // the extra buttons last
+        int i = n % MAX_SOURCES;
+        if ((!generic && is_extra(i + 1)) != (n >= MAX_SOURCES)) continue;
         if (!has_source(i + 1) || !(target[i] & ACTIONS[action].ds4_bit)) continue;
+        if (n >= MAX_SOURCES && count > 0) { added++; continue; }
         if (++count == 1) text = names[i];
         else if (count == 2) text += (generic ? ", " + names[i].substr(strlen("Button ")) : ", " + names[i]);
     }
     if (count > 2) text += " +";
+    if (added) text += " +" + std::to_string(added);           // their rows show which ones
     if (count == 0) text = action == analog_left || action == analog_right ? "Trigger" : "None";
     return text;
 }
 
 bool ButtonProfile::is_changed(int action) const {
     for (int i = 0; i < MAX_SOURCES; i++) {
-        if (has_source(i + 1) && ((target[i] ^ defaults[i]) & ACTIONS[action].ds4_bit)) return true;
+        if (has_source(i + 1) && (generic || !is_extra(i + 1)) && ((target[i] ^ defaults[i]) & ACTIONS[action].ds4_bit)) return true;
     }
     return false;
 }
@@ -447,6 +475,7 @@ bool ButtonProfile::is_changed(int action) const {
 int ButtonProfile::changes() const {
     int count = 0;
     for (int a = 0; a < ACT_COUNT; a++) count += is_changed(a) ? 1 : 0;
+    for (int n = 0; n < extra_count(); n++) count += extra_changed(n) ? 1 : 0;
     return count;
 }
 
@@ -459,11 +488,15 @@ void ButtonProfile::assign(int action, int source) {
     cycle_action = -1;
     if (source != 0) {
         if (!has_source(source)) return;
+        if (!generic && is_extra(source)) {
+            target[source - 1] = bit;
+            return;
+        }
         taken = target[source - 1] & ~bit;
         target[source - 1] = bit;
     }
     for (int i = 0; i < MAX_SOURCES; i++) {
-        if (i == source - 1 || !(target[i] & bit)) continue;
+        if (i == source - 1 || !(target[i] & bit) || (!generic && is_extra(i + 1))) continue;
         target[i] = (target[i] & ~bit) | taken;
         taken = 0;
     }
@@ -475,10 +508,54 @@ void ButtonProfile::cycle(int action, int dir) {
     int source = first_source(action);
     do {
         source = (source + dir + MAX_SOURCES + 1) % (MAX_SOURCES + 1);
-    } while (source != 0 && !has_source(source));
+    } while (source != 0 && (!has_source(source) || (!generic && is_extra(source))));
     copy(target, cycle_start);
     if (source != first_source(action)) assign(action, source);
     cycle_action = action;
+}
+
+int ButtonProfile::extra_source(int n) const {
+    for (size_t e = 0; !generic && e < EXTRA_BUTTONS; e++) {
+        int source = bit_source(EXTRAS[e].bit);
+        if (has_source(source) && n-- == 0) return source;
+    }
+    return 0;
+}
+
+int ButtonProfile::extra_count() const {
+    int n = 0;
+    while (extra_source(n)) n++;
+    return n;
+}
+
+static const struct { uint32_t bit; const char* name; } CHOICES[] = {
+    { 0, "None" }, { ORBIS_PAD_BUTTON_CROSS, "Cross" }, { ORBIS_PAD_BUTTON_CIRCLE, "Circle" }, { ORBIS_PAD_BUTTON_SQUARE, "Square" },
+    { ORBIS_PAD_BUTTON_TRIANGLE, "Triangle" }, { ORBIS_PAD_BUTTON_L1, "L1" }, { ORBIS_PAD_BUTTON_R1, "R1" }, { ORBIS_PAD_BUTTON_L2, "L2" },
+    { ORBIS_PAD_BUTTON_R2, "R2" }, { ORBIS_PAD_BUTTON_L3, "L3" }, { ORBIS_PAD_BUTTON_R3, "R3" }, { ORBIS_PAD_BUTTON_UP, "D-pad up" },
+    { ORBIS_PAD_BUTTON_DOWN, "D-pad down" }, { ORBIS_PAD_BUTTON_LEFT, "D-pad left" }, { ORBIS_PAD_BUTTON_RIGHT, "D-pad right" },
+    { ORBIS_PAD_BUTTON_TOUCH_PAD, "Touchpad" }, { DS4_SHARE, "Share" }, { ORBIS_PAD_BUTTON_OPTIONS, "Options" }, { DS4_PS, "PS" }
+};
+static const int CHOICE_COUNT = sizeof(CHOICES) / sizeof(CHOICES[0]);
+
+static int choice_of(uint32_t bits) {
+    for (int i = 1; i < CHOICE_COUNT; i++) if (bits & CHOICES[i].bit) return i;
+    return 0;
+}
+
+std::string ButtonProfile::extra_name(int n) const { return names[extra_source(n) - 1]; }
+std::string ButtonProfile::extra_value(int n) const { return CHOICES[choice_of(target[extra_source(n) - 1])].name; }
+bool ButtonProfile::extra_changed(int n) const { int i = extra_source(n) - 1; return target[i] != defaults[i]; }
+
+void ButtonProfile::cycle_extra(int n, int dir) {
+    uint32_t& bits = target[extra_source(n) - 1];
+    bits = CHOICES[(choice_of(bits) + dir + CHOICE_COUNT) % CHOICE_COUNT].bit;
+    cycle_action = -1;
+}
+
+bool ButtonProfile::copy_to_extra(int n, int source) {
+    if (!has_source(source) || is_extra(source) || target[source - 1] == 0) return false;
+    target[extra_source(n) - 1] = target[source - 1];
+    return true;
 }
 
 void ButtonProfile::reset_defaults() {
@@ -531,7 +608,7 @@ static const char* const RULES_COMMENT = "# Changed in the OneFamily app: button
 std::string ButtonProfile::make_rule_file() const {
     std::string rules, rest;
     for (int i = 0; i < MAX_SOURCES; i++) {
-        if (!has_source(i + 1) || target[i] == 1u << i) continue;
+        if (!has_source(i + 1) || target[i] == defaults[i]) continue;
         std::string key = std::string(button_key(1u << i)) + " = ";
         if (target[i] == 0) rules += key + "none\n";
         for (int b = 0; b < MAX_SOURCES; b++) {
@@ -560,6 +637,9 @@ static bool write_profile(const std::string& path, const std::string& content) {
 
 bool ButtonProfile::save() {
     std::string content = generic ? make_button_file() : make_rule_file();
+    // Without a file, the Edge would use the one of the DualSense again
+    std::string dualsense;
+    if (content.empty() && is_edge() && read_profile(profile_name(DUALSENSE_VID, DUALSENSE_PID), dualsense)) content = std::string(RULES_COMMENT) + "\n";
     if (content.size() >= (generic ? 4096u : 2048u)) return false; // more than the payload reads
 
     std::string name = profile_name(file_vid, file_pid);

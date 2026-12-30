@@ -348,6 +348,27 @@ static void test_diagnostics() {
     start(); tap(R1); tap(R1); frames(100); assert(ui.tab == TAB_CONTROLLERS);
 }
 
+// Extra buttons of the Edge: rows below the others, chosen with Left and Right or copied from a button
+static void test_extras() {
+    std::string old = get("/data/onefamily/onefamily.status");
+    const char EDGE_INI[] = "/data/onefamily/controllers/054C_0DF2.ini";
+    status("[pad]\nslot = 1\nplayer = 1\ntype = dualsense\nname = DualSense Edge\nvid = 0x054C\npid = 0x0DF2\nbluetooth = 1\nextended = 1\nextras = mute,back_left,back_right,fn_left,fn_right\n");
+    start(); tap(R1); tap(R1); frames(100); tap(CROSS); assert(ui.view.page == ControllersView::BUTTONS && ui.view.row == 0 && ui.view.profile.extra_count() == 5);
+    tap(UP); assert(ui.view.row == ACT_COUNT + 4); tap(DOWN); assert(ui.view.row == 0); tap(UP); tap(UP); tap(UP); tap(UP); assert(ui.view.row == ACT_COUNT + 1);
+    tap(RIGHT); assert(ui.view.profile.extra_value(1) == "Cross"); tap(LEFT); tap(LEFT); assert(ui.view.profile.extra_value(1) == "PS");
+    tap(CROSS); assert(ui.view.dialog == ControllersView::ASSIGN); press_for_app(14); frames(20);
+    assert(ui.view.dialog == ControllersView::NO_DIALOG && ui.view.profile.extra_value(1) == "Circle");
+    tap(CROSS); press_for_app(24); frames(20); assert(has(ui.toast, "normal buttons") && ui.view.profile.extra_value(1) == "Circle");
+    tap(TRIANGLE); assert(!ui.view.profile.edited()); tap(RIGHT);
+    while (ui.view.row != 0) tap(DOWN);
+    tap(CROSS); press_for_app(25); frames(20); assert(ui.view.profile.extra_value(4) == "Cross" && ui.view.profile.value(ACT_CROSS) == "Cross +2");
+    tap(CIRCLE); frames(5); assert(ui.view.dialog == ControllersView::KEEP); s_pad[0].buttons = 0; frames(100); tap(CROSS); frames(20);
+    assert(ui.view.page == ControllersView::LIST && has(get(EDGE_INI), "back_left = cross\n") && has(get(EDGE_INI), "fn_right = cross\n"));
+    // Not after the page of a controller without them
+    sceKernelUnlink(EDGE_INI); status(xbox(1)); start(); tap(R1); tap(R1); frames(100); tap(CROSS); tap(UP); assert(ui.view.row == ACT_COUNT - 1); tap(CIRCLE); frames(30);
+    put("/data/onefamily/onefamily.status", old); start(); tap(R1); tap(R1); frames(100);
+}
+
 int main() {
     char dir[] = "/tmp/onefamily-input-XXXXXX";
     assert(mkdtemp(dir)); g_root = dir;
@@ -451,6 +472,7 @@ int main() {
     tap(CIRCLE); assert(!s_exited && ui.tab == TAB_CONTROLLERS);
     test_dualshock();
     test_kbm();
+    test_extras();
     test_diagnostics();
     rest(1); status(xbox(1) + SENSE); frames(120);
     assert(ui.view.cards.size() == 2 && !ui.view.cards[0].native && !ui.view.cards[1].native);

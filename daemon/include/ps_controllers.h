@@ -7,6 +7,7 @@
 #define PS_CONTROLLERS_H
 
 #include <stdint.h>
+#include "ds4.h"
 
 #define SONY_VID                        0x054C
 
@@ -122,6 +123,21 @@ typedef struct __attribute__((packed)) {
     uint8_t  status[3];         // 53-55
     uint8_t  reserved4[8];      // 56-63
 } DualSenseReport;
+
+// Third button byte of a DualSense: Mute, and on the Edge the back and Fn buttons
+// (Linux drivers/hid/hid-playstation.c, DS_BUTTONS2_MIC_MUTE and DS_EDGE_BUTTONS_*)
+static inline uint32_t dualsense_extra_buttons(uint8_t buttons, uint16_t pid) {
+    uint32_t extra = (buttons & 0x04) ? DS4_EXTRA_MUTE : 0;
+    if (pid != SONY_DUALSENSE_EDGE_PID) return extra;
+    if (buttons & 0x10) extra |= DS4_EXTRA_FN_LEFT;
+    if (buttons & 0x20) extra |= DS4_EXTRA_FN_RIGHT;
+    if (buttons & 0x40) extra |= DS4_EXTRA_BACK_LEFT;
+    if (buttons & 0x80) extra |= DS4_EXTRA_BACK_RIGHT;
+    return extra;
+}
+
+// The same buttons for the Companion App
+#define DUALSENSE_EXTRAS(pid) ((pid) == SONY_DUALSENSE_EDGE_PID ? "mute,back_left,back_right,fn_left,fn_right" : "mute")
 
 /*
  * DualShock 4 USB Input Report (64 bytes, Report ID 0x01)

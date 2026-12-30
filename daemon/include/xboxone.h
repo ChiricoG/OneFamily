@@ -42,6 +42,31 @@ typedef struct __attribute__((packed)) {
 } XboxOneReport;
 
 /*
+ * Share button of the Xbox Series controllers. It is behind the fields above, at a place that depends on the
+ * length of the report. Sources: Linux drivers/input/joystick/xpad.c (MAP_SHARE_BUTTON) and SDL_hidapi_xboxone.c.
+ */
+static inline int xboxone_has_share(uint16_t vid, uint16_t pid) {
+    static const uint32_t MODELS[] = {
+        0x045E0B12, 0x03F008B6, 0x0B051A38, 0x0B051C96, 0x0B051D04, 0x0F0D01B2, 0x10F57008, 0x10F57073, 0x20D62064,
+        0x20D6400B, 0x20D6890B, 0x2DC8200A, 0x2DC8200F, 0x2DC8201B, 0x2DC8201E, 0x2E240423, 0x2E24072E, 0x2E950504,
+        0x3537109C, 0x366C0005, 0x044FD012, 0x0E6F02D6
+    };
+    for (unsigned i = 0; i < sizeof(MODELS) / sizeof(MODELS[0]); i++) {
+        if (MODELS[i] == (((uint32_t)vid << 16) | pid)) return 1;
+    }
+    return 0;
+}
+
+static inline int xboxone_share_pressed(const uint8_t *report, int len, uint16_t vid, uint16_t pid) {
+    if (len < 22 || report[0] != 0x20 || !xboxone_has_share(vid, pid)) return 0;
+    // Bytes that a host controller adds at the end are not part of the report
+    if (report[3] >= 18 && report[3] < 0x80 && report[3] + 4 <= len) len = report[3] + 4;
+    int at = len - 18;                                  // licensed controllers
+    if (vid == 0x045E) at = len < 48 ? 18 : len - 26;   // Microsoft: 36 and 44 bytes, then 48 from firmware 5.5
+    return at >= 18 && at < len && (report[at] & 0x01);
+}
+
+/*
  * Button bit definitions for buttons_low (byte 4)
  */
 #define XBOXONE_SYNC            (1 << 0)    // 0x01 - Sync button

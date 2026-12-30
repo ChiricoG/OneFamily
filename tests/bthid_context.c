@@ -13,6 +13,7 @@ static uint64_t now = 1000000;
 static uint8_t image[AOB_SAFE_SCAN_END + 0x1000];
 static bool pending, blocked, readonly_disk;
 static int synced, capacity_calls, notified;
+static uint32_t kernel_pid;
 static uint32_t last_ctx;
 
 void daemon_log(int l, const char *f, ...) { if (getenv("VERBOSE")) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); puts(""); } }
@@ -39,7 +40,7 @@ int daemon_sys_write(int fd, const void *b, size_t n) {
 }
 int daemon_sys_unlink(const char *p) { bool *m = marker(p); if (m) *m = false; return 0; }
 void usb_driver_load_remap_for_bt(void) {}
-void usb_driver_apply_bt_remap(OrbisPadData *d) {}
+void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t pid) {}
 int daemon_sys_read(int fd, void *b, size_t n) { return -35; }
 long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { return 0; }
 int daemon_kernel_get_handle(void) { return 1; }
@@ -64,7 +65,7 @@ long daemon_syscall(long n, ...) {
         struct CapacityRequest *r = (struct CapacityRequest *)b;
         // The marker must already be on disk whenever a derived offset is used for the first time
         if (r->ctx_off != verified_ctx_off(s_current_fw_bcd) && !r->restore && !s_ext_proven) assert(pending && synced);
-        capacity_calls++; last_ctx = r->ctx_off; if (!r->original) r->original = 22; return 0;
+        capacity_calls++; last_ctx = r->ctx_off; r->pid = kernel_pid; if (!r->original) r->original = 22; return 0;
     }
     assert(!"unexpected kexec"); return -1;
 }

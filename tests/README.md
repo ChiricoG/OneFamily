@@ -38,7 +38,9 @@ gcc -std=gnu11 -O1 -g -w -ffunction-sections -fdata-sections -Wl,--gc-sections \
 /tmp/onefamily-multi
 ```
 
-It also runs the real link with the Companion App (`daemon/src/app_link.c`): the list of controllers, USB and Bluetooth together, "press the button you want" and the vibration of a single controller.
+It also runs the real link with the Companion App (`daemon/src/app_link.c`): the list of controllers, USB and Bluetooth together, "press the button you want" and the vibration of a single controller. The extra buttons are here too: the place of the Xbox Share button in reports of every known length, a short press, the rules for Mute and the DualSense Edge, and that the PS4 never gets their bits.
+
+On a console, check Share on an Xbox Series controller, and Mute, back and Fn buttons on a DualSense and a DualSense Edge in Extended mode: each does nothing at first, then only what was chosen.
 
 It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder and the `multi_usb = 0` setting. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.
 

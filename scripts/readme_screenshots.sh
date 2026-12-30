@@ -24,7 +24,7 @@ done <<'LIST'
 wizard_install 03_setup_guide
 settings_top 04_settings_tab
 tester 05_tester_calibration
-buttons_xbox 06_buttons
+extra_xbox 06_buttons
 info_uptodate 07_info_tab
 dualsense_single 08_dualsense_tab
 health_not_started 09_not_running
