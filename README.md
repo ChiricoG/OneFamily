@@ -16,6 +16,10 @@
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
 </p>
 
+<p align="center">
+  <a href="https://paypal.me/chiricogdev"><img src="assets/donate.svg" alt="Donate with PayPal" width="230"/></a>
+</p>
+
 ---
 
 ## Table of Contents
@@ -29,6 +33,7 @@
 - [Troubleshooting](#troubleshooting)
 - [Bug Reports & Requesting New Controllers](#bug-reports--requesting-new-controllers)
 - [Building from Source](#building-from-source)
+- [Support the Project](#support-the-project)
 - [Credits & Acknowledgements](#credits--acknowledgements)
 - [License](#license)
 
@@ -458,6 +463,18 @@ sudo apt-get install clang lld python3 curl dotnet-runtime-8.0
 The compiled binaries will be output to:
 - `bin/onefamily.bin` (Daemon payload)
 - `bin/onefamily_companion.pkg` (PS4 Companion Package)
+
+---
+
+## Support the Project
+
+OneFamily is free and open source, and it will stay that way. If it is useful to you, you can support its development with a donation:
+
+<p align="center">
+  <a href="https://paypal.me/chiricogdev"><img src="assets/donate.svg" alt="Donate with PayPal" width="230"/></a>
+</p>
+
+Donations are optional and go to the maintainer, [ChiricoG](https://github.com/ChiricoG). They do not unlock features, early versions or priority support. Testing pre-releases and sending logs in the [issues](https://github.com/ChiricoG/OneFamily/issues) helps just as much.
 
 ---
 
