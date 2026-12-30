@@ -33,7 +33,7 @@
 
 - [Overview](#overview)
 - [Quick Start / Installation](#quick-start--installation)
-- **[🎮 Controller Guides](#controller-guides): how to connect and set up each controller**
+- **[Controller Guides](#controller-guides): how to connect and set up each controller**
 - [Supported Controllers](#supported-controllers)
 - [The Companion App](#the-companion-app)
 - [Troubleshooting](#troubleshooting)
@@ -91,7 +91,7 @@ OneFamily was also reported to work with **nexHEN** ([#140](https://github.com/C
 
 <a id="controller-guides"></a>
 
-## 🎮 Controller Guides
+## Controller Guides
 
 > [!TIP]
 > **Find your controller here, open its guide and follow the steps.** Install OneFamily first: [Quick Start](#quick-start--installation).
