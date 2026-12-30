@@ -1555,7 +1555,7 @@ void UI::render_info(Scene2D* scene, const PkgUpdater* updater) {
     draw_card(scene, x, y, w, h);
     draw_card_title(scene, ICON_TESTER, "Supported controllers", x, y, w);
     draw_text(scene, "USB: Xbox One, Series X|S and 360, Switch, PS3, Stadia and most generic gamepads", fontCardDesc, textX, y + 82, textW, COLOR_TEXT);
-    draw_text(scene, "Bluetooth: up to 4 DualSense", fontCardDesc, textX, y + 114, textW, COLOR_TEXT);
+    draw_text(scene, "Bluetooth: DualSense. Switch Pro is experimental, see Settings", fontCardDesc, textX, y + 114, textW, COLOR_TEXT);
     y += h + GAP;
 
     draw_card(scene, x, y, w, h);

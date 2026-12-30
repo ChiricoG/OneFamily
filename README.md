@@ -36,7 +36,7 @@
 
 ## Overview
 
-**OneFamily** lets you use almost any controller on a jailbroken PlayStation 4 with **GoldHEN**: Xbox, Nintendo Switch Pro, Google Stadia, DualShock 3, PC gamepads and arcade encoders over USB, and the PS5 **DualSense** over Bluetooth.
+**OneFamily** lets you use almost any controller on a jailbroken PlayStation 4 with **GoldHEN**: Xbox, Nintendo Switch Pro, Google Stadia, DualShock 3, PC gamepads and arcade encoders over USB, and the PS5 **DualSense** over Bluetooth. The Switch Pro can also connect over Bluetooth, as an experiment.
 
 It has two parts:
 
@@ -69,7 +69,7 @@ It has two parts:
 ## Key Features
 
 **Controllers**
-- **Up to 4 USB controllers and up to 4 DualSense**, with at most 4 virtual controllers in total. Each one can be used by a different PS4 user.
+- **Up to 4 controllers by USB and up to 4 by Bluetooth**, with at most 4 virtual controllers in total. Each one can be used by a different PS4 user.
 - **Plug and play:** connect, disconnect or swap controllers at any time, also during a game.
 - **Vibration** with separate strong and light motors.
 - **Motion sensors** of the DualSense, the Switch Pro Controller and third-party PS4 controllers. If the aim moves by itself, lay the controller on a table for a few seconds: OneFamily measures the drift and removes it, each time you connect the controller.
@@ -86,10 +86,13 @@ It has two parts:
 
   Share alone still works. The button can be changed to L3, or the shortcuts turned off, in Settings.
 
-**DualSense over Bluetooth (firmware 9.00 and later)**
-- Buttons, sticks, triggers and touchpad click on every supported firmware.
-- With **Extended mode**: vibration, touchpad, motion sensors, lightbar, player lights, battery level and adaptive triggers (*Hair Trigger*, *Continuous Resistance*, *Vibration / Bow*, *End-Stop Resistance*). See [the firmware table](#dualsense-and-firmware).
+**DualSense over Bluetooth (firmware 9.00 and later, experimental below)**
+- Buttons, sticks, triggers and touchpad click from firmware 9.00 on.
+- With **Extended mode**: vibration, touchpad, motion sensors, lightbar, player lights, battery level and adaptive triggers (*Hair Trigger*, *Continuous Resistance*, *Vibration / Bow*, *End-Stop Resistance*). See [the firmware table](#bluetooth-and-firmware).
 - **Game audio (firmware 9.00, optional):** sounds that a game sends to the controller speaker, for example phone calls in GTA V, play on the DualSense. It is off by default: turn on **Game Audio** in the DualSense settings of the Companion App and plugins in the GoldHEN settings, then restart the game. Tested with GTA V only ([#154](https://github.com/ChiricoG/OneFamily/issues/154)).
+
+**Switch Pro Controller over Bluetooth (experimental, off by default)**
+- Together with a DualSense or alone, with the same button settings as by USB. Not tested on a console yet, see [Switch Pro Controller by Bluetooth](#switch-pro-controller-by-bluetooth).
 
 **Companion App**
 - **Setup:** installs the daemon and adds it to the GoldHEN AutoRun list. After an update it replaces the old daemon and keeps your settings.
@@ -99,6 +102,7 @@ It has two parts:
 - **Controllers:** all connected controllers with their player, connection and battery. Press Square to make one vibrate and find it. A DualSense also has its own settings here, which apply to every connected DualSense.
 - **Buttons:** open it from Controllers, for any controller that OneFamily uses. Select an action, press Cross, then press the button you want. The choice applies to every controller of the same model. After saving, confirm within 10 seconds, or the old buttons come back.
 - **Original DualShock 4 (optional, only in games):** buttons, deadzones and vibration for each PS4 user. See [Original DualShock 4](#original-dualshock-4).
+- **Diagnostics:** what works, what does not and what to do, and one report file for a bug report. See [Reporting Bugs](#reporting-bugs).
 - **Mouse and keyboard (optional, by USB):** together they are one player, in games and in the PS4 menus. See [Mouse and Keyboard](#mouse-and-keyboard).
 - **Updates:** finds new stable versions and downloads the PKG to `/data/pkg/`. Install it from the GoldHEN Package Installer. Pre-releases are only on the [Releases](../../releases) page.
 
@@ -112,8 +116,8 @@ It has two parts:
 | **Xbox 360** | USB | Yes | — | Wired, and the wireless receiver (first controller only) |
 | **PC controllers in XInput mode** | USB or 2.4 GHz dongle | Yes | — | 8BitDo, GameSir, EasySMX, Flydigi, Machenike and others |
 | **Generic HID / DirectInput** | USB or 2.4 GHz dongle | Depends on the model | — | Logitech, 8BitDo, ShanWan, Betop and most PC gamepads |
-| **Nintendo Switch Pro Controller** | USB | Yes | Yes | Third-party Switch controllers too, some without vibration or motion |
-| **Nintendo Switch Pro Controller** | Bluetooth | Depends on the PS4 | Depends on the PS4 | Off by default, not tested on a console yet, see [below](#switch-pro-controller-by-bluetooth) |
+| **Nintendo Switch Pro Controller** | USB | Yes | Yes | Third-party Switch controllers too, some without vibration or motion. Capture clicks the touchpad |
+| **Nintendo Switch Pro Controller** | Bluetooth | If the PS4 allows it | If the PS4 allows it | Experimental and off by default, not tested on a console yet, see [below](#switch-pro-controller-by-bluetooth) |
 | **Third-party PS4 controllers** | USB | Yes | Yes | Hori, Nacon, Razer, Brook, Qanba and others |
 | **Google Stadia** | USB | Yes | — | |
 | **DualShock 3** | USB | Yes | — | |
@@ -127,19 +131,25 @@ The original DualShock 4 is left to the PS4, which already supports it. Its butt
 **Not supported today**
 - DualSense over USB: the cable only charges it.
 - DualSense Edge: the PS4 refuses it over Bluetooth (`0x802F3701` in the log). Earlier versions of this page said that it worked, which was wrong.
-- Other Bluetooth controllers, and Bluetooth mice and keyboards.
+- Other controllers over Bluetooth, such as Xbox and 8BitDo, and Bluetooth mice and keyboards.
 - Joy-Cons and the Switch 2 Pro Controller.
 - Paddles of the Xbox Elite controllers.
 
-### DualSense and Firmware
+<a id="dualsense-and-firmware"></a>
 
-| PS4 firmware | DualSense over Bluetooth |
-| :--- | :--- |
-| Below 9.00 | Experimental since v1.3.2-beta1: Safe mode, if OneFamily finds what it needs. [Read this first](#dualsense-by-bluetooth-below-firmware-900). USB controllers work. |
-| 9.00, 12.50, 13.02, 13.04, 13.50, 13.52 | All functions (Extended mode) |
-| Other versions from 9.00 to 14.02 | Safe mode: buttons, sticks, triggers and touchpad click. Extended mode is experimental. |
+### Bluetooth and Firmware
 
-**Pairing**
+USB controllers work the same on every supported firmware. Bluetooth depends on it:
+
+| PS4 firmware | DualSense | Switch Pro Controller (off by default) |
+| :--- | :--- | :--- |
+| 9.00, 12.50, 13.02, 13.04, 13.50, 13.52 | All functions (Extended mode) | Experimental: buttons and sticks, then motion sensors and vibration if the PS4 lets them through |
+| Other versions from 9.00 to 14.02 | Safe mode: buttons, sticks, triggers and touchpad click. Extended mode is experimental | The same |
+| 5.05 to 8.52 | Experimental: Safe mode, if OneFamily finds what it needs. [Read this first](#dualsense-by-bluetooth-below-firmware-900) | Experimental: buttons and sticks, only where the DualSense is found too |
+
+The Switch Pro column and everything below 9.00 are new in v1.3.2-beta1 and were not tested on a console yet. The Diagnostics page of the Companion App tells what works on your PS4.
+
+**Pairing a DualSense** (for the Switch Pro see [here](#switch-pro-controller-by-bluetooth))
 1. With the controller off, hold **Create** and **PS** until the lightbar blinks quickly.
 2. On the PS4 open **Settings > Devices > Bluetooth Devices**.
 3. Select **Wireless Controller** and confirm.
@@ -223,7 +233,7 @@ For PS, press Select first and then Down. Releasing Select before Down suppresse
 
 | | Minimum | Notes |
 | :--- | :--- | :--- |
-| **PS4 firmware** | 5.05 to 14.02 | DualSense over Bluetooth: 9.00 or later, experimental below |
+| **PS4 firmware** | 5.05 to 14.02 | Bluetooth: 9.00 or later, experimental below. See [the table](#bluetooth-and-firmware) |
 | **GoldHEN** | **2.4b18.10** | 2.4b18.12 or newer recommended |
 
 Any exploit that starts GoldHEN works. OneFamily was also reported to work with **nexHEN** ([#140](https://github.com/ChiricoG/OneFamily/issues/140)): load `onefamily.bin` there like other payloads.

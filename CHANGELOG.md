@@ -4,7 +4,7 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [v1.3.2-beta1] - Pre-release (2026-12-30)
 
-> Settings for the original DualShock 4, mouse and keyboard, extra buttons, and a Diagnostics page. Not tested on a console yet: please report how it works, with your firmware and the name of the game.
+> Settings for the original DualShock 4, mouse and keyboard, extra buttons, the Switch Pro Controller by Bluetooth, the DualSense below firmware 9.00, and a Diagnostics page. Not tested on a console yet: please report how it works, with your firmware and the name of the game.
 
 ### Added
 - **Original DualShock 4, Only in Games**: Until now OneFamily left this controller to the PS4. A new GoldHEN plugin, `onefamily_dualshock4.prx`, changes what games get from it. **Off by default**: Companion App > Controllers > DualShock 4 > Triangle > Changes in Games, with plugins on in the GoldHEN settings, then restart the game.
