@@ -1,6 +1,5 @@
 // Linux host test for the search of Bluetooth Low Energy controllers (Issue #154). The kernel is an example: only the
-// places, the size of the structure and the events come from the analysis of FW 9.00. The layout of the table with the
-// names is not known, so two different ones are tried. On the other firmwares everything is moved, as it is between the
+// places, the size of the structure and the events come from the analysis of FW 9.00. On the other firmwares everything is moved, as it is between the
 // firmwares that were compared. It cannot tell what a real console answers.
 #include <assert.h>
 #include <stdarg.h>
@@ -69,7 +68,7 @@ long daemon_syscall(long n, ...) {
     assert(n == SYS_KEXEC && a == (long)ble_kernel);
     struct BleRequest *r = (struct BleRequest *)b;
     assert(r->context == ctx_place && r->function == scan_at && r->lock == lock_at);
-    assert(r->table_at + r->table_size <= sizeof context && (fw != 0x0900 || (r->table_at == BLE_TABLE && r->table_size == 16 * 0x50)));
+    assert(r->table_at + r->table_size <= sizeof context && (fw != 0x0900 || (r->table_at == BLE_TABLE && r->table_size == 16 * 0x50 + 4)));
     calls[r->what]++;
     // The code of the search is checked with its real bytes, and called through another place
     if (r->what == BLE_SCAN) { r->result = k_scan(r->scan); return 0; }
@@ -108,12 +107,20 @@ static void event(uint8_t type, uint64_t address, int signal) {
     uint8_t *e = queue[queued++];
     memset(e, 0, 16); e[0] = type; e[4] = (uint8_t)signal; memcpy(e + 8, &address, 8);
 }
-static int layout;
+// An entry of the table, as the kernel writes it. The name comes in the answer, the rest in the data
+static void raw(int n, uint64_t address, const char *data, int length, const char *answer, int answer_length) {
+    struct BleEntry *e = (struct BleEntry *)(context + table_at) + n;
+    memset(e, 0, sizeof *e); e->address = address; e->length = (uint8_t)length; e->answer_length = (uint8_t)answer_length;
+    memcpy(e->data, data, length > 31 ? 31 : (size_t)length); memcpy(e->answer, answer, answer_length > 31 ? 31 : (size_t)answer_length);
+}
+static void next(uint32_t n) { memcpy(context + table_at + 16 * 0x50, &n, 4); }
 static void entry(int n, uint64_t address, const char *name, uint16_t service, uint16_t appearance) {
-    uint8_t *e = context + table_at + n * BLE_ENTRY;
-    memset(e, 0, BLE_ENTRY);
-    if (layout == 0) { memcpy(e, &address, 8); e[8] = 6; memcpy(e + 10, &service, 2); memcpy(e + 12, &appearance, 2); strcpy((char *)e + 16, name); }
-    else { strcpy((char *)e + 1, name); memcpy(e + 0x24, &appearance, 2); memcpy(e + 0x27, &service, 2); for (int i = 0; i < 6; i++) e[0x40 + i] = (uint8_t)(address >> 8 * (5 - i)); }
+    char data[31] = "\x02\x01\x06", answer[31]; int at = 3;
+    if (appearance) { data[at] = 3; data[at + 1] = 0x19; memcpy(data + at + 2, &appearance, 2); at += 4; }
+    if (service) { data[at] = 5; data[at + 1] = 3; data[at + 2] = 0x0A; data[at + 3] = 0x18; memcpy(data + at + 4, &service, 2); at += 6; }
+    data[at] = 5; data[at + 1] = (char)0xFF; data[at + 2] = 6; at += 6;
+    int length = (int)strlen(name); answer[0] = (char)(length + 1); answer[1] = 9; memcpy(answer + 2, name, (size_t)length);
+    raw(n, address, data, at, answer, length ? length + 2 : 0);
 }
 static void run(double s) { for (uint64_t end = now + (uint64_t)(s * 1e6); now < end; now += 4000) ble_search_poll(now); }
 static void ask(const char *text, int dir) { there[dir] = true; strcpy(files[dir], text); run(0.3); }
@@ -140,9 +147,9 @@ int main(int argc, char **argv) {
     // Nothing happens without a request
     fresh(); run(60); assert(!calls[0] && !calls[1] && !calls[2] && st().state == BLE_IDLE && !st().stopped);
 
-    for (layout = 0; layout < 2; layout++) {
+    for (int dir = 0; dir < 2; dir++) {
         fresh();
-        ask("7 start\n", layout); BleSearchState s = st();
+        ask("7 start\n", dir); BleSearchState s = st();
         assert(s.state == BLE_SEARCHING && s.id == 7 && s.seconds == 30 && scan_on == 1 && !scan_off && radio && opened == 2 && there[2] && s.count == 0);
         run(1); assert(st().seconds == 29);
         // An Xbox controller, one without a name, a phone, a watch, a keyboard and a mouse. The last address is not Low Energy
@@ -162,7 +169,7 @@ int main(int argc, char **argv) {
         static const char *const SECRET[] = { "Gianni", "Anna", "5CBA37", "C3B2A1", "45DE12", "785634", "5A1122", "554433", "A0B1C2", "F5E4D3", "112233", "CCBBAA", "A0AB51" };
         for (unsigned i = 0; i < sizeof SECRET / sizeof *SECRET; i++) assert(!strstr(all_log, SECRET[i]));
         assert(strstr(all_log, "2 controllers, 4 other devices, 8 reports, details of 5 devices") && strstr(all_log, "controller: Xbox Wireless Controller, signal -55, public address"));
-        assert(strstr(all_log, "C403") && strstr(all_log, "1218") && strstr(all_log, layout ? "address at +0x40, text at +0x01, 14 characters, input device: no" : "address at +0x00, text at +0x10, 14 characters, input device: no"));
+        assert(strstr(all_log, "C403") && strstr(all_log, "1218") && strstr(all_log, "other device: 9 and 16 bytes, name of 14 characters, input device: no"));
 
         // Again: the old list is gone. Stop from the app
         ask("8 start\n", 0); assert(st().state == BLE_SEARCHING && st().id == 8 && !st().count && !st().others && scan_on == 2);
@@ -172,14 +179,14 @@ int main(int argc, char **argv) {
     }
 
     // More devices than the list can hold, and more controllers than the page
-    layout = 0; fresh(); ask("1 start\n", 0);
+    fresh(); ask("1 start\n", 0);
     for (int i = 0; i < 90; i++) { event(0x10, LE(0x700000000000 + i), -60); if (i < 8) entry(i, LE(0x700000000000 + i), "Gamepad", 0x1812, 0); run(0.02); }
     run(1); assert(st().count == BLE_PADS && st().others == BLE_DEVICES - 8); ask("1 stop\n", 0); assert(strstr(all_log, "more devices than"));
     // Events without details, and a signal that cannot be recognized
     fresh(); ask("1 start\n", 0); event(0x10, LE(5), 3); run(1); ask("1 stop\n", 0); assert(st().others == 1 && strstr(all_log, "not where they were expected"));
 
     // The signal next to the address, and an event with an unknown layout: counted, and no value in the log
-    fresh(); ask("1 start\n", 0); entry(2, 0x665544332211, "Test Gamepad", 0, 0);
+    fresh(); ask("1 start\n", 0); entry(2, LE(0x665544332211), "Test Gamepad", 0, 0);
     { uint8_t *e = queue[queued++]; memset(e, 0, 16); e[0] = 0x10; memcpy(e + 8, "\x11\x22\x33\x44\x55\x66", 6); e[14] = (uint8_t)-60; }
     run(1); assert(st().count == 1 && !strcmp(st().pads[0].name, "Test Gamepad") && st().pads[0].signal == 2); ask("1 stop\n", 0);
     assert(strstr(all_log, "first event: x0000000xxxxxxs0") && strstr(all_log, "unknown address, event ................") && !strstr(all_log, "112233") && !strstr(all_log, "665544"));
@@ -219,21 +226,56 @@ int main(int argc, char **argv) {
     // Other firmwares: everything is somewhere else, also across the parts that are read
     static const uint32_t MOVED[][4] = { { 0x1250, 0x5A7710, 0x5A6B80, BLE_TABLE }, { 0x1001, 0x4E0800, 0x65F000, BLE_TABLE + 0x20 }, { 0x1352, 0x5B0F40, 0x5A6FF0, BLE_TABLE - 0x7F0 }, { 0x1402, 0x65FD00, 0x5A7B20, BLE_TABLE + 0x7F0 } };
     for (unsigned m = 0; m < 4; m++) for (int known = 0; known < 2; known++) {
-        fresh(); layout = 0; kernel(MOVED[m][0], MOVED[m][1], MOVED[m][2], MOVED[m][3]); known_lock = known ? lock_at : 0;
+        fresh(); kernel(MOVED[m][0], MOVED[m][1], MOVED[m][2], MOVED[m][3]); known_lock = known ? lock_at : 0;
         ask("1 start\n", 0); assert(st().state == BLE_SEARCHING && scan_on == 1 && !strstr(all_log, "known place"));
-        // One device is enough only where the table is on FW 9.00, two anywhere
-        event(0x10, LE(0x5CBA37A1B2C3), -50); entry(2, LE(0x5CBA37A1B2C3), "Xbox Wireless Controller", 0x1812, 0x03C4); run(1);
-        assert(st().count == (table_at == BLE_TABLE) && st().others == !st().count);
-        event(0x10, RANDOM_LE(0x5A1122334455), -50); entry(5, RANDOM_LE(0x5A1122334455), "Gianni", 0, 0); run(1);
+        assert(!strstr(all_log, "table at"));
+        event(0x10, LE(0x5CBA37A1B2C3), -50); entry(0, LE(0x5CBA37A1B2C3), "Xbox Wireless Controller", 0x1812, 0x03C4); next(1); run(1);
+        assert(st().count == 1 && !st().others);
+        event(0x10, RANDOM_LE(0x5A1122334455), -50); entry(1, RANDOM_LE(0x5A1122334455), "Gianni", 0, 0); next(2); run(1);
         assert(st().count == 1 && !strcmp(st().pads[0].name, "Xbox Wireless Controller") && st().others == 1);
-        event(0x10, LE(0x5CBA37A1B2C4), -50); entry(0, LE(0x5CBA37A1B2C4), "Gamepad", 0x1812, 0x03C4); run(1); assert(st().count == 2);
-        ask("1 stop\n", 0); assert(st().state == BLE_DONE && scan_off == 1 && !radio && !strstr(all_log, "Gianni") && !strstr(all_log, "5CBA37"));
+        event(0x10, LE(0x5CBA37A1B2C4), -50); entry(2, LE(0x5CBA37A1B2C4), "Gamepad", 0x1812, 0x03C4); next(3); run(1); assert(st().count == 2);
+        for (int i = 0; i < 40; i++) { entry((3 + i) % 16, LE(0x100 + i), "Gianni", 0, 0); next((uint32_t)(4 + i) % 16); run(0.05); } // full, and the oldest are replaced
+        assert(st().count == 2 && st().others == 1 && s_table == table_at);
+        ask("1 stop\n", 0); assert(st().state == BLE_DONE && scan_off == 1 && !radio && !strstr(all_log, "Gianni") && !strstr(all_log, "5CBA37") && !strstr(all_log, "C3B2A1"));
         assert(!!strstr(all_log, "not the place of FW 9.00") == (table_at != BLE_TABLE));
     }
     // Each block of the search can cut the command in two
     for (uint32_t i = 0; i < 8; i++) { fresh(); kernel(0x1100, 0x5A5000, 0x5A6B80, BLE_TABLE); uint32_t cut = BT_CODE_START + 4092 * 200 - i; cut -= 0x149; scan_at = cut & ~15u; memset(image + 0x5A5000, 0x90, 0x1A0); function(scan_at, lock_at); memset(image + scan_at + 0x149, 0x90, 5); put32(image + cut + 0x149, 0xBE, 0x200B); ask("1 start\n", 0); assert(st().state == BLE_SEARCHING); ask("1 stop\n", 0); }
-    // Several addresses of one device, or a table that cannot be one: no details
-    fresh(); kernel(0x1100, 0x5A7710, 0x5A6B80, BLE_TABLE - 0x7F0); ask("1 start\n", 0); event(0x10, LE(9), -50); event(0x10, LE(10), -50); entry(0, LE(9), "Gamepad", 0, 0); entry(17, LE(10), "Gamepad", 0, 0); run(1); assert(!st().count && st().others == 2); ask("1 stop\n", 0); assert(strstr(all_log, "not where they were expected"));
+    // Something that is not a table: no details
+    for (int wrong = 0; wrong < 7; wrong++) {
+        fresh(); kernel(0x1100, 0x5A7710, 0x5A6B80, wrong & 1 ? BLE_TABLE : BLE_TABLE - 0x400); ask("1 start\n", 0); event(0x10, LE(9), -50);
+        entry(0, LE(9), "Gamepad", 0, 0); entry(1, LE(10), "Gamepad", 0, 0); next(2);
+        struct BleEntry *e = (struct BleEntry *)(context + table_at);
+        switch (wrong) {
+            case 0: next(3); break;
+            case 1: next(0x12345); break;
+            case 2: e[1].length = 32; break;
+            case 3: e[1].answer_length = 200; break;
+            case 4: e[1].address = 10; break;
+            case 5: e[0].address = LE(11); break;
+            case 6: e[4].address = LE(12); break;
+        }
+        run(1); assert(!st().count && st().others == 1); ask("1 stop\n", 0); assert(strstr(all_log, "not where they were expected"));
+    }
+    // Two places that can both be the table
+    fresh(); kernel(0x1100, 0x5A7710, 0x5A6B80, BLE_TABLE - 0x7F0); ask("1 start\n", 0); event(0x10, LE(9), -50); entry(0, LE(9), "Gamepad", 0, 0); next(1);
+    table_at = BLE_TABLE + 0x100; entry(0, LE(9), "Gamepad", 0, 0); next(1); run(1); assert(!st().count); ask("1 stop\n", 0);
+
+    // What the parts say. Only the right type counts, and broken lengths end the reading
+    static const struct { char data[40]; int length; char answer[40]; int answer_length; const char *name; } PARTS[] = {
+        { "\x03\x03\x12\x18", 4, "", 0, "" }, { "\x03\x02\x12\x18\x03\x19\xC4\x03", 8, "", 0, "" },
+        { "", 0, "\x08\x08" "Gamepad", 9, "Gamepad" }, { "\x08\x09" "Gamepad", 9, "\x05\x08" "Game", 6, "Gamepad" }, { "\x05\x08" "Game", 6, "\x08\x09" "GamePad", 9, "GamePad" },
+        { "\x1E\x09" "Xbox Wireless Controller 12345", 31, "", 0, "Xbox Wireless Controller 1234" }, { "\x09\x09" "Gamepad\n", 10, "", 0, "Gamepad?" },
+        // Not a controller
+        { "\x03\xFF\x12\x18", 4, "", 0, NULL }, { "\x03\x16\x12\x18", 4, "", 0, NULL }, { "\x04\x03\x00\x12\x18", 5, "", 0, NULL }, { "\x08\xFF" "Gamepad", 9, "", 0, NULL },
+        { "\x03\x03\x12\x18\x03\x19\xC2\x03", 8, "", 0, NULL }, { "\x03\x03\x12\x18", 4, "\x05\x09" "Anna", 6, NULL },
+        { "\x09\x09" "Gamepad", 9, "", 0, NULL }, { "\x00\x03\x03\x12\x18", 5, "", 0, NULL }, { "\x03", 1, "\xFF", 1, NULL }, { "\x03\x03\x12\x18", 40, "", 0, NULL },
+    };
+    for (unsigned i = 0; i < sizeof PARTS / sizeof *PARTS; i++) {
+        fresh(); ask("1 start\n", 0); event(0x10, LE(7), -50); raw(6, LE(7), PARTS[i].data, PARTS[i].length, PARTS[i].answer, PARTS[i].answer_length); run(1);
+        assert(st().count == (PARTS[i].name != NULL) && st().count + st().others == 1 && (!PARTS[i].name || !strcmp(st().pads[0].name, PARTS[i].name)));
+        ask("1 stop\n", 0); assert(!strstr(all_log, "Anna"));
+    }
 
     // Anything different: nothing is called
     for (int wrong = 0; wrong < 14; wrong++) {

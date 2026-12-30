@@ -7,8 +7,9 @@
  *    of the Bluetooth driver itself. Nothing else ends the search, so OneFamily always has to.
  *  - Every advertisement is event 0x10 of /dev/bt: address and signal. Bit 48 of the address = Low Energy. The order of
  *    the bytes was not seen: the address is expected where the other events have it, the signal is searched for.
- *  - What the device tells about itself (name, services, appearance) is kept in a table of 16 entries in the context.
- *    An entry starts with the address (seen on a console). The rest is not known, so its parts are searched for.
+ *  - What the device tells about itself (name, services, appearance) is kept as it arrived in a table of 16 entries in
+ *    the context, see struct BleEntry. The table is never emptied. When it is full, a new device takes the place of the
+ *    oldest one, so it has to be read often.
  *
  * On other firmwares the function is searched by what it does, see ble_find(). The code of the driver is the same as far
  * as it was compared (FW 9.00 and 12.50, Issue #120), only moved. If anything is different, nothing is called.
@@ -40,11 +41,12 @@
 #define BLE_TABLE       0x22B58
 #define BLE_ENTRIES     16
 #define BLE_ENTRY       0x50
+#define BLE_TABLE_SIZE  (BLE_ENTRIES * BLE_ENTRY + 4) // after the entries: number of the one that is written next
 #define BLE_AROUND      0x800       // on other firmwares the table is searched this far before and after its place
-#define BLE_WINDOW      (BLE_ENTRIES * BLE_ENTRY + 2 * BLE_AROUND)
+#define BLE_WINDOW      (BLE_TABLE_SIZE + 2 * BLE_AROUND)
 
 #define BLE_SEARCH_US   30000000ULL
-#define BLE_READ_US     500000ULL
+#define BLE_READ_US     100000ULL
 #define BLE_REQUEST_US  250000ULL
 #define BLE_GUARD_US    3000000ULL  // a problem right after the end still counts
 #define BLE_GAP_US      5000000ULL  // the console was in Rest Mode, or something blocked OneFamily
@@ -62,6 +64,17 @@ struct BleScan {
     uint8_t  own_address;       // 0 = the public one
 };
 _Static_assert(sizeof(struct BleScan) == 0x26, "size that the kernel copies");
+
+struct BleEntry {
+    uint64_t address;           // with bit 48, and bit 49 for a random one. 0 = empty
+    uint8_t  type, unused;
+    uint8_t  length;            // of the data, up to 31
+    uint8_t  data[31];          // parts: length, type, value
+    uint8_t  answer_length;     // the same for the scan response
+    uint8_t  answer[31];
+    uint8_t  padding[6];
+};
+_Static_assert(sizeof(struct BleEntry) == BLE_ENTRY, "size of an entry");
 
 enum { BLE_CHECK, BLE_SCAN, BLE_READ };
 
@@ -90,7 +103,7 @@ struct BleDevice {
     uint8_t event[8];           // the first event without the address
     bool placed, random;        // the event says which kind of address it is
     bool data, hid, pad, other; // other = keyboard or mouse
-    uint8_t address_at, text_at;
+    uint8_t length, answer_length;
     char name[33];
     uint8_t entry[BLE_ENTRY];   // only of a controller, without the address
 };
@@ -168,7 +181,7 @@ static long ble_call(uint32_t what, const struct BleScan *scan) {
     // On FW 9.00 the place of the table is known, on the others there is some space around it
     bool exact = s_places.firmware == BLE_FW;
     s_request.table_at = exact ? BLE_TABLE : BLE_TABLE - BLE_AROUND;
-    s_request.table_size = exact ? BLE_ENTRIES * BLE_ENTRY : BLE_WINDOW;
+    s_request.table_size = exact ? BLE_TABLE_SIZE : BLE_WINDOW;
     return daemon_syscall(SYS_KEXEC, (long)ble_kernel, (long)&s_request, 0);
 }
 
@@ -398,58 +411,67 @@ static bool ble_same(const uint8_t *at, uint64_t address, bool reversed) {
     return true;
 }
 
-// One entry of the table. Everything is looked for between the bytes that are not the address
-static void ble_entry(struct BleDevice *d, const uint8_t *source, int address_at) {
-    uint8_t entry[BLE_ENTRY];
-    bool hidden[BLE_ENTRY] = { false };
-    memcpy(entry, source, sizeof(entry));
-    for (int i = 0; i + 6 <= BLE_ENTRY; ++i) {
-        if (ble_same(source + i, d->address, false) || ble_same(source + i, d->address, true)) memset(hidden + i, 1, 6);
+// The parts that a device sends: name, services and appearance, as in the Bluetooth standard
+static void ble_parts(struct BleDevice *d, const uint8_t *data, int length) {
+    for (int at = 0; at + 1 < length && data[at] && at + 1 + data[at] <= length; at += 1 + data[at]) {
+        const uint8_t type = data[at + 1], *value = data + at + 2;
+        const int size = data[at] - 1;
+        if ((type == 0x08 || type == 0x09) && size >= (int)strlen(d->name)) { // short and complete name
+            int n = 0;
+            for (; n < size && n < (int)sizeof(d->name) - 1 && value[n]; ++n) d->name[n] = value[n] >= 0x20 && value[n] < 0x7F ? (char)value[n] : '?';
+            d->name[n] = 0;
+        } else if (type == 0x02 || type == 0x03) {
+            for (int i = 0; i + 2 <= size; i += 2) if (value[i] == 0x12 && value[i + 1] == 0x18) d->hid = true; // input device
+        } else if (type == 0x19 && size == 2) {
+            uint16_t appearance = (uint16_t)(value[0] | value[1] << 8);
+            if (appearance == 0x03C3 || appearance == 0x03C4) d->pad = true;   // joystick, gamepad
+            if (appearance == 0x03C1 || appearance == 0x03C2) d->other = true; // keyboard, mouse
+        }
     }
-    for (int i = 0; i < BLE_ENTRY; ++i) if (hidden[i]) entry[i] = 0;
-
-    int best = 0, best_at = 0;
-    for (int i = 0, run = 0; i < BLE_ENTRY; ++i) {
-        run = entry[i] >= 0x20 && entry[i] < 0x7F ? run + 1 : 0;
-        if (run > best) { best = run; best_at = i + 1 - run; }
-    }
-    if (best > (int)sizeof(d->name) - 1) best = (int)sizeof(d->name) - 1;
-    if (best >= 4 && best >= (int)strlen(d->name)) {
-        memcpy(d->name, entry + best_at, (size_t)best);
-        d->name[best] = 0;
-        d->text_at = (uint8_t)best_at;
-    }
-    for (int i = 0; i + 2 <= BLE_ENTRY; ++i) {
-        uint16_t value = (uint16_t)(entry[i] | entry[i + 1] << 8);
-        if (value == 0x1812) d->hid = true;                     // service: input device
-        if (value == 0x03C3 || value == 0x03C4) d->pad = true;  // appearance: joystick, gamepad
-        if (value == 0x03C1 || value == 0x03C2) d->other = true; // keyboard, mouse
-    }
-    d->data = true;
-    d->address_at = (uint8_t)address_at;
-    if (ble_is_controller(d)) memcpy(d->entry, entry, sizeof(entry));
 }
 
-// On other firmwares: where the addresses that were received are, one entry after the other. The table is at the place
-// of FW 9.00, or starts with the first of them. 0 = not found
-static uint32_t ble_find_table(const uint8_t *window) {
-    enum { SLOTS = BLE_ENTRY / 8, EXPECTED = BLE_AROUND };
-    uint32_t count[SLOTS] = { 0 }, first[SLOTS] = { 0 }, last[SLOTS] = { 0 }, best = 0;
-    for (uint32_t at = 0; at + BLE_ENTRY <= BLE_WINDOW; at += 8) {
-        const uint8_t *p = window + at;
-        if ((p[6] != 0 && p[6] != 1 && p[6] != 3) || p[7]) continue;
-        bool known = false;
-        for (int n = 0; n < s_count && !known; ++n) known = ble_same(p, s_devices[n].address, false);
-        if (!known) continue;
-        uint32_t slot = at % BLE_ENTRY / 8;
-        if (!count[slot]++) first[slot] = at;
-        last[slot] = at;
+static void ble_entry(struct BleDevice *d, const struct BleEntry *e) {
+    ble_parts(d, e->data, e->length);
+    ble_parts(d, e->answer, e->answer_length);
+    d->data = true;
+    d->length = e->length;
+    d->answer_length = e->answer_length;
+    if (!ble_is_controller(d)) return;
+    const uint8_t *source = (const uint8_t *)e;
+    memcpy(d->entry, source, sizeof(d->entry));
+    for (int i = 0; i + 6 <= BLE_ENTRY; ++i) {
+        if (ble_same(source + i, d->address, false) || ble_same(source + i, d->address, true)) memset(d->entry + i, 0, 6);
     }
-    const uint32_t expected = EXPECTED % BLE_ENTRY / 8;
-    for (uint32_t i = 0; i < SLOTS; ++i) if (count[i] > count[best] || (count[i] == count[best] && i == expected)) best = i;
-    if (!count[best] || last[best] - first[best] >= BLE_ENTRIES * BLE_ENTRY) return 0;
-    if (best == expected && first[best] >= EXPECTED && last[best] < EXPECTED + BLE_ENTRIES * BLE_ENTRY) return BLE_TABLE;
-    return count[best] > 1 ? BLE_TABLE - BLE_AROUND + first[best] : 0; // one alone could be something else
+}
+
+// Is the table here? Its entries are filled from the first one, and all of them have an address and lengths that can be
+static bool ble_is_table(const uint8_t *at) {
+    const uint32_t next = ble_u32(at + BLE_ENTRIES * BLE_ENTRY);
+    uint32_t used = 0;
+    bool ordered = true, received = false;
+    if (next >= BLE_ENTRIES) return false;
+    for (uint32_t i = 0; i < BLE_ENTRIES; ++i) {
+        struct BleEntry e;
+        memcpy(&e, at + i * BLE_ENTRY, sizeof(e));
+        if (!e.address) continue;
+        uint64_t kind = e.address >> 48;
+        if ((kind != 1 && kind != 3) || e.length > sizeof(e.data) || e.answer_length > sizeof(e.answer)) return false;
+        if (used++ != i) ordered = false;
+        for (int n = 0; n < s_count && !received; ++n) received = (e.address & 0xFFFFFFFFFFFFULL) == s_devices[n].address;
+    }
+    return received && (used == BLE_ENTRIES || (ordered && used == next));
+}
+
+// On other firmwares: at the place of FW 9.00, or at the only other one that it can be. 0 = not found
+static uint32_t ble_find_table(const uint8_t *window) {
+    uint32_t found = 0, count = 0;
+    if (ble_is_table(window + BLE_AROUND)) return BLE_TABLE;
+    for (uint32_t at = 0; at + BLE_TABLE_SIZE <= BLE_WINDOW; at += 8) {
+        if (!ble_is_table(window + at)) continue;
+        found = BLE_TABLE - BLE_AROUND + at;
+        count++;
+    }
+    return count == 1 ? found : 0;
 }
 
 static void ble_read_table(void) {
@@ -459,20 +481,12 @@ static void ble_read_table(void) {
     s_used = 0;
     uint32_t table = s_places.firmware == BLE_FW ? BLE_TABLE : ble_find_table(s_request.table);
     if (table) s_table = table;
-    uint32_t start = s_table - s_request.table_at;
-    for (uint32_t e = 0; s_table && e < BLE_ENTRIES && start + (e + 1) * BLE_ENTRY <= s_request.table_size; ++e) {
-        const uint8_t *entry = s_request.table + start + e * BLE_ENTRY;
-        bool used = false;
-        for (int i = 0; i < BLE_ENTRY && !used; ++i) used = entry[i] != 0;
-        s_used += used;
-        for (int n = 0; n < s_count && used; ++n) {
-            for (int i = 0; i + 6 <= BLE_ENTRY; ++i) {
-                if (!ble_same(entry + i, s_devices[n].address, false) && !ble_same(entry + i, s_devices[n].address, true)) continue;
-                ble_entry(&s_devices[n], entry, i);
-                used = false; // next entry
-                break;
-            }
-        }
+    for (uint32_t i = 0; table && i < BLE_ENTRIES; ++i) {
+        struct BleEntry e;
+        memcpy(&e, s_request.table + (table - s_request.table_at) + i * BLE_ENTRY, sizeof(e));
+        if (!e.address || e.length > sizeof(e.data) || e.answer_length > sizeof(e.answer)) continue;
+        s_used++;
+        for (int n = 0; n < s_count; ++n) if (s_devices[n].address == (e.address & 0xFFFFFFFFFFFFULL)) ble_entry(&s_devices[n], &e);
     }
     memset(s_request.table, 0, sizeof(s_request.table));
 }
@@ -508,12 +522,12 @@ static void ble_log_result(void) {
         for (int b = 0; b < 8; ++b) snprintf(event + 2 * b, 3, d->placed ? "%02X" : "..", d->event[b]);
         if (ble_is_controller(d)) {
             for (int b = 0; b < BLE_ENTRY; ++b) snprintf(hex + 2 * b, 3, "%02X", d->entry[b]);
-            daemon_log(LOG_LEVEL_INFO, "  controller: %s, signal %d, %s address, event %s, address at +0x%02X, details %s", d->name[0] ? d->name : "no name",
-                       d->signal, !d->placed ? "unknown" : d->random ? "random" : "public", event, d->address_at, hex);
+            daemon_log(LOG_LEVEL_INFO, "  controller: %s, signal %d, %s address, event %s, details %s", d->name[0] ? d->name : "no name",
+                       d->signal, !d->placed ? "unknown" : d->random ? "random" : "public", event, hex);
         } else if (d->data && shapes++ < BLE_ENTRIES) {
-            // Nothing that says whose device it is, only where the kernel keeps the parts
-            daemon_log(LOG_LEVEL_INFO, "  other device: address at +0x%02X, text at +0x%02X, %d characters, input device: %s",
-                       d->address_at, d->text_at, (int)strlen(d->name), d->hid ? "yes" : "no");
+            // Nothing that says whose device it is
+            daemon_log(LOG_LEVEL_INFO, "  other device: %d and %d bytes, name of %d characters, input device: %s",
+                       d->length, d->answer_length, (int)strlen(d->name), d->hid ? "yes" : "no");
         }
     }
     if (s_table) daemon_log(LOG_LEVEL_INFO, "  table at +0x%X%s", s_table, s_table == BLE_TABLE ? "" : ", not the place of FW 9.00");
