@@ -7,7 +7,7 @@
 // Everything the Companion App needs to know about the controllers, and the button it asks for.
 // The files are in /data/onefamily (or /user/data/onefamily), read and written by app/src/hid_profile.cpp:
 //   onefamily.status   written when something changes: all controllers, USB and Bluetooth
-//   onefamily.learn    request of the app: "<number> <slot>", slot 0 cancels
+//   onefamily.learn    request of the app: "<number> <slot>", slot 0 cancels, slot 9 = mouse and keyboard
 //   onefamily.learned  answer: "<number> <value>", the next button pressed on that controller
 
 #define APP_LINK_MAX_PADS 8
@@ -49,6 +49,9 @@ void app_link_write_status(void);
 // Called for every input report, before any remapping: the buttons that are down. Bit n - 1 is button n of a
 // generic controller, or the DualShock 4 button bits of the others.
 void app_link_input(int slot, uint32_t pressed);
+
+// The key for the request "id" of the mouse and keyboard page (kbm.c)
+void app_link_answer(int id, int value);
 
 // While the app waits for a button, that controller must not control the console
 bool app_link_is_muted(int slot);

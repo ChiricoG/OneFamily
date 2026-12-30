@@ -50,13 +50,14 @@ void ControllersPage::poll(int connectedPads, bool running) {
     // reach the PS4 before the status file: wait a moment.
     int used = 0;
     for (size_t i = 0; i < view.status.pads.size(); i++) used += view.status.pads[i].slot > 0 ? 1 : 0;
+    used += view.status.kbm.slot > 0 ? 1 : 0;
     int native = connectedPads > used ? connectedPads - used : 0, shown = 0;
     for (size_t i = 0; i < view.cards.size(); i++) shown += view.cards[i].native ? 1 : 0;
     extraPads = native > shown ? extraPads + 1 : 0;
     rebuild_cards(native > shown && extraPads < 4 ? shown : native);
 
     // The controller of the open page went away
-    bool found = view.page == ControllersView::LIST;
+    bool found = view.page == ControllersView::LIST || is_kbm();
     for (size_t i = 0; i < view.cards.size() && !found; i++) {
         const PadCard& card = view.cards[i];
         if (view.page == ControllersView::DUALSHOCK || is_ds4_buttons()) found = card.native;
@@ -100,6 +101,7 @@ void ControllersPage::rebuild_cards(int nativePads) {
         view.cards.push_back(card);
     }
     if (nativePads > 0 && shown && reloadCards) load_ds4();
+    if (shown && reloadCards && !is_kbm()) load_kbm();
     if (shown) reloadCards = false;
     ButtonProfile ds4;
     ds4.load(view.ds4.s[0]);
@@ -146,6 +148,7 @@ void ControllersPage::filter(PadInput& input) {
         input.pressed = input.nav = input.held = 0;
         return;
     }
+    if (settleFrames <= 0 && is_kbm()) return; // Circle of a controller cancels
     if (settleFrames > 0) settleFrames--;
     int slot = input.activeSlot;
     input = PadInput();
@@ -163,6 +166,7 @@ std::string ControllersPage::update(uint32_t pressed, PadInput& input, int& leav
 
     std::string result;
     if (view.page == ControllersView::LIST) result = update_list(pressed);
+    else if (is_kbm()) result = view.dialog != ControllersView::NO_DIALOG ? update_kbm_dialog(pressed) : update_kbm(pressed, input, leaveFrames);
     else if (view.page == ControllersView::DUALSENSE) result = update_dualsense(pressed, config);
     else if (view.page == ControllersView::DUALSHOCK) result = view.dialog != ControllersView::NO_DIALOG ? update_ds4_dialog(pressed) : update_dualshock(pressed);
     else if (view.dialog != ControllersView::NO_DIALOG) result = update_dialog(pressed);
@@ -171,10 +175,20 @@ std::string ControllersPage::update(uint32_t pressed, PadInput& input, int& leav
 }
 
 std::string ControllersPage::update_list(uint32_t pressed) {
-    int count = (int)view.cards.size();
-    if (count == 0) return "";
-    if (pressed & ORBIS_PAD_BUTTON_UP) view.selected = (view.selected + count - 1) % count;
-    if (pressed & ORBIS_PAD_BUTTON_DOWN) view.selected = (view.selected + 1) % count;
+    int count = (int)view.cards.size(), lines = count + 1, line = view.kbmSelected ? count : view.selected;
+    if (pressed & ORBIS_PAD_BUTTON_UP) line = (line + lines - 1) % lines;
+    if (pressed & ORBIS_PAD_BUTTON_DOWN) line = (line + 1) % lines;
+    if (pressed & PAD_VERTICAL) {
+        view.kbmSelected = line == count;
+        if (!view.kbmSelected) view.selected = line;
+    }
+    if (view.kbmSelected && (pressed & ORBIS_PAD_BUTTON_CROSS)) {
+        load_kbm();
+        view.kbm.card = 0;
+        view.testMode = false;
+        view.page = ControllersView::KBM;
+    }
+    if (view.kbmSelected || count == 0) return "";
 
     const PadCard card = *view.current();
     if (card.native) {

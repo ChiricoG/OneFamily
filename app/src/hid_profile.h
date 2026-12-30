@@ -29,8 +29,19 @@ struct PadStatus {
     bool same_as(const PadStatus& o) const { return slot == o.slot && vid == o.vid && pid == o.pid && type == o.type && bluetooth == o.bluetooth; }
 };
 
+// Mouse and keyboard, together one player
+struct KbmStatus {
+    bool keyboard, mouse;       // connected by USB, also while the PS4 uses them
+    bool ready;                 // OneFamily reads them
+    bool failed;                // turned on, but the PS4 did not give them
+    int slot, player;           // 0 = nobody pressed a key yet
+    bool paused, driving;
+    KbmStatus() : keyboard(false), mouse(false), ready(false), failed(false), slot(0), player(0), paused(false), driving(false) {}
+};
+
 struct HidStatus {
     std::vector<PadStatus> pads;
+    KbmStatus kbm;
     uint32_t fw_bcd;
     int experimental_extended;   // 0 = not available, 1 = available, 2 = disabled after a crash
     // Settings that change what a button of the controller becomes

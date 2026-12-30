@@ -569,6 +569,7 @@ int main() {
 
         // Render UI
         controllers.show_as_game(pads[tester.selectedSlot].data);
+        controllers.move_aim(pads[tester.selectedSlot].data);
         ui->render(scene, cfg, currentTabId, selectedCard, toastFrames, pads[tester.selectedSlot].data, tester, toastText.c_str(),
                    controllers.view, diagnostics.view, &updater);
 

@@ -77,6 +77,8 @@
 		<file targ_path="assets/icons/ui_tester.png" orig_path="assets/icons/ui_tester.png" />
 		<file targ_path="assets/icons/ui_touchpad.png" orig_path="assets/icons/ui_touchpad.png" />
 		<file targ_path="assets/icons/ui_trigger.png" orig_path="assets/icons/ui_trigger.png" />
+		<file targ_path="assets/icons/ui_keyboard.png" orig_path="assets/icons/ui_keyboard.png" />
+		<file targ_path="assets/icons/ui_mouse.png" orig_path="assets/icons/ui_mouse.png" />
 		<file targ_path="assets/icons/ui_usb.png" orig_path="assets/icons/ui_usb.png" />
 		<file targ_path="assets/icons/ui_vibration.png" orig_path="assets/icons/ui_vibration.png" />
 		<file targ_path="assets/payload/onefamily.bin" orig_path="assets/payload/onefamily.bin" />

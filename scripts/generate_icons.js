@@ -12,7 +12,8 @@ const UI = { // name in the app: Lucide icon, size
   effect: ['zap', 32], target: ['target', 32], players: ['users', 32], speaker: ['volume-2', 32], mute: ['mic-off', 32],
   bluetooth: ['bluetooth', 32], download: ['download', 32], ok: ['circle-check', 28], fail: ['circle-x', 28],
   refresh: ['refresh-cw', 32], usb: ['usb', 32], buttons: ['circle-dot', 32], offline: ['wifi-off', 32],
-  prev: ['chevron-left', 24], next: ['chevron-right', 24] };
+  prev: ['chevron-left', 24], next: ['chevron-right', 24],
+  keyboard: ['keyboard', 32], mouse: ['mouse', 32] };
 
 const label = (t, w, fs) => [w, 32, `<rect x="1" y="1" width="${w - 2}" height="30" rx="8" fill="#22324a" stroke="#6f88a8" stroke-width="1.5"/>
   <text x="${w / 2}" y="${16 + fs * 0.355}" font-family="M" font-size="${fs}" text-anchor="middle" fill="#fff">${t}</text>`];

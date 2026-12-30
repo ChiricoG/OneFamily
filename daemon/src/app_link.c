@@ -6,6 +6,8 @@
 #include "config.h"
 #include "bt_driver.h"
 #include "generic_hid.h"
+#include "kbm.h"
+#include "onefamily_kbm.h"
 #include "log.h"
 #include "vpad.h"
 #include "daemon_syscalls.h"
@@ -55,12 +57,20 @@ void app_link_write_status(void) {
     memset(&bt, 0, sizeof(bt));
     bt_driver_app_state(&bt);
 
+    KbmAppState kbm;
+    kbm_app_state(&kbm);
+    bool kbm_pad = kbm.slot >= 0;
+
     now.len = 0;
     add(&now, "format = 2\nfw_bcd = 0x%04X\nexperimental_extended = %d\n"
               "bluetooth_ready = %d\nextended_verified = %d\npairing_fix = %d\n"
               "guide_action = %d\nback_action = %d\nswap_triggers = %d\nswitch_positional = %d\n",
         bt.fw_bcd, bt.experimental, bt.bluetooth, bt.verified, bt.pairing_fix, (int)g_daemon_config.guide_action, (int)g_daemon_config.back_button_action,
         g_daemon_config.swap_triggers_bumpers ? 1 : 0, g_daemon_config.switch_positional ? 1 : 0);
+    add(&now, "kbm_keyboard = %d\nkbm_mouse = %d\nkbm_ready = %d\nkbm_failed = %d\nkbm_slot = %d\nkbm_player = %d\nkbm_paused = %d\nkbm_driving = %d\n",
+        kbm.keyboard, kbm.mouse, kbm.ready, kbm.failed, kbm_pad ? kbm.slot + 1 : 0, kbm_pad ? vpad_get_assigned_slot_num(kbm.slot) : 0, kbm.paused, kbm.driving);
+    // The DualShock 4 plugin looks for this line: the settings of the original controller are not for this user
+    if (kbm_pad) add(&now, "user_id = 0x%08X\n", (unsigned)vpad_get_slot_user_id(kbm.slot));
     // Pads in use first, in the order of the virtual pads
     for (int slot = 0; slot <= VPAD_MAX_SLOTS; slot++) {
         for (int i = 0; i < count; i++) {
@@ -100,6 +110,12 @@ static uint64_t s_learn_until_us;
 static uint32_t s_learn_ignored;            // already down when the app asked
 static uint32_t s_pressed[VPAD_MAX_SLOTS];  // last known state
 
+void app_link_answer(int id, int value) {
+    char text[32];
+    int len = snprintf(text, sizeof(text), "%d %d\n", id, value);
+    write_file("onefamily.learned", text, len);
+}
+
 void app_link_input(int slot, uint32_t pressed) {
     if (slot < 0 || slot >= VPAD_MAX_SLOTS) return;
     s_pressed[slot] = pressed;
@@ -114,9 +130,7 @@ void app_link_input(int slot, uint32_t pressed) {
 
     int button = 1;
     while (!(fresh & 1)) { fresh >>= 1; button++; }
-    char text[32];
-    int len = snprintf(text, sizeof(text), "%d %d\n", s_learn_id, button);
-    write_file("onefamily.learned", text, len);
+    app_link_answer(s_learn_id, button);
     daemon_log(LOG_LEVEL_INFO, "Companion App: button %d pressed on virtual pad %d", button, slot + 1);
     s_learn = LEARN_RELEASE;
     s_learn_until_us = daemon_sys_time_us() + RELEASE_LIMIT_US;
@@ -147,6 +161,8 @@ void app_link_poll_learn(uint64_t now_us) {
     char *next = NULL;
     int id = (int)strtol(text, &next, 10), slot = (int)strtol(next, NULL, 10) - 1;
     s_learn = LEARN_OFF;
+    kbm_learn_cancel();
+    if (slot == OF_KBM_LEARN_SLOT - 1) kbm_learn(id);
     if (slot < 0 || slot >= VPAD_MAX_SLOTS || !vpad_slot_is_active(slot)) return;
     s_learn = LEARN_WAIT;
     s_learn_id = id;

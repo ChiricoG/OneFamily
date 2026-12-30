@@ -214,6 +214,70 @@ static std::string report() {
     return text;
 }
 static bool has(const std::string& text, const char* part) { return text.find(part) != std::string::npos; }
+// Mouse and keyboard: the settings go to the payload, which also answers which key was pressed
+static const char KBM_INI[] = "/data/onefamily/kbm.ini";
+static OfKbmConfig kbm_file() { OfKbmConfig c; of_kbm_parse(&c, get(KBM_INI).c_str()); return c; }
+static void kbm_status(const char* more) { status(std::string("kbm_keyboard = 1\nkbm_mouse = 1\n") + more); frames(80); }
+static void press_key(int key) {
+    int id = 0, slot = 0;
+    assert(sscanf(get(LEARN).c_str(), "%d %d", &id, &slot) == 2 && slot == OF_KBM_LEARN_SLOT);
+    sceKernelUnlink(LEARN);
+    put("/data/onefamily/onefamily.learned", std::to_string(id) + " " + std::to_string(key) + "\n");
+    frames(30);
+}
+static void test_kbm() {
+    const std::string old = get("/data/onefamily/onefamily.status");
+    kbm_status("");
+    assert(ui.view.page == ControllersView::LIST && !ui.view.kbmSelected);
+    tap(UP); assert(ui.view.kbmSelected); tap(DOWN); assert(!ui.view.kbmSelected && ui.view.selected == 0); tap(UP);
+    tap(SQUARE); tap(TRIANGLE); assert(ui.view.kbmSelected && ui.view.page == ControllersView::LIST && get(VIBE) == "<none>");
+    tap(CROSS); assert(ui.view.page == ControllersView::KBM && !ui.view.kbm.cfg.enabled);
+
+    // On only after the question
+    tap(RIGHT); assert(ui.view.dialog == ControllersView::TURN_ON); frames(30); tap(CIRCLE); frames(30);
+    assert(ui.view.page == ControllersView::KBM && ui.view.dialog == ControllersView::NO_DIALOG && get(KBM_INI) == "<none>");
+    sceKernelUnlink(RELOAD); tap(RIGHT); frames(30); tap(CROSS); frames(30);
+    assert(ui.view.kbm.cfg.enabled && kbm_file().enabled && get(RELOAD) != "<none>" && !ui.toast.empty());
+
+    // Every setting changes, stays within its limits and is in the file
+    tap(DOWN); tap(DOWN); for (int i = 0; i < 15; i++) tap(RIGHT); assert(kbm_file().speed == 20); for (int i = 0; i < 25; i++) tap(LEFT); assert(kbm_file().speed == 1); tap(RIGHT);
+    tap(DOWN); for (int i = 0; i < 20; i++) tap(LEFT); assert(kbm_file().aim == 25);
+    tap(DOWN); tap(RIGHT); assert(kbm_file().invert == 1); tap(DOWN); for (int i = 0; i < 10; i++) tap(RIGHT); assert(kbm_file().deadzone == 40);
+    tap(DOWN); tap(RIGHT); assert(kbm_file().smoothing == 1); tap(DOWN); tap(LEFT); assert(kbm_file().aim_toggle == 1 && kbm_file().speed == 2);
+    tap(DOWN); tap(DOWN);
+
+    // Keys: only with a keyboard that OneFamily reads, no player is needed
+    tap(CROSS); assert(ui.view.page == ControllersView::KEYS); tap(CROSS); frames(5); assert(ui.view.dialog == ControllersView::NO_DIALOG && !ui.toast.empty());
+    kbm_status("kbm_ready = 1\n");
+    for (int i = 0; i < 9; i++) tap(DOWN); assert(ui.view.kbm.row == KBM_CROSS);
+    tap(CROSS); assert(ui.view.dialog == ControllersView::ASSIGN); frames(30); press_key(0x08);     // E: R1 gets the old key
+    assert(ui.view.dialog == ControllersView::NO_DIALOG && kbm_file().key[KBM_CROSS] == 0x08 && kbm_file().key[KBM_R1] == 0x2C);
+    tap(CROSS); frames(30); press_key(0x65); assert(kbm_file().key[KBM_CROSS] == 0x08 && !ui.toast.empty());                     // a key without a name
+    tap(CROSS); frames(30); tap(CIRCLE); frames(30); assert(ui.view.page == ControllersView::KEYS && ui.view.dialog == ControllersView::NO_DIALOG);
+    int id = 0, slot = -1; assert(sscanf(get(LEARN).c_str(), "%d %d", &id, &slot) == 2 && slot == 0); sceKernelUnlink(LEARN);
+    tap(CROSS); frames(520); assert(ui.view.dialog == ControllersView::NO_DIALOG && kbm_file().key[KBM_CROSS] == 0x08); sceKernelUnlink(LEARN);
+    tap(TRIANGLE); assert(kbm_file().key[KBM_CROSS] == 0); tap(SQUARE); assert(kbm_file().key[KBM_CROSS] == 0x2C && kbm_file().key[KBM_R1] == 0x08 && kbm_file().aim == 25);
+    for (int i = 0; i < 3; i++) tap(RIGHT); assert(ui.view.kbm.row == KBM_ACTIONS - 1 || ui.view.kbm.row / 9 == 2); tap(LEFT); tap(LEFT); tap(LEFT); assert(ui.view.kbm.row < 9);
+    tap(CIRCLE); assert(ui.view.page == ControllersView::KBM);
+
+    // Try the aim: no button does anything else, the right stick aims
+    tap(R3); assert(ui.view.testMode); const std::string before = get(KBM_INI);
+    for (size_t i = 0; i < sizeof(EVERY_BUTTON) / sizeof(EVERY_BUTTON[0]); i++) if (!(EVERY_BUTTON[i] & R3)) tap(EVERY_BUTTON[i]);
+    assert(ui.view.testMode && ui.tab == TAB_CONTROLLERS && ui.view.page == ControllersView::KBM && get(KBM_INI) == before && !s_exited);
+    float yaw = ui.view.kbm.yaw; s_pad[0].rightStick.x = 255; frames(30); rest(0); frames(3); assert(ui.view.kbm.yaw > yaw + 100);
+    while (ui.view.kbm.yaw > ui.view.kbm.targetYaw + 1) { s_pad[0].rightStick.x = 60; frames(1); } rest(0); frames(2);
+    while (ui.view.kbm.pitch < ui.view.kbm.targetPitch - 1) { s_pad[0].rightStick.y = 190; frames(1); } rest(0); frames(2);
+    s_pad[0].analogButtons.r2 = 255; frames(20); assert(ui.view.kbm.hits == 1); rest(0); frames(5);
+    s_pad[0].buttons = R3; frames(80); s_pad[0].buttons = 0; frames(5); assert(!ui.view.testMode && ui.view.page == ControllersView::KBM);
+
+    // The keyboard goes away: the page stays. Off again, without a question
+    kbm_status("kbm_ready = 1\nkbm_slot = 3\nkbm_player = 3\n"); assert(ui.view.status.kbm.slot == 3); status(""); frames(80); assert(ui.view.page == ControllersView::KBM);
+    while (ui.view.kbm.card) tap(UP); tap(LEFT); assert(!kbm_file().enabled && ui.view.dialog == ControllersView::NO_DIALOG);
+    tap(CIRCLE); assert(ui.view.page == ControllersView::LIST && ui.view.kbmSelected && !s_exited); tap(DOWN);
+    sceKernelUnlink(KBM_INI); sceKernelUnlink(OF_KBM_USER_FILE); sceKernelUnlink("/data/onefamily/onefamily.learned"); sceKernelUnlink(RELOAD);
+    put("/data/onefamily/onefamily.status", old == "<none>" ? "" : old); frames(80);
+}
+
 static void test_diagnostics() {
     static const char LOG[] = "/data/onefamily/onefamily.log";
     const std::string old = get("/data/onefamily/onefamily.status");
@@ -386,6 +450,7 @@ int main() {
     assert(ui.view.cards.size() == 1 && ui.view.cards[0].native && ui.view.page == ControllersView::LIST);
     tap(CIRCLE); assert(!s_exited && ui.tab == TAB_CONTROLLERS);
     test_dualshock();
+    test_kbm();
     test_diagnostics();
     rest(1); status(xbox(1) + SENSE); frames(120);
     assert(ui.view.cards.size() == 2 && !ui.view.cards[0].native && !ui.view.cards[1].native);

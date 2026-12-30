@@ -59,10 +59,10 @@ It has two parts:
 | <img src="assets/screenshots/10_controllers.jpg" alt="List of the connected controllers"/> | <img src="assets/screenshots/06_buttons.jpg" alt="Buttons of an Xbox controller"/> |
 | **DualSense** | **Input Tester** |
 | <img src="assets/screenshots/08_dualsense_tab.jpg" alt="DualSense page"/> | <img src="assets/screenshots/05_tester_calibration.jpg" alt="Input Tester with vibration test and stick drift check"/> |
-| **Info and updates** | |
+| **Info and updates** | **DualShock 4** |
 | <img src="assets/screenshots/07_info_tab.jpg" alt="Info page"/> | <img src="assets/screenshots/11_dualshock4_tab.jpg" alt="DualShock 4 page"/> |
-| **Diagnostics and bug report** | |
-| <img src="assets/screenshots/12_diagnostics.jpg" alt="Diagnostics page"/> | |
+| **Diagnostics and bug report** | **Mouse and keyboard** |
+| <img src="assets/screenshots/12_diagnostics.jpg" alt="Diagnostics page"/> | <img src="assets/screenshots/13_mouse_keyboard.jpg" alt="Mouse and keyboard page"/> |
 
 ---
 
@@ -99,6 +99,7 @@ It has two parts:
 - **Controllers:** all connected controllers with their player, connection and battery. Press Square to make one vibrate and find it. A DualSense also has its own settings here, which apply to every connected DualSense.
 - **Buttons:** open it from Controllers, for any controller that OneFamily uses. Select an action, press Cross, then press the button you want. The choice applies to every controller of the same model. After saving, confirm within 10 seconds, or the old buttons come back.
 - **Original DualShock 4 (optional, only in games):** buttons, deadzones and vibration for each PS4 user. See [Original DualShock 4](#original-dualshock-4).
+- **Mouse and keyboard (optional, by USB):** together they are one player, in games and in the PS4 menus. See [Mouse and Keyboard](#mouse-and-keyboard).
 - **Updates:** finds new stable versions and downloads the PKG to `/data/pkg/`. Install it from the GoldHEN Package Installer. Pre-releases are only on the [Releases](../../releases) page.
 
 ---
@@ -117,13 +118,14 @@ It has two parts:
 | **DualShock 3** | USB | Yes | — | |
 | **Arcade encoders for two players** | USB | — | — | Player 2 joins with the first button press |
 | **PS2 adapter for two controllers** | USB | Yes | — | `0810:0001`, see below |
+| **Mouse and keyboard** | USB | — | — | Off by default, not tested on a console yet, see [below](#mouse-and-keyboard) |
 | **DualSense and DualSense Edge** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later |
 
 The original DualShock 4 is left to the PS4, which already supports it. Its buttons, deadzones and vibration can be changed in games, see [Original DualShock 4](#original-dualshock-4).
 
 **Not supported today**
 - DualSense over USB: the cable only charges it.
-- Bluetooth controllers other than the DualSense.
+- Bluetooth controllers other than the DualSense, and Bluetooth mice and keyboards.
 - Joy-Cons and the Switch 2 Pro Controller.
 - Back buttons of the DualSense Edge, and the Share button of the Xbox Series controller.
 
@@ -151,6 +153,35 @@ New in v1.3.2-beta1, not tested on a console yet. The PS4 reads its own controll
 **All users** is the default for everybody. Choose a **User** to give them different settings: they follow the PS4 user, not the controller. Do not use it together with the GoldHEN plugin `gamepad_helper`, which changes the same buttons.
 
 If a game does not start or the controller behaves strangely, turn the changes off on the same page. When you report it, attach `/data/onefamily/ds4_plugin.log`.
+
+### Mouse and Keyboard
+
+New in v1.3.2-beta1, not tested on a console yet. A USB mouse and a USB keyboard work together as **one** virtual DualShock 4. One wireless receiver for both is fine too. It is off by default.
+
+1. In the Companion App open **Controllers > Mouse and keyboard** and turn on **Use as a Controller**.
+2. Press a key or click. Only now they join as a player, and the PS4 asks who uses the controller. That first key does nothing else.
+3. Set **Mouse Speed** with **Try the aim** on the same page (press R3). If slow movements do nothing in a game, raise **Deadzone of the Game**.
+
+| Keys | Action | Keys | Action |
+| :--- | :--- | :--- | :--- |
+| W A S D | Left stick (Left Alt: walk slowly) | Mouse | Right stick |
+| Space | Cross | Left / right click | R2 / L2 |
+| Left Ctrl | Circle | Q / E | L1 / R1 |
+| R | Square | Left Shift / V | L3 / R3 |
+| F | Triangle | Esc / Tab | Options / Touchpad |
+| Arrow keys | D-pad | End / Home | Share / PS |
+| F11 | Driving mode: W and S press R2 and L2 | F12 | Pause, and back |
+
+All of them can be changed on the **Keys** page, also to the side buttons or the wheel of the mouse.
+
+**Good to know**
+- **One player, one controller:** if you choose the user of your DualShock 4, the mouse and the keyboard take its place. Press PS on the DualShock 4 to go back. Choose another user or a guest to play as a second player.
+- **Typing on the PS4 stops** while this is on. To type again, turn it off, then unplug the keyboard and plug it in again. F12 only pauses.
+- **Games with their own mouse and keyboard support**, such as Final Fantasy XIV, work better with this off.
+- **The aim is still a stick for the game:** it has the highest turning speed of a stick, so a very quick movement turns less than on a PC. Aim assist stays on.
+- **Online games** can forbid it. Use it at your own risk.
+
+The settings are in `/data/onefamily/kbm.ini`.
 
 ### PS2 Adapter for Two Controllers
 

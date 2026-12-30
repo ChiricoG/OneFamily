@@ -30,6 +30,9 @@ public:
     // The buttons of an original DualShock 4 are changed only in games: its test mode shows what a game would get
     void show_as_game(OrbisPadData& data) const;
 
+    // "Try the aim" of the mouse and keyboard page, once per frame
+    void move_aim(const OrbisPadData& data);
+
 private:
     int missedReads, extraPads, goneReads;
     bool shown, reloadCards;    // the profiles are only read again while the tab is shown
@@ -55,6 +58,14 @@ private:
     std::string save_ds4_buttons();
     std::string update_ds4_dialog(uint32_t pressed);
     std::string update_dualshock(uint32_t pressed);
+
+    // kbm_page.cpp
+    bool is_kbm() const { return view.page == ControllersView::KBM || view.page == ControllersView::KEYS; }
+    void load_kbm();
+    std::string save_kbm(const OfKbmConfig& before);
+    std::string update_kbm(uint32_t pressed, PadInput& input, int& leaveFrames);
+    std::string update_kbm_dialog(uint32_t pressed);
+    std::string update_keys(uint32_t pressed);
 };
 
 // Vibration through the payload. Slot 1..4 = only the controller of that virtual pad, 0 = the first one on USB

@@ -53,7 +53,7 @@ static void finish(Scene2D* scene, const char* name) {
     if (strncmp(name, "dialog_", 7) == 0) {
         size_t title = 0;
         while (title < s_boxes.size() && s_boxes[title].text.compare(0, 9, "Press the") != 0 && s_boxes[title].text.compare(0, 8, "Keep the") != 0 &&
-               s_boxes[title].text.compare(0, 11, "Turn on the") != 0) title++;
+               s_boxes[title].text.compare(0, 8, "Turn on ") != 0) title++;
         assert(title < s_boxes.size());
         s_boxes.erase(s_boxes.begin(), s_boxes.begin() + title);
     }
@@ -212,6 +212,32 @@ int main(int argc, char** argv) {
     own.page = ControllersView::BUTTONS; own.pad = PadStatus(); own.pad.type = "ds4"; own.pad.name = "DualShock 4"; own.row = ACT_R2;
     own.profile.load(own.ds4_settings()); SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "buttons_ds4");
     own.dialog = ControllersView::ASSIGN; own.dialogTotal = 300; own.dialogFrames = 240; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, own, "dialog_assign_ds4");
+
+    // Mouse and keyboard
+    {
+    ControllersView m; { PadCard c; c.pad = xbox; c.pad.slot = c.pad.player = 1; m.cards.push_back(c); c = PadCard(); c.native = true; m.cards.push_back(c); }
+    KbmStatus& s = m.status.kbm; s.keyboard = s.mouse = true; m.kbmSelected = true;
+    SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "kbm_list_off");
+    m.page = ControllersView::KBM; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "kbm_off");
+    m.dialog = ControllersView::TURN_ON; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "dialog_kbm_on"); m.dialog = ControllersView::NO_DIALOG;
+    m.kbm.cfg.enabled = 1; s.slot = 3; s.player = 3; m.page = ControllersView::LIST; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "kbm_list_on");
+    s.paused = true; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "kbm_list_paused"); s.paused = false;
+    for (int i = 0; i < 3; i++) { s.slot = 0; s.ready = i == 0; s.failed = i == 1; m.page = ControllersView::LIST; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, ("kbm_list_wait" + std::to_string(i)).c_str());
+        m.page = ControllersView::KBM; SHOW(TAB_CONTROLLERS, 0, 100, none, "Press a key: mouse and keyboard join as a player", m, ("kbm_wait" + std::to_string(i)).c_str()); } s.slot = 3; s.ready = true;
+    m.page = ControllersView::KBM; m.kbm.card = 2; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "kbm_on");
+    m.testMode = true; m.kbm.hits = 12; m.kbm.yaw = 33; m.kbm.pitch = -4; m.kbm.targetYaw = 46; m.kbm.targetPitch = 3; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "kbm_test");
+    m.testMode = false; for (int i = 0; i < 6; i++) { m.kbm.card = i; s.paused = i == 1; s.driving = i == 2; s.mouse = i != 3; s.keyboard = i != 4; if (i == 5) { s.slot = 0; s.mouse = s.keyboard = false; }
+        m.kbm.cfg.key[KBM_PAUSE] = m.kbm.cfg.key[KBM_DRIVE] = 0x64; m.kbm.cfg.speed = 20; m.kbm.cfg.aim = 100; m.kbm.cfg.deadzone = 40;
+        SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, ("kbm_texts" + std::to_string(i)).c_str()); }
+    m.kbm.cfg.enabled = 0; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "kbm_off_none");
+    m.page = ControllersView::LIST; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "kbm_list_none");
+    m.page = ControllersView::KEYS; m.kbm = KbmView(); m.kbm.cfg.enabled = 1; s.keyboard = s.mouse = true; s.slot = s.player = 3; m.kbm.row = KBM_SQUARE;
+    SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "keys");
+    m.testMode = true; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, m, "keys_test"); m.testMode = false;
+    m.dialog = ControllersView::ASSIGN; m.dialogTotal = 480; m.dialogFrames = 400; m.kbm.row = KBM_DRIGHT; m.kbm.cfg.key[KBM_DRIGHT] = 0x64; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "dialog_kbm_assign"); m.dialog = ControllersView::NO_DIALOG;
+    m.kbm.row = 24; for (int i = 0; i < KBM_ACTIONS; i++) m.kbm.cfg.key[i] = OF_KEYS[i + 16].key; SHOW(TAB_CONTROLLERS, 0, 100, none, "Next to Shift is Move forward, Walk slowly is now Next to Shift", m, "keys_long");
+    for (int i = 0; i < KBM_ACTIONS; i++) m.kbm.cfg.key[i] = i < 12 ? OF_KEYS[i + 5].key : i < 15 ? 0 : 0x5B; m.kbm.cfg.key[13] = 0x35; m.kbm.cfg.key[21] = 0x64; m.kbm.cfg.key[20] = OF_MOUSE_FORWARD; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "keys_long2");
+    }
 
     // DualSense
     view.page = ControllersView::DUALSENSE; view.status = HidStatus(); view.status.pads.push_back(ds); view.dsCard = 1;

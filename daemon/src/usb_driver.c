@@ -17,6 +17,7 @@
 #include "app_link.h"
 #include "generic_hid.h"
 #include "bt_driver.h"
+#include "kbm.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1491,7 +1492,7 @@ static int scan_and_open(void) {
         libusb_device* dev = list[i];
         struct libusb_device_descriptor desc;
         if (p_sceUsbdGetDeviceDescriptor(dev, &desc) != 0) continue;
-        if (is_device_in_use(dev)) continue;
+        if (is_device_in_use(dev) || kbm_uses_device(dev)) continue;
 
         // Not a gamepad, or it failed too many times just now
         const UsbTrouble *trouble = find_trouble(desc.idVendor, desc.idProduct);
@@ -2053,6 +2054,7 @@ int usb_driver_init(void) {
         return -1;
     }
 
+    kbm_init(g_hUsbd);
     translator_init(&s_trans_cfg);
     vpad_set_rumble_callback(send_usb_rumble);
     daemon_log(LOG_LEVEL_INFO, "USB Driver initialized successfully, ready for main loop polling");
@@ -2540,7 +2542,7 @@ static void poll_controller(int active) {
     }
     // Timeout: 8ms for high-polling (bInterval < 4ms) and Xbox One, 16ms for standard 125Hz/250Hz controllers (as in v1.2.1)
     int poll_timeout_ms = (g_usb_state.type == CONTROLLER_XBOXONE || (g_usb_state.bInterval > 0 && g_usb_state.bInterval < 4)) ? 8 : 16;
-    if (active > 1 || bt_driver_is_connected()) {
+    if (active > 1 || bt_driver_is_connected() || kbm_in_use()) {
         // USB and Bluetooth controllers are read in turn: an idle one must not hold back the others for longer than it
         // takes to be polled once.
         int turn_ms = (g_usb_state.bInterval > 0 ? g_usb_state.bInterval : 4) + 2;
@@ -3095,6 +3097,10 @@ void usb_driver_shutdown(void) {
     if (p_sceUsbdExit) {
         p_sceUsbdExit();
     }
+}
+
+bool usb_driver_uses_device(libusb_device *dev) {
+    return is_device_in_use(dev);
 }
 
 bool usb_driver_is_connected(void) {

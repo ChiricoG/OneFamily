@@ -66,7 +66,7 @@ compile_all daemon/obj clang "${COMMON_FLAGS[@]}" \
     -isystem "$TOOLCHAIN/include" -isystem "$TOOLCHAIN/include/orbis/_types" \
     -Idaemon/include -Iinclude -D__PS4__ -D__ORBIS__ -- \
     $D/daemon_syscalls.c $D/main.c $D/vpad.c $D/usb_driver.c $D/config.c \
-    $D/log.c $D/controller_detect.c $D/translator.c $D/generic_hid.c $D/bt_driver.c $D/app_link.c
+    $D/log.c $D/controller_detect.c $D/translator.c $D/generic_hid.c $D/bt_driver.c $D/app_link.c $D/kbm.c
 ld.lld "${LDFLAGS[@]}" -o bin/onefamily.elf "${OBJS[@]}" -lc -lkernel
 cp bin/onefamily.elf bin/onefamily.bin
 echo "=== Daemon ready: bin/onefamily.bin ==="
@@ -99,7 +99,7 @@ compile_all app/obj clang++ "${COMMON_FLAGS[@]}" \
     -fno-exceptions -fno-rtti -O2 -DGRAPHICS_USES_FONT \
     -isystem "$TOOLCHAIN/include" -isystem "$TOOLCHAIN/include/c++/v1" \
     -Iapp/src -Iapp/src/common -Iinclude -- \
-    $A/main.cpp $A/config_manager.cpp $A/installer.cpp $A/hid_profile.cpp $A/controllers_page.cpp \
+    $A/main.cpp $A/config_manager.cpp $A/installer.cpp $A/hid_profile.cpp $A/controllers_page.cpp $A/kbm_page.cpp \
     $A/pkg_updater.cpp $A/ps_background.cpp $A/ui.cpp $A/health.cpp $A/diagnostics_page.cpp \
     $A/common/graphics.cpp $A/common/controller.cpp $A/common/png.cpp
 mkdir -p app/bin

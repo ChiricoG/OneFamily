@@ -420,7 +420,7 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const Hea
     }
     add_section(out, "Checks", text);
 
-    static const char* const SETTINGS[] = { "onefamily.status", "onefamily.ini", "dualshock4.ini", "controllers/default.ini" };
+    static const char* const SETTINGS[] = { "onefamily.status", "onefamily.ini", "dualshock4.ini", "kbm.ini", "controllers/default.ini" };
     std::vector<std::string> names(SETTINGS, SETTINGS + sizeof(SETTINGS) / sizeof(SETTINGS[0]));
     for (size_t i = 0; i < controllers.status.pads.size(); i++) {
         snprintf(line, sizeof(line), "controllers/%04X_%04X.ini", controllers.status.pads[i].vid, controllers.status.pads[i].pid);

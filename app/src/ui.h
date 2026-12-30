@@ -5,6 +5,7 @@
 #include "installer.h"
 #include "hid_profile.h"
 #include "onefamily_ds4.h"
+#include "onefamily_kbm.h"
 #include "pkg_updater.h"
 #include "health.h"
 #include "ps_background.h"
@@ -68,8 +69,26 @@ struct Ds4User {
     std::string name;
 };
 
+// The mouse and keyboard pages
+struct KbmView {
+    OfKbmConfig cfg;
+    int card, row;
+    // "Try the aim": a small game that turns like most games do
+    float yaw, pitch;               // degrees
+    float targetYaw, targetPitch;
+    int hits, hitFrames;
+    bool firing;
+
+    KbmView() : card(0), row(0), yaw(0), pitch(0), targetYaw(8), targetPitch(4), hits(0), hitFrames(0), firing(false) { of_kbm_defaults(&cfg); }
+    int changes() const {
+        int n = 0;
+        for (int i = 0; i < KBM_ACTIONS; i++) n += cfg.key[i] != OF_KBM_ACTIONS[i].key ? 1 : 0;
+        return n;
+    }
+};
+
 struct ControllersView {
-    enum Page { LIST, BUTTONS, DUALSENSE, DUALSHOCK };
+    enum Page { LIST, BUTTONS, DUALSENSE, DUALSHOCK, KBM, KEYS };
     enum Dialog { NO_DIALOG, ASSIGN, KEEP, TURN_ON };
 
     HidStatus status;
@@ -91,9 +110,12 @@ struct ControllersView {
     int ds4User;
     bool ds4Conflict;               // another plugin changes the same buttons
     int ds4Card;
+    // Mouse and keyboard: the last line of the list
+    bool kbmSelected;
+    KbmView kbm;
 
     ControllersView() : selected(0), page(LIST), row(0), testMode(false), dialog(NO_DIALOG), dialogFrames(0), dialogTotal(1), dsCard(0),
-                        ds4User(0), ds4Conflict(false), ds4Card(0) { memset(&ds4, 0, sizeof(ds4)); of_ds4_defaults(&ds4.s[0], 0); ds4.count = 1; }
+                        ds4User(0), ds4Conflict(false), ds4Card(0), kbmSelected(false) { memset(&ds4, 0, sizeof(ds4)); of_ds4_defaults(&ds4.s[0], 0); ds4.count = 1; }
     const OfDs4Settings* ds4_own() const { return ds4User > 0 ? of_ds4_own(&ds4, ds4Users[ds4User].id) : NULL; }
     const OfDs4Settings& ds4_settings() const { return ds4_own() ? *ds4_own() : ds4.s[0]; }
     std::string ds4_user_name() const { return ds4User > 0 ? ds4Users[ds4User].name : std::string("All users"); }
@@ -164,7 +186,7 @@ private:
         ICON_SETTINGS, ICON_TESTER, ICON_DUALSENSE, ICON_REMAP, ICON_INFO, ICON_DEADZONE, ICON_TRIGGER, ICON_SWAP,
         ICON_VIBRATION, ICON_LAYOUT, ICON_BELL, ICON_BACK, ICON_TOUCHPAD, ICON_LIGHTBAR, ICON_COLOR, ICON_BRIGHTNESS,
         ICON_EFFECT, ICON_TARGET, ICON_PLAYERS, ICON_SPEAKER, ICON_MUTE, ICON_BLUETOOTH, ICON_DOWNLOAD, ICON_OK,
-        ICON_FAIL, ICON_REFRESH, ICON_USB, ICON_BUTTONS, ICON_OFFLINE, ICON_PREV, ICON_NEXT, ICON_COUNT
+        ICON_FAIL, ICON_REFRESH, ICON_USB, ICON_BUTTONS, ICON_OFFLINE, ICON_PREV, ICON_NEXT, ICON_KEYBOARD, ICON_MOUSE, ICON_COUNT
     };
     // Controller buttons, in their own colors
     enum ButtonId {
@@ -226,6 +248,8 @@ private:
                       bool pressed, int deadzone);
     void render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData& padData, const TesterState& tester);
     void render_controllers(Scene2D* scene, const ControllersView& view);
+    void render_kbm(Scene2D* scene, const ControllersView& view, int leaveFrames);
+    void render_keys(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData, int leaveFrames);
     void render_silent_help(Scene2D* scene, int x, int y, int w, bool certain);
     void render_buttons(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData, int leaveFrames);
     void render_dialog(Scene2D* scene, const ControllersView& view);

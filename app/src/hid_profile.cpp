@@ -158,6 +158,14 @@ bool HidStatus::read(HidStatus& out) {
             if (k == "end") complete = true;
             else if (!pad) {
                 if (k == "format") format = n;
+                else if (k == "kbm_keyboard") st.kbm.keyboard = n != 0;
+                else if (k == "kbm_mouse") st.kbm.mouse = n != 0;
+                else if (k == "kbm_ready") st.kbm.ready = n != 0;
+                else if (k == "kbm_failed") st.kbm.failed = n != 0;
+                else if (k == "kbm_slot") st.kbm.slot = n;
+                else if (k == "kbm_player") st.kbm.player = n;
+                else if (k == "kbm_paused") st.kbm.paused = n != 0;
+                else if (k == "kbm_driving") st.kbm.driving = n != 0;
                 else if (k == "fw_bcd") st.fw_bcd = (uint32_t)n;
                 else if (k == "experimental_extended") st.experimental_extended = n;
                 else if (k == "bluetooth_ready") st.bluetooth_ready = n;

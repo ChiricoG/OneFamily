@@ -27,6 +27,8 @@ bool usb_driver_has_high_polling(void);
 // Reload the HID mapping of every connected Generic HID controller; false if there is none
 bool usb_driver_reload_hid_profiles(void);
 void usb_driver_poll_step(void);
+// True for a device that is one of the controllers
+bool usb_driver_uses_device(libusb_device *dev);
 void usb_driver_send_rumble(uint8_t large_motor, uint8_t small_motor);
 // Only the controller behind this virtual pad
 void usb_driver_send_rumble_slot(int slot, uint8_t large_motor, uint8_t small_motor);

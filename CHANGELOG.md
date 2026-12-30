@@ -4,7 +4,7 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [v1.3.2-beta1] - Pre-release (2026-12-30)
 
-> Settings for the original DualShock 4, for the first time, and a Diagnostics page. Not tested on a console yet: please report how it works, with your firmware and the name of the game.
+> Settings for the original DualShock 4, mouse and keyboard, and a Diagnostics page. Not tested on a console yet: please report how it works, with your firmware and the name of the game.
 
 ### Added
 - **Original DualShock 4, Only in Games**: Until now OneFamily left this controller to the PS4. A new GoldHEN plugin, `onefamily_dualshock4.prx`, changes what games get from it. **Off by default**: Companion App > Controllers > DualShock 4 > Triangle > Changes in Games, with plugins on in the GoldHEN settings, then restart the game.
@@ -13,6 +13,11 @@ All notable changes to the OneFamily project are documented in this file.
   - **For each PS4 user**: "All users" is the default for everybody. Choose a user to give them different settings. They follow the PS4 user, not the controller.
   - **Other controllers**: The ones that OneFamily uses keep their own settings and are not changed twice.
   - **Files**: Settings in `/data/onefamily/dualshock4.ini`, log of the last game in `/data/onefamily/ds4_plugin.log`.
+- **Mouse and Keyboard**: By USB they are one virtual DualShock 4, in games and in the PS4 menus. **Off by default**: Companion App > Controllers > Mouse and keyboard.
+  - **Joins at the first key**: The PS4 asks who uses the controller only after a key or a click, not each time it starts.
+  - **Aim**: The mouse moves the right stick, with the deadzone of the game taken into account. Speed, speed while aiming, smoothing and up / down can be changed, and tried in the app.
+  - **Keys**: Every key and mouse button can be changed. F11 is a driving mode, F12 pauses.
+  - **Files**: Settings in `/data/onefamily/kbm.ini`.
 - **Diagnostics Page**: A new tab of the Companion App for when something does not work.
   - **Checks**: The payload, the automatic start, the firmware, the DualSense, the controllers, the game plugins and the last problem in the log, each with what to do.
   - **Report**: Cross writes `/data/onefamily/report.txt`, one file to attach to an issue: checks, settings, changed buttons and logs. The names of the PS4 users and the Bluetooth addresses are hidden.
@@ -23,7 +28,9 @@ All notable changes to the OneFamily project are documented in this file.
 - **Windows Build**: `build_app.ps1` did not compile `health.cpp`, so the Companion App could not be linked.
 
 ### Known Limits
-- **Games only**: On the home screen, in the PS4 menus and in the Companion App the controller stays as it is.
+- **DualShock 4 in games only**: On the home screen, in the PS4 menus and in the Companion App the controller stays as it is.
+- **Typing with the keyboard**: While mouse and keyboard are used as a controller, the PS4 cannot use them. Turn it off, then plug them in again.
+- **Mouse and keyboard by USB only**: Not by Bluetooth. Leave it off in games with their own support.
 - **gamepad_helper**: This GoldHEN plugin changes the same buttons. The app does not turn the changes on while it is in `plugins.ini`.
 - **After the update, restart the PS4**: The plugin changes nothing while an older OneFamily is still running with a controller connected.
 

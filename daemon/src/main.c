@@ -7,6 +7,7 @@
 #include "vpad.h"
 #include "usb_driver.h"
 #include "bt_driver.h"
+#include "kbm.h"
 #include "config.h"
 #include "log.h"
 #include "daemon_syscalls.h"
@@ -139,6 +140,9 @@ int main(int argc, char *argv[]) {
         // Poll USB controller and feed Virtual DualShock 4
         usb_driver_poll_step();
 
+        // Mouse and keyboard, when they are used as a controller
+        kbm_poll();
+
         // Poll Bluetooth DualSense controller and feed Virtual DualShock 4
         bt_driver_poll_step();
 
@@ -171,6 +175,7 @@ int main(int argc, char *argv[]) {
                     daemon_notify("OneFamily: HID Profile Reloaded");
                 }
                 usb_driver_reload_remap();
+                kbm_reload();
                 daemon_config_load(&g_daemon_config);
                 bt_driver_refresh_settings();
             }
@@ -187,7 +192,7 @@ int main(int argc, char *argv[]) {
         // Speaker audio sends one 10 ms Opus frame per report, so poll at 1 kHz while it streams
         // to keep a steady 10 ms cadence instead of rounding up to 12 ms on a 4 ms loop.
         bool high_poll_usb = usb_driver_has_high_polling();
-        bool fast_loop = high_poll_usb || bt_driver_audio_active();
+        bool fast_loop = high_poll_usb || kbm_in_use() || bt_driver_audio_active();
         uint64_t target_loop_us = fast_loop ? 1000ULL : 4000ULL;
         uint64_t elapsed_us = daemon_sys_time_us() - loop_start_us;
         if (!fast_loop && elapsed_us < target_loop_us) {
@@ -199,6 +204,7 @@ int main(int argc, char *argv[]) {
 
     daemon_log(LOG_LEVEL_INFO, "Shutting down OneFamily Daemon...");
     bt_driver_shutdown();
+    kbm_shutdown();
     usb_driver_shutdown();
     vpad_shutdown();
     daemon_log_close();

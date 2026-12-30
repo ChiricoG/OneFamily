@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include "../daemon/src/usb_driver.c"
 
+bool kbm_in_use(void) { return false; }
+bool kbm_uses_device(libusb_device *dev) { return false; }
+
 DaemonConfig g_daemon_config;
 PluginConfig g_config;
 static uint64_t now = 1000000;

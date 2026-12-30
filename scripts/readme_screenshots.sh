@@ -31,4 +31,5 @@ health_not_started 09_not_running
 controllers_dualsense 10_controllers
 ds4_all_users 11_dualshock4_tab
 diagnostics_problems 12_diagnostics
+kbm_test 13_mouse_keyboard
 LIST

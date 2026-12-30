@@ -52,7 +52,7 @@ static const Color COLOR_OFF         = { 78, 94, 118 };
 static const char* const ICON_FILES[] = {
     "settings", "tester", "dualsense", "remap", "info", "deadzone", "trigger", "swap", "vibration", "layout", "bell",
     "back", "touchpad", "lightbar", "color", "brightness", "effect", "target", "players", "speaker", "mute",
-    "bluetooth", "download", "ok", "fail", "refresh", "usb", "buttons", "offline", "prev", "next"
+    "bluetooth", "download", "ok", "fail", "refresh", "usb", "buttons", "offline", "prev", "next", "keyboard", "mouse"
 };
 static const char* const BUTTON_FILES[] = {
     "cross_blue", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "l3", "r3", "options", "share", "ps",
@@ -483,6 +483,12 @@ void UI::render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int sele
     } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::DUALSHOCK) {
         render_dualshock(scene, controllers);
         if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers);
+    } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::KBM) {
+        render_kbm(scene, controllers, tester.leaveFrames);
+        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers);
+    } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::KEYS) {
+        render_keys(scene, controllers, padData, tester.leaveFrames);
+        if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers);
     } else if (currentTabId == TAB_DIAGNOSTICS && diagnostics.log) {
         render_log(scene, diagnostics);
     } else if (currentTabId == TAB_DIAGNOSTICS) {
@@ -742,16 +748,17 @@ static std::string changes_text(int changes) {
 void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
     draw_page_title(scene, "Controllers", "Choose a controller to change its buttons or settings.", CONTENT_W);
 
-    const int listW = 860, cardH = 174;
+    const int listW = 860, cardH = 146, kbmH = CONTENT_H - 4 * (cardH + GAP);
     for (int i = 0; i < 4; i++) {
         int x = CONTENT_X, y = CONTENT_Y + i * (cardH + GAP), tx = x + PAD + 92, right = x + listW - PAD;
-        bool used = i < (int)view.cards.size(), selected = used && i == view.selected;
+        bool used = i < (int)view.cards.size(), selected = used && !view.kbmSelected && i == view.selected;
         draw_card(scene, x, y, listW, cardH, selected);
         draw_circle(scene, x + PAD + 32, y + cardH / 2, 32, used ? COLOR_BLUE : COLOR_WELL);
         if (!used) {
             draw_icon(scene, ICON_TESTER, x + PAD + 32, y + cardH / 2, COLOR_OFF);
-            draw_text(scene, "Free", fontCardTitle, tx, y + cardH / 2 - 15, 400, COLOR_TEXT_DIM);
-            draw_text(scene, "Connect a controller by USB, or a DualSense by Bluetooth.", fontCardDesc, tx, y + cardH / 2 + 17, 700, COLOR_TEXT_DIM);
+            bool taken = i == 3 && view.status.kbm.slot > 0;    // four players at most
+            draw_text(scene, taken ? "Not free" : "Free", fontCardTitle, tx, y + cardH / 2 - 15, 400, COLOR_TEXT_DIM);
+            draw_text(scene, taken ? "The mouse and the keyboard use this place." : "Connect a controller by USB, or a DualSense by Bluetooth.", fontCardDesc, tx, y + cardH / 2 + 17, 700, COLOR_TEXT_DIM);
             continue;
         }
         const PadCard& card = view.cards[i];
@@ -759,12 +766,12 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
         if (pad.slot > 0) draw_text_centered(scene, format("P%d", pad.player), fontCardTitle, x + PAD + 32, y + cardH / 2, 60, COLOR_WHITE);
         else draw_icon(scene, ICON_TESTER, x + PAD + 32, y + cardH / 2, COLOR_WHITE);
 
-        draw_text(scene, card.native ? "DualShock 4" : pad.name, fontCardTitle, tx, y + 40, 460, COLOR_WHITE);
-        draw_text(scene, card.native ? std::string("PS4 controller") : player_name(pad), fontCardDesc, tx, y + 72, 460, selected ? COLOR_TEXT : COLOR_TEXT_DIM);
+        draw_text(scene, card.native ? "DualShock 4" : pad.name, fontCardTitle, tx, y + 34, 460, COLOR_WHITE);
+        draw_text(scene, card.native ? std::string("PS4 controller") : player_name(pad), fontCardDesc, tx, y + 64, 460, selected ? COLOR_TEXT : COLOR_TEXT_DIM);
         if (!card.native) {
             const char* link = pad.bluetooth ? "Bluetooth" : "USB";
-            draw_text_right(scene, link, fontValue, right, y + 40, 200, COLOR_TEXT);
-            draw_icon(scene, pad.bluetooth ? ICON_BLUETOOTH : ICON_USB, right - scene->GetTextWidth(link, fontValue) - 28, y + 40, COLOR_BLUE_BRIGHT);
+            draw_text_right(scene, link, fontValue, right, y + 34, 200, COLOR_TEXT);
+            draw_icon(scene, pad.bluetooth ? ICON_BLUETOOTH : ICON_USB, right - scene->GetTextWidth(link, fontValue) - 28, y + 34, COLOR_BLUE_BRIGHT);
         }
 
         IconId icon = ICON_OK;
@@ -777,24 +784,65 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
         else if (pad.silent == 2) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Press a button to check it"; }
         else if (pad.slot == 0) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Waiting for a free player"; }
         else if (pad.is_dualsense() && !pad.extended) { icon = ICON_INFO; color = COLOR_YELLOW; text = "Working in Safe mode"; }
-        draw_icon(scene, icon, tx + 12, y + 126, color);
-        draw_text(scene, text, fontValue, tx + 38, y + 126, 420, color);
+        draw_icon(scene, icon, tx + 12, y + 108, color);
+        draw_text(scene, text, fontValue, tx + 38, y + 108, 420, color);
         if (pad.battery >= 0) {
-            draw_text_right(scene, battery_text(pad), fontCardDesc, right, y + 112, 260, COLOR_TEXT);
-            draw_bar(scene, right - 220, y + 134, 220, 10, pad.battery, battery_color(pad.battery));
+            draw_text_right(scene, battery_text(pad), fontCardDesc, right, y + 94, 260, COLOR_TEXT);
+            draw_bar(scene, right - 220, y + 116, 220, 10, pad.battery, battery_color(pad.battery));
         } else if (card.changes > 0) {
             draw_text_right(scene, card.changes == 1 ? std::string("1 button changed") : format("%d buttons changed", card.changes),
-                            fontCardDesc, right, y + 126, 260, COLOR_BLUE_BRIGHT);
+                            fontCardDesc, right, y + 108, 260, COLOR_BLUE_BRIGHT);
         }
+    }
+
+    const KbmStatus& kbm = view.status.kbm;
+    const bool kbmOn = view.kbm.cfg.enabled != 0, kbmFound = kbm.keyboard || kbm.mouse;
+    const char* found = kbm.keyboard && kbm.mouse ? "Mouse and keyboard connected" : kbm.keyboard ? "Only a keyboard connected" : kbm.mouse ? "Only a mouse connected" : "Not connected";
+    {
+        int x0 = CONTENT_X, y0 = CONTENT_Y + CONTENT_H - kbmH, cy = y0 + kbmH / 2;
+        draw_card(scene, x0, y0, listW, kbmH, view.kbmSelected);
+        draw_circle(scene, x0 + PAD + 32, cy, 28, kbm.slot > 0 ? COLOR_BLUE : COLOR_WELL);
+        if (kbm.slot > 0) draw_text_centered(scene, format("P%d", kbm.player), fontCardTitle, x0 + PAD + 32, cy, 50, COLOR_WHITE);
+        else draw_icon(scene, ICON_KEYBOARD, x0 + PAD + 32, cy, COLOR_TEXT);
+        draw_text(scene, "Mouse and keyboard", fontCardTitle, x0 + PAD + 92, cy - 15, 460, COLOR_WHITE);
+        draw_text(scene, found, fontCardDesc, x0 + PAD + 92, cy + 16, 460, view.kbmSelected ? COLOR_TEXT : COLOR_TEXT_DIM);
+        draw_text_right(scene, !kbmOn ? "Off" : kbm.paused ? "Paused" : kbm.slot > 0 ? "Working" : kbm.ready ? "Press a key" : kbm.failed ? "Not working" : kbmFound ? "Starting" : "On", fontValue, x0 + listW - PAD, cy, 200,
+                        !kbmOn ? COLOR_TEXT_DIM : kbm.paused || (kbm.slot == 0 && !kbm.ready) ? COLOR_YELLOW : COLOR_GREEN);
     }
 
     int x = CONTENT_X + listW + GAP, w = CONTENT_X + CONTENT_W - x, y = CONTENT_Y;
     const PadCard* current = view.current();
     Hint hints[6] = { { BTN_L1, BTN_R1, "Tabs", false } };
     int hintCount = 1;
-    if (view.cards.size() > 1) hints[hintCount++] = Hint{ BTN_ARROWS, BTN_NONE, "Choose", true };
+    if (!view.cards.empty()) hints[hintCount++] = Hint{ BTN_ARROWS, BTN_NONE, "Choose", true };
 
-    if (!current) {
+    if (view.kbmSelected) {
+        struct { const char* label; std::string value; Color color; } details[] = {
+            { "Use as a controller", kbmOn ? "On" : "Off", kbmOn ? COLOR_GREEN : COLOR_TEXT_DIM },
+            { "Player", kbm.slot > 0 ? format("%d", kbm.player) : std::string("None"), COLOR_WHITE },
+            { "Keys", changes_text(view.kbm.changes()), view.kbm.changes() ? COLOR_BLUE_BRIGHT : COLOR_WHITE },
+            { "Mouse speed", format("%d", view.kbm.cfg.speed), COLOR_WHITE }
+        };
+        int h = 104 + 4 * 52;
+        draw_card(scene, x, y, w, h);
+        draw_card_title(scene, ICON_MOUSE, "Mouse and keyboard", x, y, w);
+        for (int i = 0; i < 4; i++) {
+            int lineY = y + 94 + i * 52;
+            draw_text(scene, details[i].label, fontCardDesc, x + PAD, lineY, 250, COLOR_TEXT_DIM);
+            draw_text_right(scene, details[i].value, fontValue, x + w - PAD, lineY, 220, details[i].color);
+            if (i < 3) scene->DrawRectangle(x + PAD, lineY + 26, w - 2 * PAD, 1, COLOR_CARD_BORDER);
+        }
+        y += h + GAP;
+        h = CONTENT_Y + CONTENT_H - y;
+        draw_card(scene, x, y, w, h);
+        draw_card_title(scene, ICON_REMAP, "What you can do", x, y, w);
+        draw_button(scene, BTN_CROSS, x + PAD + 16, y + 98);
+        draw_text(scene, kbmOn ? "Open the settings" : "Open and turn it on", fontValue, x + PAD + 52, y + 85, w - 2 * PAD - 52, COLOR_WHITE);
+        draw_text(scene, "Keys, mouse speed, try the aim", fontFooter, x + PAD + 52, y + 111, w - 2 * PAD - 52, COLOR_TEXT_DIM);
+        draw_paragraph(scene, "Mouse and keyboard together are one player, as a DualShock 4, in games and in the PS4 menus.", fontCardDesc, x + PAD, y + 172, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_paragraph(scene, "By USB, also with one wireless receiver for both.", fontFooter, x + PAD, y + h - 64, w - 2 * PAD, 28, COLOR_YELLOW);
+        hints[hintCount++] = Hint{ BTN_CROSS, BTN_NONE, "Open", true };
+    } else if (!current) {
         draw_card(scene, x, y, w, CONTENT_H);
         draw_card_title(scene, ICON_INFO, "No controller", x, y, w);
         draw_paragraph(scene, health.state == HEALTH_RUNNING ? "The controllers that OneFamily uses are shown here as soon as you connect them." :
@@ -966,6 +1014,32 @@ void UI::render_dialog(Scene2D* scene, const ControllersView& view) {
     int w = 820, h = 400, cx = 960, x = cx - w / 2, y = 540 - h / 2;
     int percent = view.dialogFrames * 100 / view.dialogTotal, seconds = (view.dialogFrames + 59) / 60;
     draw_panel(scene, x, y, w, h, 18, COLOR_CARD, COLOR_BLUE_BRIGHT, 2);
+    if (view.dialog == ControllersView::ASSIGN && view.page == ControllersView::KEYS) {
+        char now[24];
+        of_kbm_key_text(view.kbm.cfg.key[view.kbm.row], 1, now);
+        draw_icon(scene, ICON_KEYBOARD, cx, y + 66, COLOR_BLUE_BRIGHT);
+        draw_text_centered(scene, std::string("Press the key for ") + OF_KBM_ACTIONS[view.kbm.row].title, fontTitle, cx, y + 128, w - 60, COLOR_WHITE);
+        draw_text_centered(scene, "A key, a mouse button or the wheel. It does not control the app.", fontCardDesc, cx, y + 186, w - 60, COLOR_TEXT);
+        draw_bar(scene, x + 120, y + 226, w - 240, 10, percent, COLOR_BLUE_BRIGHT);
+        draw_text_centered(scene, format(seconds == 1 ? "Closes in %d second, nothing changes" : "Closes in %d seconds, nothing changes", seconds),
+                           fontFooter, cx, y + 262, w - 80, COLOR_TEXT_DIM);
+        draw_text_centered(scene, std::string("Now: ") + now, fontValue, cx, y + 306, w - 80, COLOR_TEXT);
+        draw_button(scene, BTN_CIRCLE, cx - 110, y + 356);
+        draw_text(scene, "Cancel, on a controller", fontFooter, cx - 82, y + 356, 260, COLOR_TEXT_DIM);
+        return;
+    }
+    if (view.dialog == ControllersView::TURN_ON && view.page == ControllersView::KBM) {
+        draw_icon(scene, ICON_KEYBOARD, cx, y + 66, COLOR_BLUE_BRIGHT);
+        draw_text_centered(scene, "Turn on mouse and keyboard?", fontTitle, cx, y + 128, w - 80, COLOR_WHITE);
+        draw_text_centered(scene, "They become a controller, and the PS4 cannot use them to type.", fontCardDesc, cx, y + 182, w - 60, COLOR_TEXT);
+        draw_text_centered(scene, "To type again: turn this off, then plug them in again.", fontCardDesc, cx, y + 212, w - 60, COLOR_TEXT);
+        draw_text_centered(scene, "Leave it off for games with their own mouse support.", fontCardDesc, cx, y + 256, w - 60, COLOR_YELLOW);
+        draw_button(scene, BTN_CROSS, cx - 160, y + 334);
+        draw_text(scene, "Turn on", fontValue, cx - 132, y + 334, 120, COLOR_WHITE);
+        draw_button(scene, BTN_CIRCLE, cx + 40, y + 334);
+        draw_text(scene, "Not now", fontValue, cx + 68, y + 334, 160, COLOR_WHITE);
+        return;
+    }
     if (view.dialog == ControllersView::ASSIGN) {
         draw_icon(scene, ICON_REMAP, cx, y + 66, COLOR_BLUE_BRIGHT);
         draw_text_centered(scene, std::string("Press the button for ") + ButtonProfile::ACTIONS[view.row].display_name, fontTitle, cx, y + 128, w - 60, COLOR_WHITE);
@@ -1058,6 +1132,153 @@ void UI::render_dualshock(Scene2D* scene, const ControllersView& view) {
     if (own) hints[count++] = Hint{ BTN_SQUARE, BTN_NONE, "Same as All users", false };
     hints[count++] = Hint{ BTN_CIRCLE, BTN_NONE, "Back", true };
     draw_footer(scene, ICON_TESTER, view.ds4.enabled ? "On in games" : "Off", "Settings follow the PS4 user, not the controller", view.ds4.enabled ? COLOR_GREEN : COLOR_TEXT_DIM, hints, count);
+}
+
+// =============================================================================
+// Mouse and keyboard
+// =============================================================================
+void UI::render_kbm(Scene2D* scene, const ControllersView& view, int leaveFrames) {
+    const KbmView& k = view.kbm;
+    const OfKbmConfig& c = k.cfg;
+    const KbmStatus& status = view.status.kbm;
+    static const char* const SMOOTHING[4] = { "Off", "Low", "Medium", "High" };
+    draw_page_title(scene, "Mouse and keyboard", "Together they are one DualShock 4, in games and in menus.", CONTENT_W - TEST_CARD_W - PAD);
+    draw_test_mode(scene, view.testMode, leaveFrames, "Press R3 to try the aim");
+
+    const SettingRow rows[] = {
+        { ICON_KEYBOARD, "Use as a Controller", "The PS4 stops using them to type.", c.enabled ? "On" : "Off", true, true, NULL, -1 },
+        { ICON_REMAP, "Keys", "What every key and mouse button does.", changes_text(k.changes()), false, true, NULL, -1 },
+        { ICON_MOUSE, "Mouse Speed", "How far the camera turns.", format("%d", c.speed), c.speed > 1, c.speed < 20, NULL, c.speed * 5 },
+        { ICON_TARGET, "Speed While Aiming", "Used while L2 is pressed.", format("%d%%", c.aim), c.aim > 25, c.aim < 100, NULL, c.aim },
+        { ICON_SWAP, "Up and Down", "Which way the mouse moves the camera.", c.invert ? "Inverted" : "Normal", true, true, NULL, -1 },
+        { ICON_DEADZONE, "Deadzone of the Game", "Raise it if slow movements do nothing.", format("%d%%", c.deadzone), c.deadzone > 0, c.deadzone < 40, NULL, -1 },
+        { ICON_EFFECT, "Smoothing", "Softer, but later. Low suits 30 fps.", SMOOTHING[c.smoothing & 3], c.smoothing > 0, c.smoothing < 3, NULL, -1 },
+        { ICON_TRIGGER, "Aim Key (L2)", "Hold it, or press it once.", c.aim_toggle ? "Press once" : "Hold", true, true, NULL, -1 }
+    };
+    const int listW = 860;
+    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), view.testMode ? -1 : k.card, CONTENT_X, listW, 84, 330);
+
+    // Try the aim: 60 degrees wide
+    int x = CONTENT_X + listW + GAP, w = CONTENT_X + CONTENT_W - x, y = CONTENT_Y, h = 454;
+    if (view.testMode) draw_panel(scene, x, y, w, h, 14, COLOR_CARD, COLOR_GREEN, 2);
+    else draw_card(scene, x, y, w, h);
+    draw_card_title(scene, ICON_TARGET, "Try the aim", x, y, w);
+    if (view.testMode || k.hits > 0) draw_text_right(scene, k.hits == 1 ? std::string("1 hit") : format("%d hits", k.hits), fontValue, x + w - PAD, y + 36, 120, COLOR_GREEN);
+    const int vx = x + PAD, vy = y + 72, vw = w - 2 * PAD, vh = 296, mx = vx + vw / 2, my = vy + vh / 2;
+    const float scale = vw / 60.0f;
+    scene->DrawRectangle(vx, vy, vw, vh, Color{ 8, 14, 26 });
+    for (int d = (int)floorf((k.yaw - 30) / 10) * 10; d <= k.yaw + 30; d += 10) {
+        int gx = mx + (int)((d - k.yaw) * scale);
+        if (gx >= vx && gx < vx + vw) scene->DrawRectangle(gx, vy, 1, vh, COLOR_CARD_BORDER);
+    }
+    for (int d = -60; d <= 60; d += 10) {
+        int gy = my + (int)((d - k.pitch) * scale);
+        if (gy >= vy && gy < vy + vh) scene->DrawRectangle(vx, gy, vw, d == 0 ? 3 : 1, d == 0 ? COLOR_OFF : COLOR_CARD_BORDER);
+    }
+    int tx = mx + (int)((k.targetYaw - k.yaw) * scale), ty = my + (int)((k.targetPitch - k.pitch) * scale);
+    bool visible = tx > vx + 20 && tx < vx + vw - 20 && ty > vy + 20 && ty < vy + vh - 20;
+    if (visible) {
+        draw_circle(scene, tx, ty, 17, COLOR_BLUE);
+        draw_circle(scene, tx, ty, 9, COLOR_WHITE);
+    } else if (view.testMode) { // it is outside the picture: show where
+        draw_circle(scene, tx < vx + 20 ? vx + 12 : tx > vx + vw - 20 ? vx + vw - 12 : tx, ty < vy + 20 ? vy + 12 : ty > vy + vh - 20 ? vy + vh - 12 : ty, 7, COLOR_BLUE_BRIGHT);
+    }
+    Color cross = k.hitFrames > 0 ? COLOR_GREEN : k.firing ? COLOR_YELLOW : COLOR_WHITE;
+    scene->DrawRectangle(mx - 16, my - 1, 11, 3, cross); scene->DrawRectangle(mx + 6, my - 1, 11, 3, cross);
+    scene->DrawRectangle(mx - 1, my - 16, 3, 11, cross); scene->DrawRectangle(mx - 1, my + 6, 3, 11, cross);
+    draw_text(scene, view.testMode ? "Aim at the blue circle and press the key of R2." : "Set the speed until this feels right.", fontFooter, x + PAD, y + h - 58, w - 2 * PAD, COLOR_TEXT);
+    draw_text(scene, "Every game turns at its own speed.", fontFooter, x + PAD, y + h - 30, w - 2 * PAD, COLOR_TEXT_DIM);
+
+    y += h + GAP; h = CONTENT_Y + CONTENT_H - y;
+    draw_card(scene, x, y, w, h);
+    bool any = status.keyboard || status.mouse;
+    std::string title = !c.enabled ? std::string("Off") : status.paused ? std::string("Paused") : status.slot > 0 ? format("On, Player %d", status.player) :
+                        status.ready ? std::string("Ready") : status.failed ? std::string("Not working") : any ? std::string("Starting") : std::string("Waiting");
+    draw_card_title(scene, c.enabled && (status.slot > 0 || status.ready) && !status.paused ? ICON_OK : ICON_INFO, title, x, y, w);
+    char pause[24], drive[24];
+    of_kbm_key_text(c.key[KBM_PAUSE], 1, pause);
+    of_kbm_key_text(c.key[KBM_DRIVE], 1, drive);
+    std::string text = !c.enabled ? (any ? "They are connected, but the PS4 uses them. Turn this on to play with them." : "Connect a mouse and a keyboard by USB, then turn this on.") :
+                       status.paused ? std::string("Nothing they do reaches the game. ") + (c.key[KBM_PAUSE] ? std::string("Press ") + pause + " to go on." : std::string()) :
+                       status.slot == 0 ? (status.ready ? "Press a key or click to join. The PS4 asks who uses this controller." :
+                                           status.failed ? "The PS4 does not release them. Unplug them, then plug them in again." :
+                                           any ? "This takes a few seconds." : "Connect a mouse and a keyboard by USB.") :
+                       status.driving ? std::string("Driving mode: forward is R2, back is L2.") + (c.key[KBM_DRIVE] ? std::string(" ") + drive + " leaves it." : std::string()) :
+                       !status.mouse ? "Only the keyboard is connected." : !status.keyboard ? "Only the mouse is connected." :
+                       c.key[KBM_PAUSE] ? std::string(pause) + " pauses them at any time." : std::string("Mouse and keyboard work.");
+    draw_paragraph(scene, text, fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+    draw_paragraph(scene, c.enabled ? "To type on the PS4 again: turn this off, then plug them in again." : "Leave it off for games with their own mouse support.",
+                   fontFooter, x + PAD, y + h - 92, w - 2 * PAD, 28, COLOR_YELLOW);
+
+    if (view.testMode) {
+        const Hint hints[] = { { BTN_R3, BTN_NONE, "Hold to leave test mode", true } };
+        draw_footer(scene, ICON_MOUSE, "Test mode", "Mouse, keyboard and controllers do not control the app", COLOR_GREEN, hints, 1);
+        return;
+    }
+    Hint hints[3] = { { BTN_ARROWS, BTN_NONE, "Change", true } };
+    int count = 1;
+    if (k.card == 1) hints[count++] = Hint{ BTN_CROSS, BTN_NONE, "Open", true };
+    hints[count++] = Hint{ BTN_CIRCLE, BTN_NONE, "Back", true };
+    draw_footer(scene, ICON_KEYBOARD, "Changes are saved at once", "You do not need to restart the game", COLOR_TEXT_DIM, hints, count);
+}
+
+void UI::render_keys(Scene2D* scene, const ControllersView& view, const OrbisPadData& padData, int leaveFrames) {
+    const KbmView& k = view.kbm;
+    const KbmStatus& status = view.status.kbm;
+    draw_page_title(scene, "Keys", "One key or mouse button for every action.", CONTENT_W - TEST_CARD_W - PAD);
+    draw_test_mode(scene, view.testMode, leaveFrames, "Press R3 to try the keys");
+
+    int cy = CONTENT_Y + 26, changes = k.changes();
+    draw_card(scene, CONTENT_X, CONTENT_Y, CONTENT_W, 52);
+    draw_icon(scene, ICON_KEYBOARD, CONTENT_X + PAD + 16, cy, COLOR_BLUE_BRIGHT);
+    draw_text(scene, std::string("Mouse and keyboard   \xE2\x80\xA2   ") + (status.slot > 0 ? format("Player %d", status.player) : !k.cfg.enabled ? std::string("Off") : status.ready ? std::string("Ready") : std::string("Not connected")),
+              fontValue, CONTENT_X + PAD + 48, cy, 900, COLOR_WHITE);
+    draw_text_right(scene, changes == 0 ? std::string("Default keys") : changes == 1 ? std::string("1 key changed") : format("%d keys changed", changes),
+                    fontCardDesc, CONTENT_X + CONTENT_W - PAD, cy, 360, changes ? COLOR_BLUE_BRIGHT : COLOR_TEXT_DIM);
+
+    static const ButtonId ICONS[KBM_ACTIONS] = {
+        BTN_NONE, BTN_NONE, BTN_NONE, BTN_NONE, BTN_NONE, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT,
+        BTN_CROSS, BTN_CIRCLE, BTN_SQUARE, BTN_TRIANGLE, BTN_L1, BTN_R1, BTN_L2, BTN_R2, BTN_L3,
+        BTN_R3, BTN_OPTIONS, BTN_TOUCHPAD, BTN_SHARE, BTN_PS, BTN_NONE, BTN_NONE
+    };
+    const int rows = 9, colW = (CONTENT_W - 2 * GAP) / 3, rowGap = 8, gridY = CONTENT_Y + 52 + GAP, valueW = 176;
+    const int rowH = (CONTENT_Y + CONTENT_H - gridY - (rows - 1) * rowGap) / rows;
+    int lx = (int)padData.leftStick.x - 128, ly = (int)padData.leftStick.y - 128;
+    for (int i = 0; i < KBM_ACTIONS; i++) {
+        int x = CONTENT_X + (i / rows) * (colW + GAP), y = gridY + (i % rows) * (rowH + rowGap), my = y + rowH / 2;
+        bool selected = !view.testMode && k.row == i;
+        bool pressed = view.testMode && ((padData.buttons & OF_KBM_ACTIONS[i].bit) || (i == KBM_FORWARD && ly < -40) || (i == KBM_BACK && ly > 40) ||
+                       (i == KBM_LEFT && lx < -40) || (i == KBM_RIGHT && lx > 40) || (i == KBM_DRIVE && status.driving) || (i == KBM_PAUSE && status.paused));
+        if (pressed) draw_panel(scene, x, y, colW, rowH, 14, COLOR_GREEN_CARD, COLOR_GREEN, 2);
+        else draw_card(scene, x, y, colW, rowH, selected);
+        int textX = x + PAD;
+        if (ICONS[i] != BTN_NONE) {
+            draw_button(scene, ICONS[i], x + PAD + 33, my);
+            textX += 84;
+        }
+        int vx = x + colW - 14 - valueW;
+        draw_text(scene, OF_KBM_ACTIONS[i].title, fontCardTitle, textX, my, vx - textX - 20, COLOR_WHITE);
+        char key[24];
+        of_kbm_key_text(k.cfg.key[i], 1, key);
+        draw_panel(scene, vx, my - 21, valueW, 42, 10, selected ? Color{ 10, 28, 58 } : COLOR_WELL, COLOR_BLUE, selected ? 1 : 0);
+        draw_text_centered(scene, key, fontValue, vx + valueW / 2, my, valueW - 16, k.cfg.key[i] ? selected ? COLOR_WHITE : COLOR_TEXT : COLOR_TEXT_DIM);
+        if (k.cfg.key[i] != OF_KBM_ACTIONS[i].key) draw_circle(scene, vx - 12, my, 5, COLOR_BLUE_BRIGHT);
+    }
+    // The free place of the grid
+    int fx = CONTENT_X + 2 * (colW + GAP), fy = gridY + 7 * (rowH + rowGap);
+    draw_icon(scene, ICON_MOUSE, fx + PAD + 16, fy + 40, COLOR_BLUE_BRIGHT);
+    draw_paragraph(scene, "The mouse moves the right stick. Side buttons and the wheel can be used too.", fontFooter, fx + PAD + 48, fy + 26, colW - 2 * PAD - 48, 28, COLOR_TEXT_DIM);
+
+    if (view.testMode) {
+        const Hint hints[] = { { BTN_R3, BTN_NONE, "Hold to leave test mode", true } };
+        draw_footer(scene, ICON_KEYBOARD, "Test mode", "Press the keys to see what they do", COLOR_GREEN, hints, 1);
+        return;
+    }
+    const Hint hints[] = {
+        { BTN_CROSS, BTN_NONE, "Assign", true }, { BTN_ARROWS, BTN_NONE, "Choose", false }, { BTN_TRIANGLE, BTN_NONE, "No key", false },
+        { BTN_SQUARE, BTN_NONE, "Defaults", false }, { BTN_CIRCLE, BTN_NONE, "Back", true }
+    };
+    draw_footer(scene, ICON_REMAP, "Press Cross to assign", "Then press the key you want", COLOR_TEXT_DIM, hints, 5);
 }
 
 // =============================================================================

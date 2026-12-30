@@ -51,6 +51,7 @@ void daemon_kernel_init() {} void daemon_log(int, const char*, ...) {} void daem
 void daemon_notify(const char*, ...) {}
 int bt_driver_init() { return 0; } int bt_driver_poll_step() { return 0; } bool bt_driver_audio_active() { return false; } void bt_driver_refresh_settings() {} void bt_driver_shutdown() {}
 int usb_driver_init() { return 0; } int usb_driver_poll_step() { return 0; } void usb_driver_shutdown() {}
+void kbm_poll() {} void kbm_reload() {} void kbm_shutdown() {} bool kbm_in_use() { return false; }
 bool usb_driver_has_high_polling() { return false; } bool usb_driver_reload_hid_profiles() { return false; }
 void usb_driver_reload_remap() {}
 static char s_vibes[256]; // what the motors get: "pad:large,small "
