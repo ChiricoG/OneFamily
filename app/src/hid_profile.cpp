@@ -180,6 +180,7 @@ bool HidStatus::read(HidStatus& out) {
                 else if (k == "fw_bcd") st.fw_bcd = (uint32_t)n;
                 else if (k == "experimental_extended") st.experimental_extended = n;
                 else if (k == "bluetooth_ready") st.bluetooth_ready = n;
+                else if (k == "bluetooth_search") st.bluetooth_search = n;
                 else if (k == "extended_verified") st.extended_verified = n;
                 else if (k == "pairing_fix") st.pairing_fix = n;
                 else if (k == "guide_action") st.guide_action = n;

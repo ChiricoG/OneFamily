@@ -82,6 +82,7 @@ typedef struct {
     int                 dualsense_speaker_volume; // 0..100 (Default: 80)
     int                 dualsense_game_audio;     // 1 = game sound on the controller speaker, FW 9.00 with the GoldHEN plugin (Issue #154). Default 0
     int                 dualsense_pairing_fix;    // 1 = automatic pairing fix on FW 9.00 (default), 0 = off
+    int                 dualsense_search;         // 1 = on firmwares without a table, search the places that accept the DualSense (default), 0 = off
 } PluginConfig;
 
 // Global configuration instance

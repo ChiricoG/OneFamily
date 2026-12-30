@@ -1,0 +1,249 @@
+// Linux host test for the search of the allowlist on firmwares without a table: on an example kernel it finds the known
+// places of every table, only them, and nothing is written to the kernel in any other case. Also the crash guard. It
+// cannot tell if a kernel below 9.00 has these places: nobody has seen them.
+#include <assert.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "../daemon/src/bt_driver.c"
+
+DaemonConfig g_daemon_config;
+PluginConfig g_config;
+static uint64_t now = 1000000;
+static bool readonly_disk;
+static int synced, notified;
+static char last_note[256];
+static char all_log[1 << 16];
+
+void daemon_log(int l, const char *f, ...) { char t[512]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); assert(strlen(all_log) + strlen(t) + 2 < sizeof all_log); strcat(strcat(all_log, t), "\n"); if (getenv("VERBOSE")) puts(t); }
+void app_link_input(int slot, uint32_t pressed) {}
+void daemon_notify(const char *f, ...) { va_list a; va_start(a, f); vsnprintf(last_note, sizeof last_note, f, a); va_end(a); notified++; }
+uint64_t daemon_sys_time_us(void) { return now; }
+int daemon_sys_mkdir(const char *p, int m) { return 0; }
+
+// A few small files, and /dev/bt that accepts everything
+static struct { char name[64], text[64]; int size; } files[8];
+static int bt_opens, opened;
+static int file(const char *p) { for (int i = 0; i < 8; i++) if (files[i].name[0] && !strcmp(files[i].name, p)) return i; return -1; }
+static bool exists(const char *n) { char p[64]; snprintf(p, sizeof p, "/data/onefamily/bluetooth.%s", n); return file(p) >= 0; }
+int daemon_sys_unlink(const char *p) { int i = file(p); if (i >= 0) files[i].name[0] = 0; return 0; }
+int daemon_sys_open(const char *p, int flags, int mode) {
+    if (!strcmp(p, "/dev/bt")) { bt_opens++; return 3; }
+    int i = file(p);
+    if (flags & 0x0200) {
+        if (readonly_disk) return -1;
+        if (i < 0) for (i = 0; files[i].name[0]; i++) assert(i < 7);
+        snprintf(files[i].name, sizeof files[i].name, "%s", p); files[i].size = 0;
+    }
+    return i < 0 ? -1 : 10 + (opened = i);
+}
+int daemon_sys_close(int fd) { return 0; }
+int daemon_sys_write(int fd, const void *b, size_t n) { if (fd >= 10) { assert(n < 64); memcpy(files[fd - 10].text, b, n); files[fd - 10].size = (int)n; synced = 0; } return (int)n; }
+int daemon_sys_read(int fd, void *b, size_t n) { if (fd < 10) return -35; memcpy(b, files[fd - 10].text, files[fd - 10].size); return files[fd - 10].size; }
+void usb_driver_load_remap_for_bt(void) {}
+void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t pid) {}
+long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { return 0; }
+int daemon_kernel_get_handle(void) { return 1; }
+int daemon_kernel_load_start_module(const char *p, int *h) { return -1; }
+int daemon_sys_load_prx(const char *p, int *h) { return -1; }
+static int sw_version(void *p) { ((uint32_t *)p)[9] = s_current_fw_bcd << 16; return 0; }
+int daemon_sys_dlsym(int h, const char *n, void **o) { *o = sw_version; return 0; }
+int vpad_ensure_subsystem(void) { return 0; }
+int vpad_get_assigned_slot_num(int s) { return 1; }
+void vpad_reactivate_slot(int s) {}
+int vpad_slot_open_dev(VPadSource s, uint64_t k, int *slot) { return -1; }
+int vpad_send_data_slot(int s, const OrbisPadData *d) { return 0; }
+void vpad_slot_close(int s) {}
+int32_t vpad_get_slot_user_id(int s) { return -1; }
+
+
+
+#define TEXT 0xA3C010u // not a multiple of a block
+static uint8_t kernel[TEXT];
+static int entries, reads, patches, registers;
+static uint32_t bad_block;
+static long entry_rc, register_rc;
+static bool crash; // the console stops when the kernel is changed
+
+static uint32_t get32(uint32_t at) { uint32_t v; memcpy(&v, kernel + at, 4); return v; }
+static void put32(uint32_t at, uint32_t v) { memcpy(kernel + at, &v, 4); }
+
+long daemon_syscall(long n, ...) {
+    va_list v; va_start(v, n); long a = va_arg(v, long), b = va_arg(v, long), c = va_arg(v, long); va_end(v);
+    if (n == SYS_SYNC) { synced++; return 0; }
+    if (n == SYS_KQUEUE) return 4;
+    if (n == SYS_IOCTL) { registers++; return register_rc; }
+    if (n != SYS_KEXEC) return 0;
+    // Until the console has survived it once, the guard is on disk before the kernel is touched in any way
+    assert((exists("pending") && synced) || exists("ok") || allowlist_has_table(s_current_fw_bcd));
+    if (a == (long)patch_allowlist) {
+        struct PatchRequest *r = (struct PatchRequest *)b;
+        if (allowlist_has_table(r->fw_version)) return 0;
+        assert(r->is_dynamic && r->pair_count == 5);
+        patches++;
+        if (crash) return 5;
+        for (int i = 0; i < 10; i++) {
+            uint32_t old = i & 1 ? 0x1000 : 0x044F, new = i & 1 ? 0x0CE6 : 0x054C, now = get32(r->discovered_offsets[i]);
+            assert(now == old || now == new); // the kernel side checks the same
+            put32(r->discovered_offsets[i], r->restore ? old : new);
+        }
+        return 0;
+    }
+    if (a == (long)read_bthid_context) { assert(s_current_fw_bcd >= 0x0900); return 2; }
+    if (a == (long)read_code_chunk) { assert(s_current_fw_bcd >= 0x0900); reads++; return copy_code_chunk(kernel, (struct CodeReadRequest *)b); }
+    assert(s_current_fw_bcd < 0x0900);
+    struct KernelReadRequest *r = (struct KernelReadRequest *)b;
+    if (a == (long)read_kernel_entry) {
+        entries++;
+        if (entry_rc) return entry_rc;
+        assert(r->copyout_off && r->copyout_off + sizeof r->entry <= TEXT);
+        memcpy(r->magic, kernel, 4);
+        memcpy(r->entry, kernel + r->copyout_off, sizeof r->entry);
+        return 0;
+    }
+    assert(a == (long)read_kernel_chunk && entries); // no other function of the kernel, ever
+    reads++;
+    assert(r->size <= SEARCH_CHUNK && (uint64_t)r->offset + r->size <= TEXT);
+    if (bad_block && r->offset == bad_block) return 14;
+    memcpy(r->data, kernel + r->offset, r->size);
+    return 0;
+}
+
+static void cmp(uint32_t at, uint32_t v) { kernel[at - 2] = 0x81; kernel[at - 1] = 0xF9; put32(at, v); }
+static void segment(int i, uint32_t type, uint32_t flags, uint64_t address, uint64_t size) {
+    uint8_t *p = kernel + 0x40 + i * 0x38;
+    memcpy(p, &type, 4); memcpy(p + 4, &flags, 4); memcpy(p + 0x10, &address, 8); memcpy(p + 0x28, &size, 8);
+}
+static void fresh(uint32_t fw) {
+    memset(kernel, 0x90, sizeof kernel);
+    memset(kernel, 0, 0x400);
+    memcpy(kernel, "\x7F" "ELF\x02\x01\x01", 7);
+    kernel[0x20] = 0x40; kernel[0x36] = 0x38; kernel[0x38] = 3;
+    segment(0, 6, 4, 0xFFFFFFFF82200040ULL, 0xA8);
+    segment(1, 1, 5, 0xFFFFFFFF82200000ULL, TEXT);
+    segment(2, 1, 6, 0xFFFFFFFF82200000ULL + 0xC00000, 0x1000000);
+    for (uint32_t at = 0x8000; at + 0x8000 < TEXT; at += 0x2B35) cmp(at, 0x1000); // page sizes are everywhere
+    cmp(0x59C869, 0x044F); cmp(0x59C8C0, 0x1000);                                  // the isolated one of FW 12.00 and later
+    if (copyout_offset(fw)) memcpy(kernel + copyout_offset(fw), "\x55\x48\x89\xE5\x65\x48\x8B\x04\x25\x20\x00\x00\x00", 13);
+    s_current_fw_bcd = fw; entry_rc = register_rc = 0; bad_block = 0; crash = false; readonly_disk = false;
+}
+static uint32_t want[10];
+static void group(uint32_t base, int shift, int products) { // next to the comparisons with the DualShock 4
+    memset(kernel + base - 0x40, 0x90, 0x5700); // no page sizes in between
+    for (int i = 0; i < 5; ++i) {
+        want[2 * i] = base + s_known_vid_steps[i] + (i > 1 ? shift : 0);
+        want[2 * i + 1] = want[2 * i] + s_known_pid_steps[i];
+        memset(kernel + want[2 * i] - 0x30, 0x90, 0x60);
+        cmp(want[2 * i] - 0x1C, 0x054C); cmp(want[2 * i] - 0x12, 0x05C4); cmp(want[2 * i], 0x044F); cmp(want[2 * i] + 0xB, 0x06F8);
+        if (i < products) cmp(want[2 * i + 1], 0x1000);
+    }
+}
+static int boot(void) { // the console starts, and OneFamily with it. -1 = Bluetooth is off
+    all_log[0] = 0; last_note[0] = 0; synced = notified = entries = reads = patches = registers = bt_opens = 0;
+    s_search_state = SEARCH_NOT_USED; s_search_done = false; s_search_guard_us = 0; s_bt_fd = s_bt_queue = -1; s_bt_running = s_bt_registered = false;
+    memset(s_search_places, 0, sizeof s_search_places);
+    int rc = bt_driver_init();
+    if (rc == -1) assert(!patches && !bt_opens && !registers);
+    return rc;
+}
+static void wait30(void) { now += 31000000; search_guard_poll(now); }
+static void clean(void) { memset(files, 0, sizeof files); }
+static bool has(const char *t) { return strstr(all_log, t) != NULL; }
+static void refused(int state) { // not even one byte of the kernel changes
+    static uint8_t before[TEXT];
+    memcpy(before, kernel, TEXT);
+    clean();
+    assert(boot() == -1 && s_search_state == state && !memcmp(before, kernel, TEXT));
+    assert(!exists("pending"));
+    int first = reads; // the same answer at the next start, without the guard
+    assert(boot() == -1 && s_search_state == state && reads == first);
+}
+static void accepted(void) {
+    clean();
+    assert(boot() == 0 && s_search_state == SEARCH_FOUND && patches == 1 && registers);
+    assert(!memcmp(s_search_places, want, sizeof want) && s_discovered_lock == 0);
+    for (int i = 0; i < 10; ++i) assert(get32(want[i]) == (i & 1 ? 0x0CE6 : 0x054C));
+}
+
+int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    static const struct { uint32_t fw, first; int shift; } tables[] = { // the first place of each table
+        { 0x0900, 0x5A5E56, 0x10 }, { 0x1100, 0x5A4206, 0 }, { 0x1250, 0x5B0DA6, 0 }, { 0x1302, 0x5B0DD6, 0 },
+        { 0x1350, 0x5B1216, 0 }, { 0x1352, 0x5B1616, 0 }, { 0x1400, 0x5B18C6, 0 }, { 0x1402, 0x5B1D46, 0 } };
+    static const uint32_t places_900[10] = { 0x5A5E56, 0x5A5E86, 0x5A66C6, 0x5A66F9, 0x5AA498, 0x5AB08A, 0x5AA84D, 0x5AAD2E, 0x5AA8CB, 0x5AADBE };
+    static const uint32_t places_1402[10] = { 0x5B1D46, 0x5B1D76, 0x5B25B6, 0x5B25E9, 0x5B6378, 0x5B6F6A, 0x5B672D, 0x5B6C0E, 0x5B67AB, 0x5B6C9E };
+    static const uint32_t old[] = { 0x500, 0x505, 0x550, 0x553, 0x555, 0x620, 0x650, 0x672, 0x702, 0x755, 0x803, 0x852 };
+    g_daemon_config.dualsense_search = 1;
+
+    for (unsigned t = 0; t < 8; ++t) { // every known layout, on a firmware without a table and below 9.00
+        assert(allowlist_has_table(tables[t].fw));
+        for (int below = 0; below < 2; ++below) {
+            fresh(below ? 0x0672 : 0x1001); group(tables[t].first, tables[t].shift, 5);
+            if (t == 0) assert(!memcmp(want, places_900, sizeof want));
+            if (t == 7) assert(!memcmp(want, places_1402, sizeof want));
+            accepted();
+        }
+    }
+    for (unsigned f = 0; f < sizeof old / sizeof *old; ++f) { // anywhere in the code
+        fresh(old[f]); group(0x4A0000 + f * 0x51237, f & 1 ? 0x10 : -0x20, 5); accepted();
+    }
+    for (int d = 0; d < 12; ++d) { fresh(0x505); group(0x4A4000 - d, 0, 5); accepted(); } // across two blocks
+
+    // Started again without a restart: the places already hold the DualSense, beside the other comparisons with Sony
+    fresh(0x505); group(0x5A5E56, 0x10, 5); accepted(); wait30();
+    assert(boot() == 0 && has("already changed") && !memcmp(s_search_places, want, sizeof want));
+    fresh(0x1001); group(0x5A5E56, 0x10, 5); accepted(); wait30();
+    assert(boot() == 0 && has("already changed") && !memcmp(s_search_places, want, sizeof want));
+    bt_driver_shutdown(); // the kernel is as before
+    for (int i = 0; i < 10; ++i) assert(get32(want[i]) == (i & 1 ? 0x1000 : 0x044F));
+    assert(!exists("pending"));
+
+    fresh(0x505); refused(SEARCH_MISSING); assert(has("not found") && has("044F=0x59C869"));
+    fresh(0x1001); refused(SEARCH_MISSING);
+    fresh(0x505); group(0x5A0000, 0x200, 5); refused(SEARCH_MISSING);
+    for (int p = 0; p < 5; ++p) { fresh(0x505); group(0x5A0000, 0, p); refused(SEARCH_MISSING); }
+    fresh(0x505); group(0x5A0000, 0, 5); group(0x6A0000, 0, 5); refused(SEARCH_MISSING); assert(has("more than one group"));
+    fresh(0x505); group(0x5A0000, 0, 5); // two products, and neither where it should be
+    memset(kernel + want[3] - 2, 0x90, 6); cmp(want[3] - 0x20, 0x1000); cmp(want[3] + 0x18, 0x1000); refused(SEARCH_MISSING);
+    fresh(0x1001); group(0x4A0000, 0, 5); refused(SEARCH_MISSING); // from 9.00 on only the usual part is read
+    fresh(0x505); for (int i = 0; i < 80; ++i) cmp(0x700000 + i * 0x1000, 0x044F); group(0x5A0000, 0, 5); refused(SEARCH_MISSING); assert(has("too many"));
+    fresh(0x505); group(0x5A0000, 0, 5); bad_block = 0x700000; accepted(); assert(has("1 blocks could not be read"));
+
+    fresh(0x505); group(0x5A0000, 0, 5); kernel[copyout_offset(0x505) + 4] = 0x66; refused(SEARCH_UNKNOWN);
+    assert(reads == 0 && entries == 1 && has("not recognized") && has("copyout code 554889E5"));
+    fresh(0x505); kernel[1] = 'X'; refused(SEARCH_UNKNOWN); assert(reads == 0);
+    fresh(0x505); entry_rc = 22; refused(SEARCH_UNKNOWN); assert(reads == 0 && has("rc=22"));
+    fresh(0x505); segment(1, 1, 5, 0xFFFFFFFF82200000ULL, 0x90000000ULL); refused(SEARCH_UNKNOWN); assert(reads == 1);
+    fresh(0x505); kernel[0x38] = 200; refused(SEARCH_UNKNOWN); assert(reads == 1);
+    fresh(0x505); segment(1, 1, 5, 0xFFFFFFFF82201000ULL, TEXT); segment(2, 1, 6, 0xFFFFFFFF82200000ULL, 0x1000); refused(SEARCH_UNKNOWN);
+    fresh(0x871); refused(SEARCH_UNKNOWN); assert(entries == 0 && reads == 0);
+
+    // The guard: off once, again, then off for this version. The file on disk is what is left when the console stops
+    fresh(0x505); group(0x5A0000, 0, 5); clean(); crash = true;
+    boot(); assert(patches == 1 && exists("pending"));
+    assert(boot() == -1 && s_search_state == SEARCH_CRASHED && reads == 0 && notified == 1 && !exists("pending") && exists("retry"));
+    boot(); assert(patches == 1 && exists("pending"));
+    assert(boot() == -1 && s_search_state == SEARCH_CRASHED && reads == 0 && exists("blocked"));
+    for (int i = 0; i < 3; ++i) assert(boot() == -1 && s_search_state == SEARCH_CRASHED && reads == 0 && has("stopped twice"));
+    crash = false;
+    snprintf(files[file(SEARCH_BLOCKED_FILE)].text, 64, "v1.0.0 0505\n"); // another version tries again
+    files[file(SEARCH_BLOCKED_FILE)].size = 12;
+    assert(boot() == 0 && exists("pending")); wait30(); assert(exists("ok") && !exists("pending") && !exists("retry"));
+    assert(boot() == 0 && !exists("pending"));                        // proven: no more files at each start
+    s_current_fw_bcd = 0x0507; assert(boot() == 0 && exists("pending")); // another firmware is not proven
+    bt_driver_shutdown(); assert(!exists("pending"));                 // closed by the user, not a crash
+    clean(); fresh(0x505); group(0x5A0000, 0, 5); readonly_disk = true;
+    assert(boot() == -1 && s_search_state == SEARCH_NO_GUARD && reads == 0 && entries == 0);
+    readonly_disk = false; clean(); g_daemon_config.dualsense_search = 0;
+    assert(boot() == -1 && s_search_state == SEARCH_OFF && reads == 0 && entries == 0 && !exists("pending"));
+
+    // Rest mode: the driver starts again, the code is not read a second time
+    g_daemon_config.dualsense_search = 1; assert(boot() == 0); reads = 0;
+    bt_driver_shutdown(); assert(bt_driver_init() == 0 && reads == 0 && get32(want[0]) == 0x054C);
+    // The driver refuses the controller: the kernel goes back as it was
+    fresh(0x505); group(0x5A0000, 0, 5); clean(); register_rc = -1; assert(boot() == -7 && get32(want[0]) == 0x044F && get32(want[1]) == 0x1000);
+    // Firmwares with a table never search
+    fresh(0x0900); clean(); boot(); assert(s_search_state == SEARCH_NOT_USED && reads == 0 && !exists("pending"));
+    puts("search: OK");
+    return 0;
+}

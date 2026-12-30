@@ -19,6 +19,7 @@
 #include "config.h"
 #include "speaker_test_tone.h"
 #include "onefamily_audio.h"
+#include "onefamily_version.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -362,14 +363,10 @@ static uint32_t bt_calc_crc32(uint8_t prefix, const uint8_t* data, size_t len) {
 struct PatchRequest {
     int restore;
     uint32_t fw_version;             // BCD (e.g. 0x1250, 0x1100, 0x0900, 0x1352)
-    int is_dynamic;                  // Output: 0 for static table, 1 for dynamic resolution
+    int is_dynamic;                  // 1 = the places come from the search
     int detail_code;                 // Output: internal diagnostic code
-    uint32_t pair_count;             // Output: number of pairs patched (5 or 6)
-    uint32_t n_vid_found;
-    uint32_t n_pid_found;
-    uint32_t discovered_vids[8];
-    uint32_t discovered_pids[8];
-    uint32_t discovered_offsets[12]; // Output: Discovered offsets for future static tables (up to 6 pairs)
+    uint32_t pair_count;             // number of pairs (5 or 6)
+    uint32_t discovered_offsets[12]; // Output: the places (up to 6 pairs). Input if is_dynamic = 1
     uint32_t discovered_lock;        // Output: Discovered lock offset
     uint32_t discovered_unlock;      // Output: Discovered unlock offset
 };
@@ -378,13 +375,6 @@ struct PatchArgs {
     void* function;
     struct PatchRequest* request;
 };
-
-// -------------------------------------------------------------
-// Dynamic AOB Scanner Cache
-// -------------------------------------------------------------
-static uint32_t s_dyn_offsets[12];
-static uint32_t s_dyn_offsets_count = 0;
-static bool     s_dyn_offsets_valid = false;
 
 // Helper: Check if p points to a CMP immediate operand
 static inline bool aob_is_cmp_imm(const uint8_t* p) {
@@ -402,202 +392,9 @@ static inline bool aob_is_cmp_imm(const uint8_t* p) {
 #define AOB_SAFE_SCAN_START 0x004E0000UL
 #define AOB_SAFE_SCAN_END   0x00660000UL
 
-static int aob_scan_allowlist_pair(uint64_t base, uint32_t target_vid, uint32_t target_pid, bool strict_match,
-                                   uint32_t out_offsets[12], uint32_t* out_count, uint32_t* out_lock, uint32_t* out_unlock,
-                                   struct PatchRequest* req) {
-    uint32_t raw_vids[24];
-    uint32_t vids[8];
-    uint32_t pids[16];
-    int n_raw_vid = 0, n_vid = 0, n_pid = 0;
-
-    // 1. VID Phase: Scan safe kernel window for CMP imm32 == target_vid
-    for (uint64_t a = base + AOB_SAFE_SCAN_START; a + 4 <= base + AOB_SAFE_SCAN_END; ++a) {
-        if (*(const volatile uint32_t*)a == target_vid) {
-            if (aob_is_cmp_imm((const uint8_t*)a)) {
-                if (n_raw_vid < 24) raw_vids[n_raw_vid++] = (uint32_t)(a - base);
-            }
-        }
-    }
-
-    // Locate the 5-VID bthid allowlist cluster (spanning ~0x4A65 bytes, <= 0x8000 bytes).
-    // On FW 12.00..14.02 an isolated 0x044F comparison exists ~85 KB earlier at 0x59xxxx;
-    // selecting the compact 5-VID cluster skips any isolated pre/post false positives.
-    int cluster_start = -1;
-    for (int s = 0; s + 4 < n_raw_vid; ++s) {
-        uint32_t span = raw_vids[s + 4] - raw_vids[s];
-        uint32_t d01  = raw_vids[s + 1] - raw_vids[s];
-        if (span <= 0x8000UL && d01 >= 0x400UL && d01 <= 0x1000UL) {
-            cluster_start = s;
-            break;
-        }
-    }
-
-    if (cluster_start >= 0) {
-        for (int i = 0; i < 5; ++i) {
-            vids[i] = raw_vids[cluster_start + i];
-        }
-        n_vid = 5;
-    } else if (strict_match) {
-        return 0x310;
-    } else {
-        for (int i = 0; i < n_raw_vid && i < 8; ++i) {
-            vids[i] = raw_vids[i];
-        }
-        n_vid = (n_raw_vid < 8) ? n_raw_vid : 8;
-    }
-
-    if (req) {
-        req->n_vid_found = n_vid;
-        for (int i = 0; i < n_vid && i < 8; ++i) req->discovered_vids[i] = vids[i];
-    }
-
-    // Accept 5 or 6 VIDs
-    if (n_vid < 5 || n_vid > 6) {
-        return 0x310 + n_vid; // Unexpected VID count
-    }
-
-    // 2. PID Phase: Search inside the cluster window around the detected VIDs.
-    // In Orbis OS bthid, all VIDs and PIDs reside within a compact span.
-    uint64_t pid_win_start = (base + vids[0] > 0x800) ? (base + vids[0] - 0x800) : (base + vids[0]);
-    uint64_t pid_win_end   = base + vids[n_vid - 1] + 0x8000;
-    if (pid_win_end > base + AOB_SAFE_SCAN_END) pid_win_end = base + AOB_SAFE_SCAN_END;
-
-    for (uint64_t a = pid_win_start; a + 4 <= pid_win_end; ++a) {
-        if (*(const volatile uint32_t*)a == target_pid) {
-            if (aob_is_cmp_imm((const uint8_t*)a)) {
-                if (n_pid < 16) pids[n_pid++] = (uint32_t)(a - base);
-            }
-        }
-    }
-
-    if (req) {
-        req->n_pid_found = (uint32_t)(n_pid < 8 ? n_pid : 8);
-        for (int i = 0; i < n_pid && i < 8; ++i) req->discovered_pids[i] = pids[i];
-    }
-
-    if (n_pid < 5) {
-        return 0x320 + n_pid; // Expected at least 5 companion PIDs
-    }
-
-    // 3. Structural Delta Matching: assign each VID to its architectural companion PID
-    // Sony compiler produces invariant deltas across PS4 kernels:
-    // Pair 0: +0x30, Pair 1: +0x33, Pair 2: +0xBF2, Pair 3: +0x4E1, Pair 4: +0x4F3
-    static const uint32_t s_arch_deltas[5] = { 0x30, 0x33, 0xBF2, 0x4E1, 0x4F3 };
-    bool pid_used[16] = {false};
-    uint32_t pairs = 0;
-
-    for (int i = 0; i < n_vid && pairs < 5; ++i) {
-        uint32_t v = vids[i];
-        int best_idx = -1;
-
-        // Pass A: Exact architectural delta match (within +- 16 bytes for padding)
-        if (i < 5) {
-            uint32_t target = v + s_arch_deltas[i];
-            for (int j = 0; j < n_pid; ++j) {
-                if (pid_used[j]) continue;
-                uint32_t p = pids[j];
-                uint32_t diff = (p > target) ? (p - target) : (target - p);
-                if (diff <= 16) {
-                    best_idx = j;
-                    break;
-                }
-            }
-        }
-
-        // Pass B Fallback: Prefer forward PID within 4096 bytes (skipped in strict mode)
-        if (best_idx < 0 && !strict_match) {
-            uint32_t best_dist = 0xFFFFFFFFU;
-            for (int j = 0; j < n_pid; ++j) {
-                if (pid_used[j]) continue;
-                uint32_t p = pids[j];
-                if (p > v && (p - v) < 4096) {
-                    uint32_t dist = p - v;
-                    if (dist < best_dist) {
-                        best_dist = dist;
-                        best_idx = j;
-                    }
-                }
-            }
-        }
-
-        // Pass C Fallback: Closest available overall (skipped in strict mode)
-        if (best_idx < 0 && !strict_match) {
-            uint32_t best_dist = 0xFFFFFFFFU;
-            for (int j = 0; j < n_pid; ++j) {
-                if (pid_used[j]) continue;
-                uint32_t p = pids[j];
-                uint32_t dist = (p > v) ? (p - v) : (v - p);
-                if (dist < best_dist) {
-                    best_dist = dist;
-                    best_idx = j;
-                }
-            }
-        }
-
-        if (best_idx >= 0) {
-            pid_used[best_idx] = true;
-            out_offsets[2 * pairs]     = v;
-            out_offsets[2 * pairs + 1] = pids[best_idx];
-            ++pairs;
-        }
-    }
-
-    if (pairs < 5) {
-        return 0x330 + pairs;
-    }
-
-    *out_count = pairs;
-
-    // 4. Resolve lock / unlock mutexes relative to the first VID anchor (12.50 delta = -0xA226 and -0xA1A6)
-    int64_t delta = (int64_t)((base + vids[0]) - (base + 0x5B0DA6));
-    uint64_t lock_cand   = (base + 0x5A6B80) + delta;
-    uint64_t unlock_cand = (base + 0x5A6C00) + delta;
-
-    if ((*(const volatile uint32_t*)lock_cand & 0x00FFFFFF) == 0x00E58948 ||
-        *(const volatile uint8_t*)lock_cand == 0x55) {
-        *out_lock   = (uint32_t)(lock_cand - base);
-        *out_unlock = (uint32_t)(unlock_cand - base);
-    } else {
-        *out_lock   = 0;
-        *out_unlock = 0;
-    }
-
-    return 0;
-}
-
-static int aob_find_allowlist_offsets(uint64_t base, uint32_t out_offsets[12], uint32_t* out_count, uint32_t* out_lock, uint32_t* out_unlock, struct PatchRequest* req) {
-    // Primary scan: locate unpatched Thrustmaster 044F:1000 allowlist cluster
-    int rc = aob_scan_allowlist_pair(base, 0x0000044FUL, 0x00001000UL, false,
-                                     out_offsets, out_count, out_lock, out_unlock, req);
-    if (rc == 0) {
-        return 0;
-    }
-
-    // Secondary strict scan (Issues #131, #147): if the daemon was restarted without a console
-    // reboot (e.g. after a previous session or Rest Mode), the 5 allowlist slots already contain
-    // DualSense 054C:0CE6. Require exact compact 5-VID cluster + exact architectural deltas.
-    struct PatchRequest tmp_req;
-    memset(&tmp_req, 0, sizeof(tmp_req));
-    int patched_rc = aob_scan_allowlist_pair(base, 0x0000054CUL, 0x00000CE6UL, true,
-                                             out_offsets, out_count, out_lock, out_unlock, &tmp_req);
-    if (patched_rc == 0) {
-        if (req) {
-            req->n_vid_found = tmp_req.n_vid_found;
-            req->n_pid_found = tmp_req.n_pid_found;
-            for (int i = 0; i < 8; ++i) {
-                req->discovered_vids[i] = tmp_req.discovered_vids[i];
-                req->discovered_pids[i] = tmp_req.discovered_pids[i];
-            }
-        }
-        return 0;
-    }
-
-    return rc;
-}
-
 /**
  * Ring 0 Kernel Execution callback (invoked via syscall 11 / kexec)
- * Hybrid Multi-Firmware: Verified Table (12.50) + Safe Contextual AOB Scanner (Other FW)
+ * Only changes places that are known: from a table, or found by search_allowlist() on the other firmwares
  */
 static int patch_allowlist(void* thread, struct PatchArgs* args) {
     (void)thread;
@@ -612,12 +409,6 @@ static int patch_allowlist(void* thread, struct PatchArgs* args) {
     struct PatchRequest* req = args->request;
     int restore = req->restore;
     if (restore != 0 && restore != 1) return 22;
-
-    // Defense-in-depth: Never touch kernel memory or execute AOB scans on firmwares older than 9.00
-    if (req->fw_version < 0x0900) {
-        req->detail_code = 0x0505;
-        return 22; // EINVAL
-    }
 
     uint32_t lock_off = 0;
     uint32_t unlock_off = 0;
@@ -789,28 +580,11 @@ static int patch_allowlist(void* thread, struct PatchArgs* args) {
         req->is_dynamic = 0;
         req->pair_count = 5;
     }
-    // Path 3: Safe Contextual AOB Scanner for unlisted firmwares (11.00, 9.00, 10.xx, etc.)
+    // Other firmwares: the five places of the search. No lock: its address is known only for the firmwares above, and a
+    // guess is wrong on FW 9.00, where it is at 0x5AFF70.
     else {
-        // Path 2: Safe Contextual AOB Scanner for unlisted firmwares (13.52, 9.00, etc.)
-        if (restore && s_dyn_offsets_valid) {
-            total_offsets = s_dyn_offsets_count;
-            for (uint32_t i = 0; i < total_offsets; ++i) active_offsets[i] = s_dyn_offsets[i];
-            req->is_dynamic = 1;
-            req->pair_count = total_offsets / 2;
-        } else {
-            uint32_t pair_count = 0;
-            int aob_rc = aob_find_allowlist_offsets(base, active_offsets, &pair_count, &lock_off, &unlock_off, req);
-            req->detail_code = aob_rc;
-            if (aob_rc != 0) {
-                return 45; // Safe abort: no memory touched, fallback cleanly to USB
-            }
-            total_offsets = pair_count * 2;
-            for (uint32_t i = 0; i < total_offsets; ++i) s_dyn_offsets[i] = active_offsets[i];
-            s_dyn_offsets_count = total_offsets;
-            s_dyn_offsets_valid = true;
-            req->is_dynamic = 1;
-            req->pair_count = pair_count;
-        }
+        if (!req->is_dynamic || req->pair_count != 5) return 45;
+        for (uint32_t i = 0; i < total_offsets; ++i) active_offsets[i] = req->discovered_offsets[i];
     }
 
     for (uint32_t i = 0; i < total_offsets; ++i) req->discovered_offsets[i] = active_offsets[i];
@@ -894,6 +668,10 @@ struct ContextArgs {
     void* function;
     struct ContextRequest* request;
 };
+
+static inline uint32_t code_u16(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8);
+}
 
 static inline uint32_t code_u32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -1071,44 +849,423 @@ static void export_bthid_code(uint32_t fw_version) {
     daemon_notify(ok ? "OneFamily: bthid code saved to /data/onefamily" : "OneFamily: bthid export failed");
 }
 
+// -------------------------------------------------------------
+// Search of the allowlist on firmwares without a table
+// -------------------------------------------------------------
+// The kernel accepts the DualSense where it compares a controller with Thrustmaster 044F:1000. This happens in five
+// places, and from FW 9.00 to 14.02 the distances between them are the same within 0x10 bytes. They are searched here,
+// outside the kernel, and changed only if all five, each with its product, are where they are expected.
+//
+// From 9.00 on, the search reads the part of the code where the places have always been. Below 9.00 nobody has seen
+// them, so all the code is searched, and an early version made a console with 5.05 stop for a reason never found
+// (Issue #28). There the kernel is read with its own copyout(), which returns an error when an address cannot be read.
+// The place of copyout is the one published in the Scene Collective PS4 Payload SDK for each firmware.
+#define SEARCH_CHUNK    BTHID_CHUNK
+#define SEARCH_OVERLAP  0x40
+#define SEARCH_SLACK    0x40
+#define SEARCH_MAX_TEXT 0x1800000u
+
+// State for the log and the Companion App
+#define SEARCH_NOT_USED 0  // the firmware has a table
+#define SEARCH_FOUND    1
+#define SEARCH_MISSING  2  // nothing was changed
+#define SEARCH_OFF      3  // dualsense_search = 0
+#define SEARCH_CRASHED  4  // the console stopped with it
+#define SEARCH_UNKNOWN  5  // the kernel of this firmware cannot be read safely
+#define SEARCH_NO_GUARD 6  // the crash guard cannot be written
+
+static const uint32_t s_known_vid_steps[5] = { 0, 0x870, 0x4632, 0x49E7, 0x4A65 };
+static const uint32_t s_known_pid_steps[5] = { 0x30, 0x33, 0xBF2, 0x4E1, 0x4F3 };
+
+static int      s_search_state = SEARCH_NOT_USED;
+static bool     s_search_done = false;
+static uint32_t s_search_places[10]; // vendor and product ID of each place
+
+static bool allowlist_has_table(uint32_t fw_version) {
+    switch (fw_version) { // same firmwares as patch_allowlist()
+        case 0x0900: case 0x1100: case 0x1250: case 0x1302: case 0x1350: case 0x1352: case 0x1400: case 0x1402: return true;
+        default: return false;
+    }
+}
+
+static uint32_t copyout_offset(uint32_t fw_version) {
+    switch (fw_version) {
+        case 0x0500: case 0x0501: return 0x1EA520;
+        case 0x0503: case 0x0505: case 0x0507: return 0x1EA630;
+        case 0x0550: return 0x405AC0;
+        case 0x0553: return 0x4059C0;
+        case 0x0555: case 0x0556: return 0x405D80;
+        case 0x0600: case 0x0602: case 0x0620: return 0x114800;
+        case 0x0650: case 0x0651: return 0x3C1300;
+        case 0x0670: case 0x0671: case 0x0672: return 0x3C16B0;
+        case 0x0700: case 0x0701: case 0x0702: return 0x02F140;
+        case 0x0750: case 0x0751: case 0x0755: return 0x28F900;
+        case 0x0800: case 0x0801: case 0x0803: return 0x25E2C0;
+        case 0x0850: case 0x0852: return 0x3A41F0;
+        default: return 0;
+    }
+}
+
+struct KernelReadRequest {
+    uint32_t copyout_off;
+    uint32_t offset, size;       // from the start of the kernel
+    uint8_t  magic[4];           // Output
+    uint8_t  entry[0x40];        // Output: first bytes of copyout, for the check and the log
+    uint8_t  data[SEARCH_CHUNK]; // Output
+};
+
+struct KernelReadArgs {
+    void* function;
+    struct KernelReadRequest* request;
+};
+
+// First step below 9.00: the start of the kernel and of copyout, both in code that is always there
+static int read_kernel_entry(void* thread, struct KernelReadArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct KernelReadRequest* r = args->request;
+    if (!r->copyout_off) return 22;
+    for (uint32_t i = 0; i < sizeof(r->magic); ++i) r->magic[i] = ((const volatile uint8_t*)base)[i];
+    for (uint32_t i = 0; i < sizeof(r->entry); ++i) r->entry[i] = ((const volatile uint8_t*)base)[r->copyout_off + i];
+    return 0;
+}
+
+static int read_kernel_chunk(void* thread, struct KernelReadArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct KernelReadRequest* r = args->request;
+    if (!r->copyout_off || r->size > SEARCH_CHUNK || r->offset > SEARCH_MAX_TEXT) return 22;
+    int (*kernel_copyout)(const void*, void*, uint64_t) = (void*)(base + r->copyout_off);
+    return kernel_copyout((const void*)(base + r->offset), r->data, r->size);
+}
+
+// copyout starts by reading PCPU(CURPCB): mov reg, gs:[0x20]. Anything else is another function: never call it.
+static bool is_copyout(const uint8_t *c, uint32_t size) {
+    for (uint32_t i = 0; i + 9 <= size; ++i) {
+        if (c[i] == 0x65 && (c[i + 1] & 0xFB) == 0x48 && c[i + 2] == 0x8B && (c[i + 3] & 0xC7) == 0x04 &&
+            c[i + 4] == 0x25 && code_u32(c + i + 5) == 0x20) return true;
+    }
+    return false;
+}
+
+static struct KernelReadRequest s_kernel_read; // written from Ring 0: its pages must already be resident
+static struct CodeReadRequest   s_window_read; // the same
+static uint32_t s_search_start, s_search_end;
+
+// "size" bytes of the code, at most SEARCH_CHUNK. NULL = not readable
+static const uint8_t *search_read(uint32_t offset, uint32_t size) {
+    if (offset < s_search_start || offset > s_search_end || size > s_search_end - offset || size > SEARCH_CHUNK) return NULL;
+    if (s_kernel_read.copyout_off) {
+        s_kernel_read.offset = offset;
+        s_kernel_read.size = size;
+        return daemon_syscall(SYS_KEXEC, (long)read_kernel_chunk, (long)&s_kernel_read, 0) == 0 ? s_kernel_read.data : NULL;
+    }
+    uint32_t last = (uint32_t)AOB_SAFE_SCAN_END - BTHID_CHUNK;
+    s_window_read.offset = offset < last ? offset : last;
+    if (daemon_syscall(SYS_KEXEC, (long)read_code_chunk, (long)&s_window_read, 0) != 0) return NULL;
+    return s_window_read.data + (offset - s_window_read.offset);
+}
+
+// Size of the code, from the ELF header that the kernel keeps at its start. 0 = not understood
+static uint32_t kernel_text_size(const uint8_t *h, uint32_t size) {
+    uint32_t table = code_u32(h + 0x20), entry = code_u16(h + 0x36), count = code_u16(h + 0x38);
+    if (h[4] != 2 || code_u32(h + 0x24) != 0 || entry != 0x38 || !count || count > 16 || table > size ||
+        table + count * entry > size) return 0;
+    uint64_t start = ~0ULL, text = 0, text_start = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t *p = h + table + i * entry;
+        if (code_u32(p) != 1) continue; // PT_LOAD
+        uint64_t address = code_u32(p + 0x10) | ((uint64_t)code_u32(p + 0x14) << 32);
+        uint64_t length = code_u32(p + 0x28) | ((uint64_t)code_u32(p + 0x2C) << 32);
+        if (address < start) start = address;
+        if ((code_u32(p + 4) & 1) && !text) { // PF_X
+            text = length;
+            text_start = address;
+        }
+    }
+    if (!text || text_start != start || text < 0x100000 || text > SEARCH_MAX_TEXT) return 0;
+    return (uint32_t)text;
+}
+
+// What can be read, before anything is read
+static bool search_open(uint32_t fw_version) {
+    memset(&s_kernel_read, 0, sizeof(s_kernel_read));
+    memset(&s_window_read, 0, sizeof(s_window_read));
+    if (fw_version >= 0x0900) {
+        s_search_start = (uint32_t)AOB_SAFE_SCAN_START;
+        s_search_end = (uint32_t)AOB_SAFE_SCAN_END;
+        return true;
+    }
+    struct KernelReadRequest *r = &s_kernel_read;
+    r->copyout_off = copyout_offset(fw_version);
+    if (!r->copyout_off) {
+        daemon_log(LOG_LEVEL_WARN, "DualSense search: FW 0x%04X is not in the list, the kernel was not read", fw_version);
+        return false;
+    }
+    long rc = daemon_syscall(SYS_KEXEC, (long)read_kernel_entry, (long)r, 0);
+    bool elf = memcmp(r->magic, "\x7F" "ELF", 4) == 0;
+    bool usable = rc == 0 && elf && is_copyout(r->entry, sizeof(r->entry));
+    daemon_log(usable ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "DualSense search: kernel rc=%ld, header %s, copyout 0x%06X %s", rc,
+               elf ? "ok" : "not found", r->copyout_off, usable ? "ok" : "not recognized");
+    if (!usable) {
+        char hex[2 * sizeof(r->entry) + 1];
+        for (uint32_t i = 0; i < sizeof(r->entry); ++i) snprintf(hex + 2 * i, 3, "%02X", r->entry[i]);
+        if (rc == 0) daemon_log(LOG_LEVEL_INFO, "  copyout code %s", hex);
+        return false;
+    }
+    s_search_start = 0;
+    s_search_end = 0x400;
+    const uint8_t *header = search_read(0, 0x400);
+    s_search_end = header ? kernel_text_size(header, 0x400) : 0;
+    daemon_log(s_search_end ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "DualSense search: 0x%X bytes of code", s_search_end);
+    return s_search_end != 0;
+}
+
+struct SearchHits {
+    uint32_t value, count, size;
+    uint32_t *at;
+};
+
+static uint32_t search_distance(uint32_t a, uint32_t b) {
+    return a > b ? a - b : b - a;
+}
+
+// The product that belongs to a vendor ID. If two are near and neither is where it should be, none is taken
+static bool search_product(const struct SearchHits *pids, uint32_t want, uint32_t *place, uint32_t *distance) {
+    uint32_t best = ~0U, near = 0;
+    for (uint32_t i = 0; i < pids->count; ++i) {
+        uint32_t d = search_distance(pids->at[i], want);
+        if (d > SEARCH_SLACK) continue;
+        ++near;
+        if (d < best) {
+            best = d;
+            *place = pids->at[i];
+        }
+    }
+    *distance = best;
+    return near == 1 || (near > 1 && best <= 0x10);
+}
+
+// Number of different groups of five places. "places" is the one nearest to the known distances
+static int search_group(const struct SearchHits *vids, const struct SearchHits *pids, uint32_t places[10]) {
+    int groups = 0;
+    uint32_t best_cost = ~0U;
+    for (uint32_t a = 0; a < vids->count; ++a) {
+        uint32_t found[10], cost = 0;
+        int step = 0;
+        for (; step < 5; ++step) {
+            uint32_t want = vids->at[a] + s_known_vid_steps[step], step_cost = ~0U;
+            for (uint32_t i = step ? 0 : a; i < (step ? vids->count : a + 1); ++i) {
+                uint32_t pid = 0, far = 0, d = search_distance(vids->at[i], want);
+                if (d > SEARCH_SLACK || (step && vids->at[i] == found[2 * step - 2])) continue;
+                if (!search_product(pids, vids->at[i] + s_known_pid_steps[step], &pid, &far)) continue;
+                if (d + 2 * far >= step_cost) continue; // the product is the better sign: on all firmwares it never moved
+                step_cost = d + 2 * far;
+                found[2 * step] = vids->at[i];
+                found[2 * step + 1] = pid;
+            }
+            if (step_cost == ~0U) break;
+            cost += step_cost;
+        }
+        if (step < 5) continue;
+        // The same group again, from a comparison next to its first place?
+        if (!groups || search_distance(found[0], places[0]) > 2 * SEARCH_SLACK) ++groups;
+        if (cost < best_cost) {
+            best_cost = cost;
+            memcpy(places, found, sizeof(found));
+        }
+    }
+    return groups;
+}
+
+// Reads all the code once. False = a part could not be read
+static bool search_scan(struct SearchHits *lists, uint32_t count) {
+    static uint8_t block[SEARCH_OVERLAP + SEARCH_CHUNK];
+    uint32_t unread = 0;
+    memset(block, 0, SEARCH_OVERLAP);
+    for (uint32_t at = s_search_start; at < s_search_end; at += SEARCH_CHUNK) {
+        uint32_t size = s_search_end - at < SEARCH_CHUNK ? s_search_end - at : SEARCH_CHUNK;
+        const uint8_t *code = search_read(at, size);
+        if (code) memcpy(block + SEARCH_OVERLAP, code, size);
+        else {
+            memset(block + SEARCH_OVERLAP, 0, size);
+            ++unread;
+        }
+        // From the last bytes of the block before, so nothing is missed between two of them
+        for (uint32_t i = SEARCH_OVERLAP - 4; i + 4 < SEARCH_OVERLAP + size; ++i) {
+            const uint8_t *p = block + i;
+            if (p[2] || p[3] || !p[1] || !aob_is_cmp_imm(p)) continue;
+            uint32_t value = code_u16(p);
+            for (uint32_t l = 0; l < count; ++l) {
+                if (lists[l].value != value) continue;
+                if (lists[l].count < lists[l].size) lists[l].at[lists[l].count] = at + i - SEARCH_OVERLAP;
+                lists[l].count++;
+            }
+        }
+        memmove(block, block + size, SEARCH_OVERLAP);
+    }
+    if (unread) daemon_log(LOG_LEVEL_WARN, "DualSense search: %u blocks could not be read", unread);
+    return unread == 0;
+}
+
+static int search_allowlist(void) {
+    static uint32_t thrustmaster[64], products[4096], sony[512], dualsense[64], dualshock[64];
+    struct SearchHits lists[] = { { 0x044F, 0, 64, thrustmaster }, { 0x1000, 0, 4096, products }, { 0x054C, 0, 512, sony },
+                                  { 0x0CE6, 0, 64, dualsense }, { 0x05C4, 0, 64, dualshock } };
+    const uint32_t kinds = sizeof(lists) / sizeof(lists[0]);
+    search_scan(lists, kinds);
+    daemon_log(LOG_LEVEL_INFO, "DualSense search: 0x%06X-0x%06X, compared with 044F: %u, 1000: %u, 054C: %u, 0CE6: %u, 05C4: %u",
+               s_search_start, s_search_end, lists[0].count, lists[1].count, lists[2].count, lists[3].count, lists[4].count);
+    bool complete = true;
+    for (uint32_t i = 0; i < kinds; ++i) {
+        if (lists[i].count <= lists[i].size) continue;
+        lists[i].count = lists[i].size;
+        complete = false;
+    }
+
+    // Already changed if OneFamily was started again without a restart of the console (Issues #131, #147)
+    uint32_t changed[10];
+    int groups = search_group(&lists[0], &lists[1], s_search_places);
+    int patched = groups ? 0 : search_group(&lists[2], &lists[3], changed);
+    if (patched) memcpy(s_search_places, changed, sizeof(changed));
+    if (complete && groups + patched == 1) {
+        daemon_log(LOG_LEVEL_INFO, "DualSense search: the five places were found%s", patched ? ", already changed" : "");
+        for (int i = 0; i < 5; ++i) {
+            daemon_log(LOG_LEVEL_INFO, "  Pair[%d]: VID=0x%06X (+0x%X), PID=0x%06X (+0x%X)", i, s_search_places[2 * i],
+                       s_search_places[2 * i] - s_search_places[0], s_search_places[2 * i + 1],
+                       s_search_places[2 * i + 1] - s_search_places[2 * i]);
+        }
+        return SEARCH_FOUND;
+    }
+
+    // Enough for the developers to see what this firmware has instead
+    daemon_log(LOG_LEVEL_WARN, "DualSense search: %s, the kernel was not changed", groups + patched > 1 ? "more than one group of places" :
+               !complete ? "too many comparisons" : "the five places were not found");
+    for (uint32_t i = 0; i < lists[0].count && i < 8; ++i) {
+        uint32_t start = lists[0].at[i] > s_search_start + 0x40 ? lists[0].at[i] - 0x40 : s_search_start;
+        const uint8_t *code = search_read(start, s_search_end - start < 0x80 ? s_search_end - start : 0x80);
+        char hex[2 * 0x80 + 1] = "";
+        for (uint32_t b = 0; code && b < 0x80 && b < s_search_end - start; ++b) snprintf(hex + 2 * b, 3, "%02X", code[b]);
+        daemon_log(LOG_LEVEL_INFO, "  044F=0x%06X, code[-0x40] %s", lists[0].at[i], hex);
+    }
+    for (uint32_t i = 0; i < lists[4].count && i < 8; ++i) daemon_log(LOG_LEVEL_INFO, "  05C4=0x%06X", dualshock[i]);
+    return SEARCH_MISSING;
+}
+
+// Crash guard: the console must survive the first start of each version of OneFamily on each firmware. If it stops, the
+// next start is without the search, the one after tries again, and after a second time it stays off for this version.
+#define SEARCH_PENDING_FILE "/data/onefamily/bluetooth.pending"
+#define SEARCH_RETRY_FILE   "/data/onefamily/bluetooth.retry"
+#define SEARCH_BLOCKED_FILE "/data/onefamily/bluetooth.blocked"
+#define SEARCH_PROVEN_FILE  "/data/onefamily/bluetooth.ok"
+#define SEARCH_GUARD_US     30000000ULL
+
+static uint64_t s_search_guard_us = 0; // the guard was written at this time, 0 = not there
+
+static bool write_marker(const char *path, const char *text);
+static bool marker_is(const char *path, const char *text);
+static bool ext_marker_exists(const char *path);
+
+static const char *search_tag(uint32_t fw_version) {
+    static char tag[64];
+    snprintf(tag, sizeof(tag), "%s %04X\n", ONEFAMILY_VERSION_STRING, fw_version);
+    return tag;
+}
+
+static bool search_guard_arm(uint32_t fw_version) {
+    const char *tag = search_tag(fw_version);
+    if (ext_marker_exists(SEARCH_PENDING_FILE)) {
+        bool again = marker_is(SEARCH_RETRY_FILE, tag);
+        write_marker(again ? SEARCH_BLOCKED_FILE : SEARCH_RETRY_FILE, tag);
+        daemon_sys_unlink(SEARCH_PENDING_FILE);
+        daemon_log(LOG_LEVEL_WARN, "DualSense search: OneFamily or the console stopped right after the last start, Bluetooth stays off %s",
+                   again ? "with this version" : "until the next restart");
+        daemon_notify("OneFamily: DualSense by Bluetooth is off after a crash");
+        s_search_state = SEARCH_CRASHED;
+        return false;
+    }
+    if (marker_is(SEARCH_BLOCKED_FILE, tag)) {
+        daemon_log(LOG_LEVEL_WARN, "DualSense search: off with this version, the console stopped twice (delete %s to try again)",
+                   SEARCH_BLOCKED_FILE);
+        s_search_state = SEARCH_CRASHED;
+        return false;
+    }
+    if (marker_is(SEARCH_PROVEN_FILE, tag)) return true;
+    if (!write_marker(SEARCH_PENDING_FILE, tag)) {
+        daemon_sys_unlink(SEARCH_PENDING_FILE);
+        daemon_log(LOG_LEVEL_WARN, "DualSense search: the crash guard cannot be written, Bluetooth stays off");
+        s_search_state = SEARCH_NO_GUARD;
+        return false;
+    }
+    s_search_guard_us = daemon_sys_time_us();
+    return true;
+}
+
+static void search_guard_done(void) {
+    if (!s_search_guard_us) return;
+    s_search_guard_us = 0;
+    write_marker(SEARCH_PROVEN_FILE, search_tag(s_current_fw_bcd));
+    daemon_sys_unlink(SEARCH_PENDING_FILE);
+    daemon_sys_unlink(SEARCH_RETRY_FILE);
+}
+
+static void search_guard_poll(uint64_t now_us) {
+    if (s_search_guard_us && now_us - s_search_guard_us >= SEARCH_GUARD_US) search_guard_done();
+}
+
+// OneFamily is closed before the time is over: this is not a crash
+static void search_guard_cancel(void) {
+    if (s_search_guard_us) daemon_sys_unlink(SEARCH_PENDING_FILE);
+    s_search_guard_us = 0;
+}
+
+// False = the DualSense cannot be used by Bluetooth, and nothing was changed
+static bool search_start(uint32_t fw_version) {
+    if (!g_daemon_config.dualsense_search) {
+        daemon_log(LOG_LEVEL_INFO, "DualSense search: off (dualsense_search = 0)");
+        s_search_state = SEARCH_OFF;
+        return false;
+    }
+    // After rest mode the kernel is the same: only the change is made again
+    if (s_search_done) return s_search_state == SEARCH_FOUND && search_guard_arm(fw_version);
+    s_search_done = true;
+    if (!search_guard_arm(fw_version)) return false;
+    s_search_state = search_open(fw_version) ? search_allowlist() : SEARCH_UNKNOWN;
+    if (s_search_state != SEARCH_FOUND) search_guard_done(); // it only read, and the console is still here
+    else if (s_search_guard_us) daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops now
+    return s_search_state == SEARCH_FOUND;
+}
+
 static int apply_kernel_allowlist_patch(int restore, uint32_t fw_version) {
     struct PatchRequest req;
     memset(&req, 0, sizeof(req));
     req.restore = restore;
     req.fw_version = fw_version;
+    if (!allowlist_has_table(fw_version) && s_search_state == SEARCH_FOUND) {
+        req.is_dynamic = 1;
+        req.pair_count = 5;
+        memcpy(req.discovered_offsets, s_search_places, sizeof(s_search_places));
+    }
 
     long ret = daemon_syscall(SYS_KEXEC, (long)patch_allowlist, (long)&req, 0);
     daemon_log(LOG_LEVEL_INFO, "DualSense BT Kernel Allowlist Patch (restore=%d, fw=0x%04X, dynamic=%d, detail=0x%X) = %ld",
                restore, fw_version, req.is_dynamic, req.detail_code, ret);
 
-    if (req.n_vid_found > 0) {
-        daemon_log(LOG_LEVEL_INFO, "[FW 0x%04X] AOB Scan detected %u VIDs and %u PIDs:", fw_version, req.n_vid_found, req.n_pid_found);
-        for (uint32_t i = 0; i < req.n_vid_found && i < 8; ++i) {
-            daemon_log(LOG_LEVEL_INFO, "  VID[%u] = 0x%06X", i, req.discovered_vids[i]);
-        }
-        for (uint32_t i = 0; i < req.n_pid_found && i < 8; ++i) {
-            daemon_log(LOG_LEVEL_INFO, "  PID[%u] = 0x%06X", i, req.discovered_pids[i]);
-        }
-    }
-
     if (ret == 0 && !restore) {
         s_discovered_lock = req.discovered_lock;
         s_discovered_unlock = req.discovered_unlock;
-        resolve_bthid_context(req.discovered_offsets, req.pair_count, fw_version);
+        // Below 9.00 the structures of the driver are not known: Safe Mode only
+        if (fw_version >= 0x0900) resolve_bthid_context(req.discovered_offsets, req.pair_count, fw_version);
         s_allow_site_count = req.pair_count < 6 ? req.pair_count : 6;
         for (uint32_t i = 0; i < s_allow_site_count; ++i) s_allow_sites[i] = req.discovered_offsets[2 * i];
     }
 
-    if (ret == 0 && req.is_dynamic && !restore) {
-        daemon_log(LOG_LEVEL_INFO, "[FW 0x%04X] Successfully paired and patched %u Pairs (%u Offsets) for DualSense Wireless Pairing:",
-                   fw_version, req.pair_count, req.pair_count * 2);
-        for (uint32_t i = 0; i < req.pair_count; ++i) {
-            daemon_log(LOG_LEVEL_INFO, "  Pair[%u]: VID=0x%06X, PID=0x%06X",
-                       i, req.discovered_offsets[2 * i], req.discovered_offsets[2 * i + 1]);
-        }
-        daemon_log(LOG_LEVEL_INFO, "  Lock/Unlock: lock=0x%06X, unlock=0x%06X",
-                   req.discovered_lock, req.discovered_unlock);
-    }
     return (int)ret;
 }
 
@@ -1436,14 +1593,27 @@ static bool     s_ext_succeeded = false;
 static bool     s_ext_proven = false;
 static uint64_t s_ext_last_attempt_us = 0;
 
-static bool ext_write_marker(const char *path) {
+static bool write_marker(const char *path, const char *text) {
     int fd = daemon_sys_open(path, 0x0001 | 0x0200 | 0x0400, 0666);
     if (fd < 0) return false;
-    bool ok = (daemon_sys_write(fd, "1\n", 2) == 2);
+    bool ok = (daemon_sys_write(fd, text, strlen(text)) == (int)strlen(text));
     if (daemon_syscall(SYS_FSYNC, (long)fd, 0L, 0L) != 0) ok = false;
     daemon_sys_close(fd);
     daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
     return ok;
+}
+
+static bool ext_write_marker(const char *path) {
+    return write_marker(path, "1\n");
+}
+
+static bool marker_is(const char *path, const char *text) {
+    char content[64];
+    int fd = daemon_sys_open(path, 0 /* O_RDONLY */, 0);
+    if (fd < 0) return false;
+    int size = daemon_sys_read(fd, content, sizeof(content));
+    daemon_sys_close(fd);
+    return size == (int)strlen(text) && memcmp(content, text, (size_t)size) == 0;
 }
 
 static bool ext_marker_exists(const char *path) {
@@ -1618,6 +1788,7 @@ void bt_driver_app_state(AppLinkBluetooth *state) {
     state->verified = verified_ctx_off(s_current_fw_bcd) != 0;
     state->experimental = s_ext_blocked ? 2 : (s_derived_ctx_off != 0 && !state->verified) ? 1 : 0;
     state->bluetooth = s_bt_fd >= 0;
+    state->search = s_search_state;
     state->pairing_fix = s_refresh.active ? 1 : !pairing_fix_firmware() ? 0 : !g_daemon_config.dualsense_pairing_fix ? 2 :
                          s_refresh.skip ? 3 : s_refresh.tried ? 4 : 1;
 }
@@ -2241,8 +2412,8 @@ static void bt_log_event(const uint8_t event[16], uint64_t now_us) {
 
 void bt_driver_poll_step(void) {
     uint64_t now_us = daemon_sys_time_us();
+    search_guard_poll(now_us);
     if (!s_bt_running || s_bt_fd < 0 || s_bt_queue < 0) {
-        if (s_current_fw_bcd != 0 && s_current_fw_bcd < 0x0900) bluetooth_check_poll(now_us); // the driver never starts there
         if (s_bt_retries_left <= 0 || now_us < s_bt_retry_at_us) return;
         int left = s_bt_retries_left - 1;
         daemon_log(LOG_LEVEL_INFO, "DualSense BT: trying to start again (%d attempts left)", left);
@@ -2566,10 +2737,9 @@ static int bt_driver_start(void) {
         daemon_log(LOG_LEVEL_WARN, "DualSense BT: sceKernelGetSystemSwVersion unresolved, defaulting to FW 0x1250 / dynamic.");
     }
 
-    // FW Guard: DualSense Bluetooth stack and allowlist patches require FW 9.00 - 13.52.
-    if (s_current_fw_bcd != 0 && s_current_fw_bcd < 0x0900) {
-        daemon_log(LOG_LEVEL_INFO, "DualSense BT Subsystem skipped: FW 0x%04X < 0x0900 (BT requires FW 9.00+). USB controllers fully active.",
-                   s_current_fw_bcd);
+    // Before /dev/bt is opened: without the places nothing at all is touched
+    if (!allowlist_has_table(s_current_fw_bcd) && !search_start(s_current_fw_bcd)) {
+        daemon_log(LOG_LEVEL_INFO, "DualSense BT Subsystem skipped on FW 0x%04X. USB controllers fully active.", s_current_fw_bcd);
         s_bt_supported = false;
         return -1;
     }
@@ -2644,7 +2814,7 @@ static int bt_driver_start(void) {
         return -6;
     }
 
-    export_bthid_code(s_current_fw_bcd);
+    if (s_current_fw_bcd >= 0x0900) export_bthid_code(s_current_fw_bcd);
 
     // 7. Register DualSense devices with Bluetooth driver (ioctl 0x8004622B)
     // The driver keeps one device entry per successful call, not one filter per VID:PID: with a single
@@ -2701,7 +2871,10 @@ void bt_driver_shutdown(void) {
     s_bt_retries_left = 0;
     pairing_test_restore();
     dualsense_audio_shutdown();
-    if (!s_bt_running && s_bt_fd < 0 && !s_bt_registered) return;
+    if (!s_bt_running && s_bt_fd < 0 && !s_bt_registered) {
+        search_guard_cancel();
+        return;
+    }
 
     daemon_log(LOG_LEVEL_INFO, "Shutting down DualSense Bluetooth Subsystem...");
     s_bt_running = false;
@@ -2721,6 +2894,7 @@ void bt_driver_shutdown(void) {
     }
 
     apply_kernel_allowlist_patch(1 /* restore */, s_current_fw_bcd);
+    search_guard_cancel();
 
     if (s_bt_queue >= 0) {
         daemon_sys_close(s_bt_queue);
@@ -3853,10 +4027,6 @@ struct BtCheckArgs {
     struct BtCheckRequest* request;
 };
 
-static inline uint32_t code_u16(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8);
-}
-
 // Only reads kernel code, inside the window already covered by the allowlist scan
 static int find_second_entry(const uint8_t *base, struct BtCheckRequest *r) {
     r->vid_matches = r->count = 0;
@@ -3951,245 +4121,6 @@ static void bluetooth_check_run(void) {
                   le, beside, s_allow_site_count);
 }
 
-// Check for firmwares below 9.00, where OneFamily does not touch the Bluetooth code: an early version made the PS4
-// stop there (Issue #28) and the reason was never found. It only reads, and asks if the comparison that OneFamily
-// uses for the DualSense (Thrustmaster 044F:1000) exists on that kernel.
-// The kernel is read with its own copyout(), which returns an error when an address cannot be read, instead of
-// stopping the console. Its place on each firmware is the one published in the Scene Collective PS4 Payload SDK.
-// The comparisons are recognized by the distances between them, as in aob_scan_allowlist_pair(): from FW 9.00 to 14.02
-// they are the same within 0x10 bytes. Here the whole code is searched, and nothing found is ever written or called.
-#define LEGACY_CHUNK    0x4000
-#define LEGACY_OVERLAP  0x40
-#define LEGACY_MAX_TEXT 0x1800000u
-#define LEGACY_HITS     24
-#define LEGACY_SLACK    0x40 // more than the 0x10 seen from 9.00 on: these kernels come from older compilers
-
-static const uint32_t s_known_vid_steps[5] = { 0, 0x870, 0x4632, 0x49E7, 0x4A65 };
-static const uint32_t s_known_pid_steps[5] = { 0x30, 0x33, 0xBF2, 0x4E1, 0x4F3 };
-
-struct KernelReadRequest {
-    uint32_t copyout_off;
-    uint32_t offset, size;                        // from the start of the kernel
-    uint8_t  magic[4];                            // Output
-    uint8_t  entry[0x40];                         // Output: first bytes of copyout, for the check and the log
-    uint8_t  data[LEGACY_OVERLAP + LEGACY_CHUNK]; // Output, from data[LEGACY_OVERLAP]
-};
-
-struct KernelReadArgs {
-    void* function;
-    struct KernelReadRequest* request;
-};
-
-static uint32_t copyout_offset(uint32_t fw_version) {
-    switch (fw_version) {
-        case 0x0500: case 0x0501: return 0x1EA520;
-        case 0x0503: case 0x0505: case 0x0507: return 0x1EA630;
-        case 0x0550: return 0x405AC0;
-        case 0x0553: return 0x4059C0;
-        case 0x0555: case 0x0556: return 0x405D80;
-        case 0x0600: case 0x0602: case 0x0620: return 0x114800;
-        case 0x0650: case 0x0651: return 0x3C1300;
-        case 0x0670: case 0x0671: case 0x0672: return 0x3C16B0;
-        case 0x0700: case 0x0701: case 0x0702: return 0x02F140;
-        case 0x0750: case 0x0751: case 0x0755: return 0x28F900;
-        case 0x0800: case 0x0801: case 0x0803: return 0x25E2C0;
-        case 0x0850: case 0x0852: return 0x3A41F0;
-        default: return 0;
-    }
-}
-
-// First step: the start of the kernel and of copyout, both in code that is always there
-static int read_kernel_entry(void* thread, struct KernelReadArgs* args) {
-    (void)thread;
-    uint32_t low, high;
-    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
-    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
-    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
-    struct KernelReadRequest* r = args->request;
-    if (!r->copyout_off) return 22;
-    for (uint32_t i = 0; i < sizeof(r->magic); ++i) r->magic[i] = ((const volatile uint8_t*)base)[i];
-    for (uint32_t i = 0; i < sizeof(r->entry); ++i) r->entry[i] = ((const volatile uint8_t*)base)[r->copyout_off + i];
-    return 0;
-}
-
-static int read_kernel_chunk(void* thread, struct KernelReadArgs* args) {
-    (void)thread;
-    uint32_t low, high;
-    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
-    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
-    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
-    struct KernelReadRequest* r = args->request;
-    if (!r->copyout_off || r->size > LEGACY_CHUNK || r->offset > LEGACY_MAX_TEXT) return 22;
-    int (*kernel_copyout)(const void*, void*, uint64_t) = (void*)(base + r->copyout_off);
-    return kernel_copyout((const void*)(base + r->offset), r->data + LEGACY_OVERLAP, r->size);
-}
-
-// copyout starts by reading PCPU(CURPCB): mov reg, gs:[0x20]. Anything else is another function: never call it.
-static bool is_copyout(const uint8_t *c, uint32_t size) {
-    for (uint32_t i = 0; i + 9 <= size; ++i) {
-        if (c[i] == 0x65 && (c[i + 1] & 0xFB) == 0x48 && c[i + 2] == 0x8B && (c[i + 3] & 0xC7) == 0x04 &&
-            c[i + 4] == 0x25 && code_u32(c + i + 5) == 0x20) return true;
-    }
-    return false;
-}
-
-static bool legacy_read(struct KernelReadRequest *r, uint32_t offset, uint32_t size) {
-    r->offset = offset;
-    r->size = size;
-    return daemon_syscall(SYS_KEXEC, (long)read_kernel_chunk, (long)r, 0) == 0;
-}
-
-// Size of the code, from the ELF header that the kernel keeps at its start. 0 = not understood
-static uint32_t legacy_text_size(const uint8_t *h, uint32_t size) {
-    uint32_t table = code_u32(h + 0x20), entry = code_u16(h + 0x36), count = code_u16(h + 0x38);
-    if (h[4] != 2 || code_u32(h + 0x24) != 0 || entry != 0x38 || !count || count > 16 || table > size ||
-        table + count * entry > size) return 0;
-    uint64_t start = ~0ULL, text = 0, text_start = 0;
-    for (uint32_t i = 0; i < count; ++i) {
-        const uint8_t *p = h + table + i * entry;
-        if (code_u32(p) != 1) continue; // PT_LOAD
-        uint64_t address = code_u32(p + 0x10) | ((uint64_t)code_u32(p + 0x14) << 32);
-        uint64_t length = code_u32(p + 0x28) | ((uint64_t)code_u32(p + 0x2C) << 32);
-        if (address < start) start = address;
-        if ((code_u32(p + 4) & 1) && !text) { // PF_X
-            text = length;
-            text_start = address;
-        }
-    }
-    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: %u parts, code at +0x%llX, 0x%llX bytes", count,
-               (unsigned long long)(text_start - start), (unsigned long long)text);
-    if (!text || text_start != start || text < 0x100000 || text > LEGACY_MAX_TEXT) return 0;
-    return (uint32_t)text;
-}
-
-static uint32_t legacy_distance(uint32_t a, uint32_t b) {
-    return a > b ? a - b : b - a;
-}
-
-// How many of the five comparisons with Thrustmaster have their product 1000 where the later firmwares have it
-static uint32_t legacy_match_products(struct KernelReadRequest *r, const uint32_t *vids, uint32_t text) {
-    uint32_t found = 0;
-    for (uint32_t i = 0; i < 5; ++i) {
-        uint32_t want = vids[i] + s_known_pid_steps[i], at = want - LEGACY_SLACK, best = 0;
-        if (want + LEGACY_SLACK + 4 > text || !legacy_read(r, at - 4, 2 * LEGACY_SLACK + 8)) continue;
-        const uint8_t *code = r->data + LEGACY_OVERLAP + 4;
-        for (uint32_t k = 0; k <= 2 * LEGACY_SLACK; ++k) {
-            if (code_u32(code + k) != 0x1000 || !aob_is_cmp_imm(code + k)) continue;
-            if (!best || legacy_distance(at + k, want) < legacy_distance(best, want)) best = at + k;
-        }
-        daemon_log(LOG_LEVEL_INFO, "  place %u: 044F=0x%06X (+0x%X, known +0x%X), 1000=0x%06X (known +0x%X)", i + 1, vids[i],
-                   vids[i] - vids[0], s_known_vid_steps[i], best, s_known_pid_steps[i]);
-        if (best) ++found;
-    }
-    return found;
-}
-
-static void legacy_check_run(void) {
-    static struct KernelReadRequest req; // written from Ring 0: its pages must already be resident
-    memset(&req, 0, sizeof(req));
-    req.copyout_off = copyout_offset(s_current_fw_bcd);
-    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: FW 0x%04X (below 9.00), copyout 0x%06X", s_current_fw_bcd, req.copyout_off);
-    if (!req.copyout_off) {
-        daemon_log(LOG_LEVEL_WARN, "Bluetooth check: this firmware is not in the list, nothing was read");
-        daemon_notify("OneFamily: the Bluetooth check does not know this firmware");
-        return;
-    }
-    daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
-
-    long rc = daemon_syscall(SYS_KEXEC, (long)read_kernel_entry, (long)&req, 0);
-    bool elf = memcmp(req.magic, "\x7F" "ELF", 4) == 0;
-    bool usable = rc == 0 && elf && is_copyout(req.entry, sizeof(req.entry));
-    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: step 1 rc=%ld, kernel header %s, copyout %s", rc,
-               elf ? "ok" : "not found", usable ? "ok" : "not recognized");
-    if (!usable) {
-        char hex[2 * sizeof(req.entry) + 1];
-        for (uint32_t i = 0; i < sizeof(req.entry); ++i) snprintf(hex + 2 * i, 3, "%02X", req.entry[i]);
-        if (rc == 0) daemon_log(LOG_LEVEL_INFO, "  copyout code %s", hex);
-        daemon_notify("OneFamily: Bluetooth check stopped at step 1, see the log");
-        return;
-    }
-    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
-
-    uint8_t *data = req.data + LEGACY_OVERLAP;
-    uint32_t text = legacy_read(&req, 0, 0x400) ? legacy_text_size(data, 0x400) : 0;
-    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: step 2, kernel code 0x%X bytes", text);
-    if (!text) {
-        daemon_notify("OneFamily: Bluetooth check stopped at step 2, see the log");
-        return;
-    }
-    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
-
-    // 054C and 05C4 (DualShock 4) must be there on every firmware: they tell that the search itself works, and where
-    // the Bluetooth code is if Thrustmaster is not in it. 16-bit comparisons are only counted.
-    uint32_t hits[LEGACY_HITS], hit_count = 0, second_count = 0, sony = 0, unread = 0, short_form = 0;
-    uint32_t ds4_hits[LEGACY_HITS] = {0}, ds4 = 0;
-    memset(req.data, 0, LEGACY_OVERLAP);
-    for (uint32_t at = 0; at < text; at += LEGACY_CHUNK) {
-        uint32_t size = text - at < LEGACY_CHUNK ? text - at : LEGACY_CHUNK;
-        if (!legacy_read(&req, at, size)) {
-            ++unread;
-            memset(data, 0, size);
-        }
-        // From the last bytes of the chunk before, so nothing is missed between two of them
-        for (uint32_t i = LEGACY_OVERLAP - 4; i + 4 < LEGACY_OVERLAP + size; ++i) {
-            const uint8_t *p = req.data + i;
-            uint32_t value = code_u16(p);
-            if (value == 0x044F && ((p[-2] == 0x66 && p[-1] == 0x3D) ||
-                                    (p[-3] == 0x66 && p[-2] == 0x81 && (p[-1] & 0xF8) == 0xF8))) ++short_form;
-            if (p[2] || p[3] || !p[1] || !aob_is_cmp_imm(p)) continue;
-            if (value == 0x054C) ++sony;
-            else if (value == 0x05C4) {
-                if (ds4 < LEGACY_HITS) ds4_hits[ds4] = at + i - LEGACY_OVERLAP;
-                ++ds4;
-            }
-            else if (value == 0x06F8) ++second_count;
-            else if (value == 0x044F) {
-                if (hit_count < LEGACY_HITS) hits[hit_count] = at + i - LEGACY_OVERLAP;
-                ++hit_count;
-            }
-        }
-        memmove(req.data, req.data + size, LEGACY_OVERLAP);
-    }
-
-    uint32_t listed = hit_count < LEGACY_HITS ? hit_count : LEGACY_HITS;
-    int group = -1; // five places close together, as from 9.00 on
-    for (uint32_t i = 0; i + 4 < listed && group < 0; ++i) {
-        uint32_t first = hits[i + 1] - hits[i];
-        if (hits[i + 4] - hits[i] <= 0x8000 && first >= 0x400 && first <= 0x1000) group = (int)i;
-    }
-    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: step 3, compared with 044F: %u (16-bit: %u), 06F8: %u, 054C: %u, 05C4: %u. "
-               "Blocks not readable: %u", hit_count, short_form, second_count, sony, ds4, unread);
-    char places[LEGACY_HITS * 9 + 1] = "";
-    for (uint32_t i = 0; i < ds4 && i < LEGACY_HITS; ++i) snprintf(places + 9 * i, 10, " 0x%06X", ds4_hits[i]);
-    daemon_log(LOG_LEVEL_INFO, "  05C4 at%s", places);
-    uint32_t products = 0;
-    bool same_steps = group >= 0;
-    if (group >= 0) {
-        for (uint32_t i = 1; i < 5; ++i) {
-            if (legacy_distance(hits[group + i] - hits[group], s_known_vid_steps[i]) > LEGACY_SLACK) same_steps = false;
-        }
-        products = legacy_match_products(&req, hits + group, text);
-    }
-    bool same = same_steps && products == 5;
-    daemon_log(LOG_LEVEL_INFO, "Bluetooth check: result: %s",
-               same ? "same layout as on 9.00 and later" : group >= 0 ? "five places, but not the known layout" :
-               hit_count || short_form ? "044F is there, not in the known form" : "no comparison with 044F");
-    for (uint32_t i = 0; i < listed; ++i) {
-        // Code from 0x40 bytes before the value, and the first comparison with product 1000 after it
-        uint32_t start = hits[i] > 0x40 ? hits[i] - 0x40 : 0, pid = 0;
-        uint32_t size = text - start < 0x1000 ? text - start : 0x1000;
-        if (!legacy_read(&req, start, size) || size < 0x80) continue;
-        for (uint32_t p = 0x44; p + 4 <= size && !pid; ++p) {
-            if (code_u32(data + p) == 0x1000 && aob_is_cmp_imm(data + p)) pid = start + p;
-        }
-        char hex[2 * 0x80 + 1];
-        for (uint32_t b = 0; b < 0x80; ++b) snprintf(hex + 2 * b, 3, "%02X", data[b]);
-        daemon_log(LOG_LEVEL_INFO, "  044F=0x%06X, 1000=0x%06X, code[-0x40] %s", hits[i], pid, hex);
-    }
-    daemon_notify("OneFamily: Bluetooth check done, see the log. DualSense on this firmware: %s",
-                  same ? "looks possible" : hit_count || short_form ? "not clear" : "entry not found");
-}
-
 static void bluetooth_check_poll(uint64_t now_us) {
     static uint64_t s_next_check_us = 0;
     if (now_us < s_next_check_us) return;
@@ -4203,8 +4134,11 @@ static void bluetooth_check_poll(uint64_t now_us) {
         daemon_log(LOG_LEVEL_WARN, "Bluetooth check: cannot delete %s, not started", BTCHECK_REQUEST_FILE);
         return;
     }
-    if (s_current_fw_bcd < 0x0900) legacy_check_run();
-    else bluetooth_check_run();
+    if (s_current_fw_bcd < 0x0900) {
+        daemon_log(LOG_LEVEL_WARN, "Bluetooth check: only for FW 9.00 and later");
+        return;
+    }
+    bluetooth_check_run();
 }
 
 // -------------------------------------------------------------
@@ -4455,6 +4389,10 @@ static void pairing_test_poll(uint64_t now_us) {
     if (ext_marker_exists(PAIR_REQUEST_FILE)) {
         s_next_check_us = ~0ULL;
         daemon_log(LOG_LEVEL_WARN, "Pairing test: cannot delete %s, not started", PAIR_REQUEST_FILE);
+        return;
+    }
+    if (s_current_fw_bcd < 0x0900) {
+        daemon_log(LOG_LEVEL_WARN, "Pairing test: only for FW 9.00 and later");
         return;
     }
     pairing_test_start(false);

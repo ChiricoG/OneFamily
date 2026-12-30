@@ -119,7 +119,7 @@ It has two parts:
 | **Arcade encoders for two players** | USB | — | — | Player 2 joins with the first button press |
 | **PS2 adapter for two controllers** | USB | Yes | — | `0810:0001`, see below |
 | **Mouse and keyboard** | USB | — | — | Off by default, not tested on a console yet, see [below](#mouse-and-keyboard) |
-| **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later |
+| **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later. Below 9.00: experimental, buttons only |
 
 The original DualShock 4 is left to the PS4, which already supports it. Its buttons, deadzones and vibration can be changed in games, see [Original DualShock 4](#original-dualshock-4).
 
@@ -134,7 +134,7 @@ The original DualShock 4 is left to the PS4, which already supports it. Its butt
 
 | PS4 firmware | DualSense over Bluetooth |
 | :--- | :--- |
-| Below 9.00 | Not available. USB controllers work. |
+| Below 9.00 | Experimental since v1.3.2-beta1: Safe mode, if OneFamily finds what it needs. [Read this first](#dualsense-by-bluetooth-below-firmware-900). USB controllers work. |
 | 9.00, 12.50, 13.02, 13.04, 13.50, 13.52 | All functions (Extended mode) |
 | Other versions from 9.00 to 14.02 | Safe mode: buttons, sticks, triggers and touchpad click. Extended mode is experimental. |
 
@@ -222,7 +222,7 @@ For PS, press Select first and then Down. Releasing Select before Down suppresse
 
 | | Minimum | Notes |
 | :--- | :--- | :--- |
-| **PS4 firmware** | 5.05 to 14.02 | DualSense over Bluetooth needs 9.00 or later |
+| **PS4 firmware** | 5.05 to 14.02 | DualSense over Bluetooth: 9.00 or later, experimental below |
 | **GoldHEN** | **2.4b18.10** | 2.4b18.12 or newer recommended |
 
 Any exploit that starts GoldHEN works. OneFamily was also reported to work with **nexHEN** ([#140](https://github.com/ChiricoG/OneFamily/issues/140)): load `onefamily.bin` there like other payloads.
@@ -252,6 +252,7 @@ The app writes its settings to `/data/onefamily/onefamily.ini`. These are only i
 | `mode` | User of the controllers: `auto` (default), `merge` (always the first user), `secondary` (second user) |
 | `multi_usb` | `1` (default) for up to 4 USB controllers, `0` for one |
 | `disable_speaker` | `1` turns off the speaker of USB PS4 controllers. Default `0` |
+| `dualsense_search` | `1` (default) searches what the DualSense needs over Bluetooth on firmwares without a table of addresses. `0` turns it off: on those firmwares only USB controllers work |
 | `dualsense_pairing_fix` | `1` (default) for a DualSense that works right after pairing, on firmware 9.00 and 14.02. `0` turns the fix off |
 
 Every controller can also have its own file, `/data/onefamily/controllers/<VID>_<PID>.ini`. The Buttons page of the app writes it. For controllers that are not generic it has one line per changed button, for example `l3 = touchpad` or `share = none`.
@@ -284,17 +285,28 @@ Extended 78-byte Bluetooth mode (`0x31`, required for wireless rumble, lightbar 
 
 On those firmwares you can opt in to **Companion App → Controllers → DualSense settings → Bluetooth Mode → Extended (Experim.)** (`dualsense_bt_mode = 2`). OneFamily then uses the context address it reads from the kernel code of your console. This has not been verified on your firmware and **may crash the console**: save your game first. If the console crashes while the mode is being tried, OneFamily goes back to Safe Mode at the next start; to try again, select another mode and then Experimental. Please report the result with your `onefamily.log`, so the offset can be added to the verified list.
 
+### DualSense by Bluetooth below firmware 9.00
+
+New in v1.3.2-beta1, **experimental**: nobody has tried it on a console yet.
+
+Below 9.00 the addresses in the kernel are not known. OneFamily searches them when it starts, and there are two results:
+
+- **Found:** pair the DualSense in the PS4 Bluetooth settings. Buttons, sticks and triggers work, vibration and motion sensors do not.
+- **Not found:** nothing is changed, and the DualSense works only with a cable. The Diagnostics page of the Companion App and `/data/onefamily/onefamily.log` say it.
+
+The PS4 may stop, as it did with an early version on 5.05, so **do not start OneFamily while a game is open**. If it stops, turn it on again: OneFamily starts without Bluetooth, and tries once more at the next restart. After a second time it stays off. To turn the search off yourself, add `dualsense_search = 0` to `/data/onefamily/onefamily.ini`.
+
+Please report the result in an [issue](https://github.com/ChiricoG/OneFamily/issues), with your firmware and `onefamily.log`.
+
 ### Help with other Bluetooth controllers
 
 New in v1.3.2-beta1.
 
 OneFamily may support more Bluetooth controllers in the future, such as the Switch Pro or the Xbox Series. A small check tells what your console can do. It only reads and changes nothing.
 
-1. While OneFamily is running, create the empty file `/data/onefamily/bluetooth.check` by FTP.
+1. While OneFamily is running, create the empty file `/data/onefamily/bluetooth.check` by FTP. Firmware 9.00 or later.
 2. Wait for the message on the TV.
 3. Add the lines with `Bluetooth check` from `/data/onefamily/onefamily.log`, and the lines below them, to issue [#154](https://github.com/ChiricoG/OneFamily/issues/154), with the model of your PS4 (CUH-...).
-
-**Firmware below 9.00:** the same file starts another check, which looks for the code that the DualSense needs over Bluetooth. The DualSense still does not connect there: the result tells if it may be possible. The check only reads, but nobody has tried it on these firmwares and an early version of OneFamily made a PS4 with 5.05 stop, so save and close your games first. If the PS4 stops, restart it: the check does not repeat. Then open a [new issue](https://github.com/ChiricoG/OneFamily/issues) with your firmware and the same lines of the log.
 
 ### Several USB controllers at the same time
 

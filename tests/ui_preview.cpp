@@ -359,7 +359,7 @@ int main(int argc, char** argv) {
     #define ALL_ROWS() do { page.build(pads, cfg, hr); for (page.view.row = 0; page.view.row < DiagnosticsView::CHECKS; page.view.row++) DSHOW("diagnostics_texts"); page.view.row = 0; } while (0)
     static const char* const MESSAGES[] = { "DualSense BT (0x1): no input for 3 s", "Pairing fix: the console stopped right after", "Pairing fix not started", "while trying Extended",
         "EP_IN error", "interrupt transfer returned", "entered 15s cooldown", "0 buttons and 0 axes", "report descriptor", "recognized but", "detached during", "no virtual pad slot",
-        "libSceUsbd", "Failed to initialize USB Driver", "/dev/bt", "allowlist patch failed", "DualSense audio",
+        "libSceUsbd", "Failed to initialize USB Driver", "/dev/bt", "allowlist patch failed", "DualSense search: the five places were not found", "DualSense audio",
         "An unknown message that is much longer than the box of the page and has to be cut somewhere, because five lines are all the space there is" };
     for (const char* text : MESSAGES) {
         s_uptime = 59 * 60;
@@ -381,6 +381,13 @@ int main(int argc, char** argv) {
         pads.status.bluetooth_ready = fix == 3 ? 0 : 1; pads.status.extended_verified = fix == 4; ALL_ROWS();
         cfg.ds_game_audio = 0; page.firmware = pads.status.fw_bcd = 0x1402; pads.status.bluetooth_ready = 1; pads.status.extended_verified = 0; page.autorunOn = true;
     }
+    for (int search = 1; search <= 6; search++) { // firmwares without a table
+        pads.status.bluetooth_ready = search == 1; pads.status.bluetooth_search = search;
+        page.firmware = pads.status.fw_bcd = 0x1001; ALL_ROWS();
+        page.firmware = pads.status.fw_bcd = 0x0505; ALL_ROWS();
+        if (search == 4) { page.view.row = 2; DSHOW("diagnostics_search"); page.view.row = 0; }
+    }
+    pads.status.bluetooth_ready = 1; pads.status.bluetooth_search = 0;
     page.checking = true; page.view.logPath.clear(); ALL_ROWS(); page.shownFrames = 1; ALL_ROWS();
     (void)!system(("rm -rf '" + g_root + "'").c_str());
     }

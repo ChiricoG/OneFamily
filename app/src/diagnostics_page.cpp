@@ -209,6 +209,7 @@ static std::string explain(const std::string& text) {
         { "initialize USB", "the USB part did not start." },
         { "/dev/bt", "the Bluetooth part had to stop or to start again." },
         { "allowlist patch failed", "a DualSense cannot connect on this firmware." },
+        { "DualSense search", "Bluetooth is off for the DualSense on this firmware. See PS4 firmware on this page." },
         { "DualSense audio", "Game Audio had a problem." }
     };
     for (size_t i = 0; i < sizeof(KNOWN) / sizeof(KNOWN[0]); i++) {
@@ -257,12 +258,26 @@ static DiagItem check_firmware(uint32_t fw, const HidStatus& st, bool running) {
     static const char* const T = "PS4 firmware";
     std::string name = firmware_name(fw);
     if (!fw) return item(T, DIAG_OFF, name, "The PS4 did not tell its firmware.");
-    if (fw < 0x0900) return item(T, DIAG_OK, name, "USB controllers work. A DualSense without a cable needs firmware 9.00 or newer.");
     if (!running || st.bluetooth_ready < 0) return item(T, DIAG_OK, name, "OneFamily must run to tell what works on this firmware.");
+    switch (st.bluetooth_ready ? 0 : st.bluetooth_search) {
+        case 2: case 5:
+            return item(T, DIAG_OK, name + ", only USB", "USB controllers work. A DualSense works only with a cable: OneFamily did not find what it needs for Bluetooth.");
+        case 3:
+            return item(T, DIAG_NOTE, name + ", only USB", "USB controllers work. The search for Bluetooth is off in onefamily.ini (dualsense_search).",
+                        "Take the line dualsense_search out of onefamily.ini, then restart the PS4.");
+        case 4:
+            return item(T, DIAG_NOTE, name + ", only USB", "USB controllers work. Bluetooth is off for the DualSense, because the PS4 stopped after the last try.",
+                        "Restart the PS4 to try once more. If it stops again, Bluetooth stays off. Please create a report.");
+        case 6:
+            return item(T, DIAG_NOTE, name + ", only USB", "USB controllers work. OneFamily could not write a file it needs to try Bluetooth safely.",
+                        "Free some space on the PS4, then restart it.");
+        default: break;
+    }
     if (!st.bluetooth_ready) {
         return item(T, DIAG_BAD, name + ", no Bluetooth", "The Bluetooth part of OneFamily did not start: a DualSense works only with a cable. USB controllers are not affected.",
                     "Restart the PS4. If it stays like this, create a report.");
     }
+    if (fw < 0x0900) return item(T, DIAG_OK, name, "USB controllers work. A DualSense by Bluetooth is experimental below 9.00: buttons, sticks and triggers.");
     if (st.extended_verified) return item(T, DIAG_OK, name, "USB controllers work. Extended mode was confirmed on this firmware: a DualSense by Bluetooth has vibration and motion sensors.");
     return item(T, DIAG_OK, name, "USB controllers work. By Bluetooth a DualSense uses Safe Mode, without vibration: Extended mode was not verified on this firmware.");
 }
