@@ -39,6 +39,10 @@ public:
 
     static void mark_installed();
 
+    // Seconds since the payload was started, and the clock of the PS4 (seconds since 1970). -1 = not known
+    static long long payload_uptime();
+    static long long clock();
+
 private:
     enum Phase { PHASE_PING, PHASE_RELOAD, PHASE_DONE };
     Phase phase;

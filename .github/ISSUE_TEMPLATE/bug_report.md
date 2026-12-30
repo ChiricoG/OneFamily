@@ -13,8 +13,9 @@ A clear and concise description of what the bug is.
 **Expected behavior**
 A clear and concise description of what you expected to happen.
 
-**Logs**
-Upload the log file [/data/onefamily/onefamily.log]
+**Report**
+Companion App > Diagnostics > Cross creates the file /data/onefamily/report.txt. Attach it here: it contains the logs, your settings and the versions, without user names and Bluetooth addresses.
+No Diagnostics page in your version? Attach /data/onefamily/onefamily.log
 
 **Screenshots**
 If applicable, add screenshots to help explain your problem.

@@ -33,5 +33,8 @@ public:
     static bool setAudioPluginEnabled(bool enabled); // Game Audio setting: copies the GoldHEN plugin and lists it in plugins.ini
     static bool setDs4PluginEnabled(bool enabled);   // the same for the plugin of the original DualShock 4
     static bool isGamepadHelperOn(); // this GoldHEN plugin changes the same buttons
+    static bool isAudioPluginOn();   // installed and listed in plugins.ini
+    static bool isDs4PluginOn();
+    static uint32_t firmware();      // 0x0900 = 9.00, 0 = not known
     static InstallResult runInstallation(bool isUpdate = false);
 };

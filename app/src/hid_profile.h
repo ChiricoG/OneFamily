@@ -36,8 +36,12 @@ struct HidStatus {
     // Settings that change what a button of the controller becomes
     int guide_action;            // 0 = touchpad, 1 = share, others = PS button
     bool back_touchpad, swap_triggers, switch_positional;
+    // For the Diagnostics page, -1 = not known (no payload, or an older one)
+    int bluetooth_ready, extended_verified;
+    int pairing_fix;             // 0 = not used on this firmware, 1 = on, 2 = off in the INI file, 3 = off after a crash, 4 = failed
 
-    HidStatus() : fw_bcd(0), experimental_extended(0), guide_action(2), back_touchpad(false), swap_triggers(false), switch_positional(true) {}
+    HidStatus() : fw_bcd(0), experimental_extended(0), guide_action(2), back_touchpad(false), swap_triggers(false), switch_positional(true),
+                  bluetooth_ready(-1), extended_verified(-1), pairing_fix(-1) {}
 
     // False when the file is missing, of an older payload or still being written: "out" does not change
     static bool read(HidStatus& out);

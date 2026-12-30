@@ -61,6 +61,8 @@ It has two parts:
 | <img src="assets/screenshots/08_dualsense_tab.jpg" alt="DualSense page"/> | <img src="assets/screenshots/05_tester_calibration.jpg" alt="Input Tester with vibration test and stick drift check"/> |
 | **Info and updates** | |
 | <img src="assets/screenshots/07_info_tab.jpg" alt="Info page"/> | <img src="assets/screenshots/11_dualshock4_tab.jpg" alt="DualShock 4 page"/> |
+| **Diagnostics and bug report** | |
+| <img src="assets/screenshots/12_diagnostics.jpg" alt="Diagnostics page"/> | |
 
 ---
 
@@ -274,12 +276,16 @@ To help us add support for your gamepad quickly, please include:
 2. **Connection Type** (USB or 2.4 GHz wireless USB dongle).
 3. **OPTIONAL: Hardware Identifiers (VID & PID)**:
    - Check `/data/onefamily/onefamily.log` on your PS4, or connect the controller to a PC (Device Manager > Hardware IDs).
-   - Attach `onefamily.log` if you can: it also shows how the controller answers.
+   - Attach the report of **Companion App → Diagnostics** if you can, or `onefamily.log`: they also show how the controller answers.
 4. **Behavior on PS4**: What happens when plugged in (e.g., does the notification appear, is it detected as Generic HID, or completely ignored?).
 
 ### Reporting Bugs
 
-Please **follow the Bug Report template** and include the OneFamily, PS4 firmware and GoldHEN versions, and `/data/onefamily/onefamily.log`.
+1. Open **Companion App → Diagnostics**. It shows what works, what does not and what to do.
+2. Press **Cross** to create `/data/onefamily/report.txt`: the checks, your settings and the logs in one file. The names of the PS4 users and the Bluetooth addresses are hidden. If OneFamily has stopped, create it before you restart the PS4.
+3. Copy the file to a PC by FTP, open an issue with the **Bug Report template** and attach it. Add your GoldHEN version: the app cannot read it.
+
+**Triangle** shows the log on the TV, so a photo of it can help if you have no FTP. On versions without the Diagnostics page, attach `/data/onefamily/onefamily.log` and write your OneFamily and PS4 firmware versions.
 
 ---
 

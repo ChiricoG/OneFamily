@@ -163,7 +163,7 @@ static bool update_payloads_ini() {
     return true;
 }
 
-static uint32_t installed_firmware_bcd() {
+uint32_t Installer::firmware() {
     OrbisKernelSwVersion v;
     memset(&v, 0, sizeof(v));
     v.Size = sizeof(v);
@@ -242,7 +242,7 @@ static bool copy_plugin(const char* plugin) {
 
 bool Installer::setAudioPluginEnabled(bool enabled) {
     if (!enabled) return update_plugins_ini(AUDIO_PLUGIN, false, true);
-    return installed_firmware_bcd() == 0x0900 && copy_plugin(AUDIO_PLUGIN) && update_plugins_ini(AUDIO_PLUGIN, true, true);
+    return Installer::firmware() == 0x0900 && copy_plugin(AUDIO_PLUGIN) && update_plugins_ini(AUDIO_PLUGIN, true, true);
 }
 
 bool Installer::setDs4PluginEnabled(bool enabled) {
@@ -263,6 +263,23 @@ bool Installer::isGamepadHelperOn() {
     }
     return false;
 }
+
+static bool is_plugin_on(const char* plugin) {
+    const std::string path = std::string(TARGET_PLUGIN_DIR) + plugin;
+    if (!file_exists(path.c_str()) && !file_exists((std::string(TARGET_USER_PLUGIN_DIR) + plugin).c_str())) return false;
+    std::string content;
+    if (!read_text_file(PLUGINS_INI_PATH, content)) read_text_file(PLUGINS_INI_USER_PATH, content);
+    for (size_t pos = 0; pos < content.size();) {
+        size_t end = content.find('\n', pos);
+        if (end == std::string::npos) end = content.size();
+        if (plugin_line(content.substr(pos, end - pos), path) == PLUGIN_ON) return true;
+        pos = end + 1;
+    }
+    return false;
+}
+
+bool Installer::isAudioPluginOn() { return is_plugin_on(AUDIO_PLUGIN); }
+bool Installer::isDs4PluginOn() { return is_plugin_on(DS4_PLUGIN); }
 
 bool Installer::isPayloadUpToDate() {
     // 1. Locate bundled payload
@@ -519,7 +536,7 @@ InstallResult Installer::runInstallation(bool isUpdate) {
 
     // 6. Game audio plugin: only for users who switched Game Audio on. Otherwise plugins.ini is not touched,
     // except to take out a line left by an earlier test version
-    res.audioPluginWanted = cfgMgr.getConfig().ds_game_audio && installed_firmware_bcd() == 0x0900;
+    res.audioPluginWanted = cfgMgr.getConfig().ds_game_audio && Installer::firmware() == 0x0900;
     if (res.audioPluginWanted) res.audioPluginInstalled = copy_plugin(AUDIO_PLUGIN) && update_plugins_ini(AUDIO_PLUGIN, true, false);
     else update_plugins_ini(AUDIO_PLUGIN, false, false);
 

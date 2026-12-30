@@ -80,6 +80,17 @@ void HealthCheck::mark_installed() {
     write_file("onefamily.installed", text);
 }
 
+long long HealthCheck::payload_uptime() {
+    Moment now, started;
+    if (!read_now(now) || !read_moment("onefamily.started", started) || restarted_since(started, now) != RESTART_NO) return -1;
+    return now.uptime - started.uptime;
+}
+
+long long HealthCheck::clock() {
+    Moment now;
+    return read_now(now) ? now.boot + now.uptime : -1;
+}
+
 void HealthCheck::start() {
     report = HealthReport();
     frame = 0;

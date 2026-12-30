@@ -8,6 +8,7 @@
 #include <vector>
 #define private public
 #include "pkg_updater.h"
+#include "diagnostics_page.cpp"
 #undef private
 #include "ui.h"
 
@@ -21,6 +22,18 @@ UpdaterState PkgUpdater::get_state() const { return m_state; }
 UpdaterProgress PkgUpdater::get_progress() const { return m_progress; }
 std::string PkgUpdater::get_latest_version() const { return m_latestVersion; }
 std::string PkgUpdater::get_status_message() const { return m_statusMessage; }
+
+// The console around the Diagnostics page
+static long long s_uptime = -1;
+void HealthCheck::start() {}
+bool HealthCheck::step() { return true; }
+long long HealthCheck::payload_uptime() { return s_uptime; }
+long long HealthCheck::clock() { return -1; }
+bool Installer::isAutorunOn() { return true; }
+bool Installer::isAudioPluginOn() { return false; }
+bool Installer::isDs4PluginOn() { return false; }
+bool Installer::isGamepadHelperOn() { return false; }
+uint32_t Installer::firmware() { return 0; }
 
 // Text boxes of the current screen, recorded through -Wl,--wrap of Scene2D::DrawText
 struct Box { std::string text; int x0, y0, x1, y1; };
@@ -52,6 +65,11 @@ static void finish(Scene2D* scene, const char* name) {
         }
         if (a.text.size() > 3 && a.text.compare(a.text.size() - 3, 3, "...") == 0) {
             printf("%s: does not fit: \"%s\"\n", name, a.text.c_str());
+            s_problems++;
+        }
+        // Diagnostics: the explanation ends above its line, the help above the end of the card
+        if (strncmp(name, "diagnostics", 11) == 0 && a.x0 > 1300 && ((a.y0 < 404 && a.y1 > 400) || (a.y0 < 614 && a.y1 > 590))) {
+            printf("%s: too many lines: \"%s\"\n", name, a.text.c_str());
             s_problems++;
         }
         for (size_t j = i + 1; j < s_boxes.size(); j++) {
@@ -111,9 +129,10 @@ int main(int argc, char** argv) {
     PadStatus silent = ds;
     silent.slot = silent.player = 4; silent.battery = -1; silent.silent = 1; silent.vibration = false;
     ControllersView empty, view;
+    DiagnosticsView diag;
     #define ADD(p, n) do { PadCard c; c.pad = p; c.changes = n; view.cards.push_back(c); view.status.pads.push_back(p); } while (0)
     #define SHOW(tab, card, toastFrames, data, toast, v, name) \
-        do { ui.render(scene, cfg, tab, card, toastFrames, data, tester, toast, v, &up); finish(scene, name); } while (0)
+        do { ui.render(scene, cfg, tab, card, toastFrames, data, tester, toast, v, diag, &up); finish(scene, name); } while (0)
     ui.set_health(running());
 
     // Settings
@@ -258,6 +277,74 @@ int main(int argc, char** argv) {
     res.payloadCopied = res.configCreated = false; res.detailMessage = "Could not locate bundled onefamily.bin in /app0/assets/payload/";
     ui.render_wizard(scene, res, 0);
     finish(scene, "wizard_payload_error");
+
+    {
+    // Diagnostics: every text the page can show, from the real checks, with and without the report. All have to fit.
+    g_root = s_out + "/console";
+    (void)!system(("rm -rf '" + g_root + "'; mkdir -p '" + g_root + "/data/onefamily'").c_str());
+    #define DSHOW(name) do { ui.render(scene, cfg, TAB_DIAGNOSTICS, 0, 0, pad, tester, NULL, empty, page.view, &up); finish(scene, name); } while (0)
+    DiagnosticsPage page;
+    ControllersView pads;
+    HealthReport hr = running();
+    page.shownFrames = 100;
+    page.firmware = 0x0900;
+    pads.status.fw_bcd = 0x0900; pads.status.bluetooth_ready = pads.status.extended_verified = pads.status.pairing_fix = 1;
+    #define PADS(...) do { const PadStatus list[] = { __VA_ARGS__ }; pads.cards.clear(); pads.status.pads.clear(); \
+        for (const PadStatus& p : list) { PadCard c; c.pad = p; pads.cards.push_back(c); pads.status.pads.push_back(p); } } while (0)
+    auto log = [&](const std::string& text) {
+        assert(write_all("/data/onefamily/onefamily.log", text.data(), text.size(), 0666));
+        page.read_log(); page.show_lines(1 << 30);
+    };
+    std::string start = "[INFO] [0.000] === OneFamily Daemon " ONEFAMILY_VERSION_STRING " (Native) Starting ===\n[INFO] [0.412] resolve_version: rc=0, firmware=0x09008031\n";
+    for (int i = 0; i < 40; i++) start += "[INFO] [" + std::to_string(14 + i) + ".220] USB 0x045E:0x0B12 IF 0 alt 0: class=FF/47/D0 endpoints=2\n";
+    log(start);
+    PADS(ds, xbox);
+    page.build(pads, cfg, hr); DSHOW("diagnostics");
+
+    PadStatus quiet = ds, first, safe = ds;
+    quiet.silent = 1; quiet.battery = -1; first = quiet; first.silent = 2; safe.extended = false;
+    page.firmware = 0x1100; pads.status.extended_verified = 0; pads.status.pairing_fix = 0;
+    page.ds4On = page.gamepadHelper = true;
+    s_uptime = 215;
+    log(start + "[WARN] [61.102] Xbox EP_IN error 0x802400FF \xE2\x80\x94 attempting ClearHalt recovery (count=1)\n[INFO] [61.300] Virtual DS4 Slot 2 (DualSense) registered with handle=0x2010500\n"
+        "[ERROR] [80.000] Failed to load libSceUsbd.sprx\n[WARN] [94.455] DualSense BT (0xA0AB51C2D3E4): no input for 3 s (reports=2, last_ev=0x13, read_rc=0x0, ext=1)\n");
+    PADS(quiet, xbox);
+    page.build(pads, cfg, hr); page.view.row = 3; DSHOW("diagnostics_problems");
+    page.view.log = true; DSHOW("diagnostics_log");
+    page.view.problemsOnly = true; page.show_lines(0); DSHOW("diagnostics_log_problems");
+    log(start); DSHOW("diagnostics_log_no_problems");
+    page.view.problemsOnly = page.view.log = false;
+    page.view.reportKb = 1024; page.view.reportPath = "/user/data/onefamily/report.txt"; page.view.row = 6; DSHOW("diagnostics_report");
+    page.view.reportKb = 0;
+
+    #define ALL_ROWS() do { page.build(pads, cfg, hr); for (page.view.row = 0; page.view.row < DiagnosticsView::CHECKS; page.view.row++) DSHOW("diagnostics_texts"); page.view.row = 0; } while (0)
+    static const char* const MESSAGES[] = { "DualSense BT (0x1): no input for 3 s", "Pairing fix: the console stopped right after", "Pairing fix not started", "while trying Extended",
+        "EP_IN error", "interrupt transfer returned", "entered 15s cooldown", "0 buttons and 0 axes", "report descriptor", "recognized but", "detached during", "no virtual pad slot",
+        "libSceUsbd", "Failed to initialize USB Driver", "/dev/bt", "allowlist patch failed", "DualSense audio",
+        "An unknown message that is much longer than the box of the page and has to be cut somewhere, because five lines are all the space there is" };
+    for (const char* text : MESSAGES) {
+        s_uptime = 59 * 60;
+        log("[WARN] [0.100] " + std::string(text) + "\n");
+        page.build(pads, cfg, hr); page.view.row = 6; DSHOW("diagnostics_texts");
+    }
+    const PadStatus states[] = { quiet, first, safe, ds };
+    const HealthState healths[] = { HEALTH_RUNNING, HEALTH_OLD_RUNNING, HEALTH_RESTART, HEALTH_NOT_STARTED, HEALTH_STOPPED };
+    for (int fix = 0; fix <= 4; fix++) {
+        for (const PadStatus& p : states) { PADS(p, p, p, twin); pads.status.pairing_fix = fix; ALL_ROWS(); }
+        pads.cards.clear(); pads.status.pads.clear(); ALL_ROWS();
+        // The other choices of each check, a different one in each round
+        hr.state = healths[fix]; hr.runningVersion = "v1.3.2-beta12"; hr.restartKnown = false; ALL_ROWS();
+        hr = running();
+        PADS(safe); cfg.ds_bt_mode = fix % 3; pads.status.experimental_extended = fix < 3 ? fix : 2; ALL_ROWS();
+        cfg.ds_bt_mode = 1; pads.status.experimental_extended = 0;
+        page.autorunOn = fix & 1; page.ds4On = fix & 1; page.gamepadHelper = fix == 0; page.ds4Plugin = fix >= 3; page.audioPlugin = fix == 4; cfg.ds_game_audio = fix >= 2;
+        page.firmware = pads.status.fw_bcd = fix == 0 ? 0 : fix == 1 ? 0x0505 : 0x0900;
+        pads.status.bluetooth_ready = fix == 3 ? 0 : 1; pads.status.extended_verified = fix == 4; ALL_ROWS();
+        cfg.ds_game_audio = 0; page.firmware = pads.status.fw_bcd = 0x1402; pads.status.bluetooth_ready = 1; pads.status.extended_verified = 0; page.autorunOn = true;
+    }
+    page.checking = true; page.view.logPath.clear(); ALL_ROWS(); page.shownFrames = 1; ALL_ROWS();
+    (void)!system(("rm -rf '" + g_root + "'").c_str());
+    }
 
     printf("ui_preview: %d layout problems\n", s_problems);
     return s_problems != 0;

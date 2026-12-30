@@ -28,9 +28,19 @@ typedef struct {
     bool builtin_map, axis_l2, axis_r2;
 } AppLinkPad;
 
+typedef struct {
+    uint32_t fw_bcd;
+    int experimental;           // 1 = Extended (Experimental) can be tried on this firmware, 2 = turned off after a crash
+    bool bluetooth;             // /dev/bt is open: a DualSense can connect
+    bool verified;              // Extended mode was confirmed on this firmware
+    int pairing_fix;            // 0 = not used on this firmware, 1 = on, 2 = turned off in the INI file,
+                                // 3 = off until the next start, the console stopped with it, 4 = could not be turned on
+} AppLinkBluetooth;
+
 // Implemented by the drivers: add the connected controllers, return the new count
 int usb_driver_app_pads(AppLinkPad *pads, int count, int max);
 int bt_driver_app_pads(AppLinkPad *pads, int count, int max);
+void bt_driver_app_state(AppLinkBluetooth *state);
 
 // Main loop: about every 50 ms and every 250 ms
 void app_link_poll_learn(uint64_t now_us);

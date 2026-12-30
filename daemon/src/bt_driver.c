@@ -130,11 +130,13 @@ static void disconnect_test_poll(uint64_t now_us);
 static void pairing_test_poll(uint64_t now_us);
 static void pairing_test_restore(void);
 static void pairing_test_event(uint8_t type, uint64_t address);
+static bool pairing_fix_firmware(void);
 static struct { // pairing fix and pairing test
     bool     active;      // the kernel jump is changed
     bool     again;       // the test was active before /dev/bt was opened again
     bool     automatic;   // turned on by OneFamily (FW 9.00), not by the request file
     bool     tried;       // automatic fix already tried since Bluetooth started
+    bool     skip;        // the console stopped with it: off until the next start of OneFamily
     uint64_t pending_us;  // PAIR_PENDING_FILE was written at this time, 0 = not there
     uint32_t jump, from, to;
 } s_refresh;
@@ -1597,10 +1599,13 @@ int bt_driver_app_pads(AppLinkPad *pads, int count, int max) {
     return count;
 }
 
-void bt_driver_get_firmware(uint32_t *bcd, int *experimental) {
-    *bcd = s_current_fw_bcd;
-    // 1 = Extended (Experimental) can be tried on this firmware, 2 = turned off after a crash
-    *experimental = s_ext_blocked ? 2 : (s_derived_ctx_off != 0 && !verified_ctx_off(s_current_fw_bcd)) ? 1 : 0;
+void bt_driver_app_state(AppLinkBluetooth *state) {
+    state->fw_bcd = s_current_fw_bcd;
+    state->verified = verified_ctx_off(s_current_fw_bcd) != 0;
+    state->experimental = s_ext_blocked ? 2 : (s_derived_ctx_off != 0 && !state->verified) ? 1 : 0;
+    state->bluetooth = s_bt_fd >= 0;
+    state->pairing_fix = s_refresh.active ? 1 : !pairing_fix_firmware() ? 0 : !g_daemon_config.dualsense_pairing_fix ? 2 :
+                         s_refresh.skip ? 3 : s_refresh.tried ? 4 : 1;
 }
 
 static void extended_sample(BtDevice* dev, OrbisPadData* ds4, const uint8_t* report, float dt) {
@@ -3997,11 +4002,16 @@ static void pairing_test_restore(void) {
     pairing_guard_done();
 }
 
-// Firmwares where the change worked on a console: on by itself, once for each start of Bluetooth
+// Firmwares where the change worked on a console
+static bool pairing_fix_firmware(void) {
+    return s_current_fw_bcd == 0x0900 || s_current_fw_bcd == 0x1402;
+}
+
+// There it is on by itself, once for each start of Bluetooth
 static void pairing_fix_poll(uint64_t now_us) {
-    static bool s_checked = false, s_skip = false;
+    static bool s_checked = false;
     if (s_refresh.pending_us && now_us - s_refresh.pending_us >= PAIR_GUARD_US) pairing_guard_done();
-    if (s_current_fw_bcd != 0x0900 && s_current_fw_bcd != 0x1402) return;
+    if (!pairing_fix_firmware()) return;
     if (!g_daemon_config.dualsense_pairing_fix) {
         if (s_refresh.active && s_refresh.automatic) pairing_test_restore();
         s_refresh.tried = false;
@@ -4009,14 +4019,14 @@ static void pairing_fix_poll(uint64_t now_us) {
     }
     if (!s_checked) {
         s_checked = true;
-        s_skip = ext_marker_exists(PAIR_PENDING_FILE);
-        if (s_skip) {
+        s_refresh.skip = ext_marker_exists(PAIR_PENDING_FILE);
+        if (s_refresh.skip) {
             daemon_sys_unlink(PAIR_PENDING_FILE);
             daemon_log(LOG_LEVEL_WARN, "Pairing fix: the console stopped right after the last start, off until the next one");
             daemon_notify("OneFamily: pairing fix off until the next restart");
         }
     }
-    if (s_skip || s_refresh.active || s_refresh.again || s_refresh.tried) return;
+    if (s_refresh.skip || s_refresh.active || s_refresh.again || s_refresh.tried) return;
     s_refresh.tried = true;
     pairing_test_start(true);
 }

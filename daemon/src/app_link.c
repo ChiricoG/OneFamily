@@ -51,14 +51,15 @@ void app_link_write_status(void) {
     int count = usb_driver_app_pads(pads, 0, APP_LINK_MAX_PADS);
     count = bt_driver_app_pads(pads, count, APP_LINK_MAX_PADS);
 
-    uint32_t firmware = 0;
-    int experimental = 0;
-    bt_driver_get_firmware(&firmware, &experimental);
+    AppLinkBluetooth bt;
+    memset(&bt, 0, sizeof(bt));
+    bt_driver_app_state(&bt);
 
     now.len = 0;
     add(&now, "format = 2\nfw_bcd = 0x%04X\nexperimental_extended = %d\n"
+              "bluetooth_ready = %d\nextended_verified = %d\npairing_fix = %d\n"
               "guide_action = %d\nback_action = %d\nswap_triggers = %d\nswitch_positional = %d\n",
-        firmware, experimental, (int)g_daemon_config.guide_action, (int)g_daemon_config.back_button_action,
+        bt.fw_bcd, bt.experimental, bt.bluetooth, bt.verified, bt.pairing_fix, (int)g_daemon_config.guide_action, (int)g_daemon_config.back_button_action,
         g_daemon_config.swap_triggers_bumpers ? 1 : 0, g_daemon_config.switch_positional ? 1 : 0);
     // Pads in use first, in the order of the virtual pads
     for (int slot = 0; slot <= VPAD_MAX_SLOTS; slot++) {

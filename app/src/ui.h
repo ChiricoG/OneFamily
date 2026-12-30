@@ -48,9 +48,10 @@ enum AppTabId {
     TAB_SETTINGS = 0,
     TAB_TESTER = 1,
     TAB_CONTROLLERS = 2,
-    TAB_INFO = 3
+    TAB_DIAGNOSTICS = 3,
+    TAB_INFO = 4
 };
-const int TAB_COUNT = 4;
+const int TAB_COUNT = 5;
 
 // One line of the Controllers page
 struct PadCard {
@@ -99,6 +100,35 @@ struct ControllersView {
     const PadCard* current() const { return selected >= 0 && selected < (int)cards.size() ? &cards[selected] : NULL; }
 };
 
+// The Diagnostics page and its log
+enum DiagState { DIAG_OK, DIAG_NOTE, DIAG_BAD, DIAG_OFF }; // OFF = not used or not known
+
+struct DiagItem {
+    const char* title;
+    DiagState state;
+    std::string value, found, todo;
+};
+
+struct DiagLine {
+    char level;             // 'E' = error, 'W' = warning, others = nothing special
+    std::string time, text;
+};
+
+struct DiagnosticsView {
+    enum { CHECKS = 7, LOG_ROWS = 18 };
+    std::vector<DiagItem> items;    // empty = not ready
+    int row;
+    int reportKb;                   // size of the report just written, 0 = none
+    std::string reportPath;
+    // Log
+    bool log, problemsOnly;
+    std::vector<DiagLine> lines;    // the ones on the screen
+    int logFirst, logTotal;
+    std::string logPath;            // empty = no log
+
+    DiagnosticsView() : row(0), reportKb(0), log(false), problemsOnly(false), logFirst(0), logTotal(0) {}
+};
+
 class UI {
 public:
     UI();
@@ -107,7 +137,8 @@ public:
     bool init(Scene2D* scene);
     void render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int selectedCard,
                 int toastFrames, const OrbisPadData& padData, const TesterState& tester,
-                const char* toastMsg, const ControllersView& controllers, const PkgUpdater* updater);
+                const char* toastMsg, const ControllersView& controllers, const DiagnosticsView& diagnostics,
+                const PkgUpdater* updater);
     void render_health(Scene2D* scene, const HealthReport& report);
     void render_checking(Scene2D* scene, int frame);
     void set_health(const HealthReport& report) { health = report; }
@@ -200,5 +231,7 @@ private:
     void render_dialog(Scene2D* scene, const ControllersView& view);
     void render_dualshock(Scene2D* scene, const ControllersView& view);
     void render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard, const HidStatus& status);
+    void render_diagnostics(Scene2D* scene, const DiagnosticsView& view);
+    void render_log(Scene2D* scene, const DiagnosticsView& view);
     void render_info(Scene2D* scene, const PkgUpdater* updater);
 };

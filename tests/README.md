@@ -81,14 +81,14 @@ g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src -Iinclu
 
 ## Companion App buttons
 
-`app_input.cpp` runs the real main loop of the app with simulated controllers. It checks that no button controls the app in Test Mode, that tests do not disturb each other and that pages do not change by themselves. It also goes through the Controllers and Buttons pages, with a controller that disappears, a held button and no answer in every dialog.
+`app_input.cpp` runs the real main loop of the app with simulated controllers. It checks that no button controls the app in Test Mode, that tests do not disturb each other and that pages do not change by themselves. It also goes through the Controllers and Buttons pages, with a controller that disappears, a held button and no answer in every dialog. The Diagnostics page is tested with real files: the checks, a long log, a report that cannot be saved, and that no name of a PS4 user and no Bluetooth address gets into the report.
 
 On a console, check that Square makes the right controller vibrate with two controllers connected, that "press the button you want" does not open a PS4 menu with the PS button, and that the old buttons come back without an answer.
 
 ```sh
 g++ -std=c++14 -g -w -fsanitize=address,undefined -DGRAPHICS_USES_FONT -Itests/host -Iapp/src -Iapp/src/common -Iinclude \
     $(pkg-config --cflags freetype2) tests/app_input.cpp app/src/config_manager.cpp app/src/hid_profile.cpp \
-    app/src/controllers_page.cpp -o /tmp/onefamily-input
+    app/src/controllers_page.cpp app/src/diagnostics_page.cpp -o /tmp/onefamily-input
 ASAN_OPTIONS=detect_leaks=0 /tmp/onefamily-input
 ```
 

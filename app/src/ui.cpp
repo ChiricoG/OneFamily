@@ -418,6 +418,7 @@ void UI::render_sidebar(Scene2D* scene, int currentTabId, const PkgUpdater* upda
         { TAB_SETTINGS,    "Settings",     ICON_SETTINGS },
         { TAB_TESTER,      "Input Tester", ICON_BUTTONS },
         { TAB_CONTROLLERS, "Controllers",  ICON_TESTER },
+        { TAB_DIAGNOSTICS, "Diagnostics",  ICON_TARGET },
         { TAB_INFO,        "Info",         ICON_INFO }
     };
     bool update = updater && updater->get_state() == UPDATER_UPDATE_AVAILABLE;
@@ -444,7 +445,7 @@ void UI::render_sidebar(Scene2D* scene, int currentTabId, const PkgUpdater* upda
         draw_panel(scene, MARGIN_L, bottom - 84, SIDEBAR_W, 84, 14, restart ? COLOR_YELLOW_CARD : COLOR_RED_CARD, color, 1);
         draw_icon(scene, restart ? ICON_REFRESH : ICON_FAIL, MARGIN_L + PAD + 16, bottom - 42, color);
         draw_text(scene, restart ? "Restart needed" : "Not running", fontValue, MARGIN_L + PAD + 50, bottom - 55, SIDEBAR_W - 90, COLOR_WHITE);
-        draw_text(scene, "Help is in Info", fontFooter, MARGIN_L + PAD + 50, bottom - 29, SIDEBAR_W - 90, color);
+        draw_text(scene, "See Diagnostics", fontFooter, MARGIN_L + PAD + 50, bottom - 29, SIDEBAR_W - 90, color);
         bottom -= 94;
     }
     if (update) {
@@ -459,7 +460,8 @@ void UI::render_sidebar(Scene2D* scene, int currentTabId, const PkgUpdater* upda
 
 void UI::render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int selectedCard,
                 int toastFrames, const OrbisPadData& padData, const TesterState& tester,
-                const char* toastMsg, const ControllersView& controllers, const PkgUpdater* updater) {
+                const char* toastMsg, const ControllersView& controllers, const DiagnosticsView& diagnostics,
+                const PkgUpdater* updater) {
     if (!scene) return;
 
     psBg.update(0.01666f);
@@ -481,6 +483,10 @@ void UI::render(Scene2D* scene, const AppConfig& cfg, int currentTabId, int sele
     } else if (currentTabId == TAB_CONTROLLERS && controllers.page == ControllersView::DUALSHOCK) {
         render_dualshock(scene, controllers);
         if (controllers.dialog != ControllersView::NO_DIALOG) render_dialog(scene, controllers);
+    } else if (currentTabId == TAB_DIAGNOSTICS && diagnostics.log) {
+        render_log(scene, diagnostics);
+    } else if (currentTabId == TAB_DIAGNOSTICS) {
+        render_diagnostics(scene, diagnostics);
     } else if (currentTabId == TAB_CONTROLLERS) {
         render_controllers(scene, controllers);
     } else {
@@ -1140,6 +1146,97 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
     hints[count++] = Hint{ BTN_CIRCLE, BTN_NONE, "Back", true };
     draw_footer(scene, ICON_DUALSENSE, devices.size() > 1 ? format("%d DualSense connected", (int)devices.size()) : std::string("DualSense connected"),
                 "The settings apply to every DualSense", COLOR_TEXT_DIM, hints, count);
+}
+
+// =============================================================================
+// Diagnostics
+// =============================================================================
+void UI::render_diagnostics(Scene2D* scene, const DiagnosticsView& view) {
+    draw_page_title(scene, "Diagnostics", "What works, what does not, and a file for your bug report.", CONTENT_W);
+    static const IconId icons[DiagnosticsView::CHECKS] = { ICON_REFRESH, ICON_SETTINGS, ICON_LAYOUT, ICON_BLUETOOTH, ICON_TESTER, ICON_EFFECT, ICON_BELL };
+    const int listW = 860, rowH = 98;
+    int count = (int)view.items.size(), problems = 0;
+    if (count < 2 || count > DiagnosticsView::CHECKS || view.row < 0 || view.row >= count) return;
+    for (int i = 0; i < count; i++) {
+        const DiagItem& it = view.items[i];
+        bool sel = i == view.row;
+        int y = CONTENT_Y + i * (CONTENT_H - rowH) / (count - 1), cy = y + rowH / 2;
+        Color color = it.state == DIAG_OK ? COLOR_GREEN : it.state == DIAG_NOTE ? COLOR_YELLOW : it.state == DIAG_BAD ? COLOR_RED : COLOR_TEXT_DIM;
+        if (it.state == DIAG_BAD || it.state == DIAG_NOTE) problems++;
+        draw_card(scene, CONTENT_X, y, listW, rowH, sel);
+        draw_icon(scene, icons[i], CONTENT_X + PAD + 16, cy, sel ? COLOR_WHITE : COLOR_BLUE_BRIGHT);
+        draw_text(scene, it.title, fontCardTitle, CONTENT_X + PAD + 56, cy, 300, COLOR_WHITE);
+        IconId mark = it.state == DIAG_OK ? ICON_OK : it.state == DIAG_BAD ? ICON_FAIL : ICON_INFO;
+        draw_icon(scene, mark, CONTENT_X + listW - PAD - 16, cy, color);
+        draw_text_right(scene, it.value, fontValue, CONTENT_X + listW - PAD - 48, cy, 420, it.state == DIAG_OFF ? COLOR_TEXT_DIM : COLOR_WHITE);
+    }
+
+    // The selected check
+    const DiagItem& it = view.items[view.row];
+    int x = CONTENT_X + listW + GAP, w = CONTENT_X + CONTENT_W - x, y = CONTENT_Y, h = 430;
+    draw_card(scene, x, y, w, h);
+    draw_card_title(scene, icons[view.row], it.title, x, y, w);
+    draw_paragraph(scene, it.found, fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
+    if (!it.todo.empty()) {
+        scene->DrawRectangle(x + PAD, y + 236, w - 2 * PAD, 1, COLOR_CARD_BORDER);
+        draw_text(scene, "What to do", fontValue, x + PAD, y + 268, w - 2 * PAD, COLOR_YELLOW);
+        draw_paragraph(scene, it.todo, fontCardDesc, x + PAD, y + 306, w - 2 * PAD, 30, COLOR_TEXT);
+    }
+
+    // The report
+    y += h + GAP; h = CONTENT_Y + CONTENT_H - y;
+    if (view.reportKb) {
+        draw_panel(scene, x, y, w, h, 14, COLOR_GREEN_CARD, COLOR_GREEN, 2);
+        draw_card_title(scene, ICON_OK, format("Report ready, %d KB", view.reportKb), x, y, w);
+        draw_text(scene, view.reportPath, fontValue, x + PAD, y + 88, w - 2 * PAD, COLOR_WHITE);
+        draw_paragraph(scene, "Copy it to your PC by FTP and attach it to an issue on github.com/ChiricoG/OneFamily.", fontCardDesc, x + PAD, y + 128, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_paragraph(scene, "Add your GoldHEN version: the app cannot read it.", fontFooter, x + PAD, y + 226, w - 2 * PAD, 28, COLOR_YELLOW);
+    } else {
+        draw_card(scene, x, y, w, h);
+        draw_card_title(scene, ICON_DOWNLOAD, "Report for a bug", x, y, w);
+        draw_paragraph(scene, "One file with these checks, your settings, the buttons you changed and the logs.", fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_paragraph(scene, "PS4 user names and Bluetooth addresses are hidden.", fontFooter, x + PAD, y + 166, w - 2 * PAD, 28, COLOR_TEXT_DIM);
+        draw_button(scene, BTN_CROSS, x + PAD + 16, y + h - 44);
+        draw_text(scene, "Create the report", fontValue, x + PAD + 48, y + h - 44, w - 2 * PAD - 48, COLOR_WHITE);
+    }
+    const Hint hints[] = {
+        { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Choose", true }, { BTN_CROSS, BTN_NONE, "Report", true },
+        { BTN_TRIANGLE, BTN_NONE, "Log", true }, { BTN_SQUARE, BTN_NONE, "Check again", false }, { BTN_OPTIONS, BTN_NONE, "Exit", false }
+    };
+    draw_footer(scene, problems ? ICON_INFO : ICON_OK, problems ? format(problems == 1 ? "%d thing to look at" : "%d things to look at", problems) : std::string("No problems found"),
+                problems ? "Choose it to see what to do" : "OneFamily works as it should", problems ? COLOR_YELLOW : COLOR_GREEN, hints, 6);
+}
+
+void UI::render_log(Scene2D* scene, const DiagnosticsView& view) {
+    draw_page_title(scene, "Log", "What OneFamily wrote, newest at the bottom. Yellow and red lines are problems.", CONTENT_W);
+    const int rows = DiagnosticsView::LOG_ROWS, lineH = 38;
+    draw_card(scene, CONTENT_X, CONTENT_Y, CONTENT_W, CONTENT_H);
+    for (int i = 0; i < rows && i < (int)view.lines.size(); i++) {
+        const DiagLine& l = view.lines[i];
+        int cy = CONTENT_Y + 48 + i * lineH;
+        Color color = l.level == 'E' ? COLOR_RED : l.level == 'W' ? COLOR_YELLOW : COLOR_TEXT;
+        if (l.level != 'I') draw_circle(scene, CONTENT_X + PAD + 6, cy, 5, color);
+        draw_text_right(scene, l.time, fontFooter, CONTENT_X + 150, cy, 110, COLOR_TEXT_DIM);
+        draw_text(scene, l.text, fontFooter, CONTENT_X + 174, cy, CONTENT_W - 174 - 60, color);
+    }
+    if (view.lines.empty()) {
+        draw_text_centered(scene, view.logPath.empty() ? "There is no log yet" : view.problemsOnly ? "No problems in this log" : "The log is empty",
+                           fontCardTitle, CONTENT_X + CONTENT_W / 2, CONTENT_Y + CONTENT_H / 2, CONTENT_W - 100, COLOR_TEXT_DIM);
+    }
+    // Position in the file
+    if (view.logTotal > rows) {
+        int barX = CONTENT_X + CONTENT_W - 24, barH = CONTENT_H - 60, thumb = barH * rows / view.logTotal;
+        if (thumb < 40) thumb = 40;
+        scene->DrawRectangle(barX, CONTENT_Y + 30, 6, barH, COLOR_CARD_BORDER);
+        scene->DrawRectangle(barX, CONTENT_Y + 30 + (barH - thumb) * view.logFirst / (view.logTotal - rows), 6, thumb, COLOR_BLUE_BRIGHT);
+    }
+    const Hint hints[] = {
+        { BTN_ARROWS, BTN_NONE, "Scroll", true }, { BTN_L1, BTN_R1, "Page", false },
+        { BTN_SQUARE, BTN_NONE, view.problemsOnly ? "All lines" : "Only problems", true }, { BTN_CIRCLE, BTN_NONE, "Back", true }
+    };
+    draw_footer(scene, ICON_BELL, view.problemsOnly ? format(view.logTotal == 1 ? "%d problem" : "%d problems", view.logTotal) :
+                view.lines.empty() ? std::string("Log") : format("Lines %d to %d of %d", view.logFirst + 1, view.logFirst + (int)view.lines.size(), view.logTotal),
+                view.logPath, COLOR_TEXT_DIM, hints, 4);
 }
 
 // =============================================================================

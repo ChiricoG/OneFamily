@@ -90,13 +90,15 @@ static void changed(uint32_t jump, const char *bytes) { // only these six bytes,
 }
 static void refused(void) { assert(!s_refresh.active && !writes && !requested && !memcmp(image, before, sizeof image) && count("nothing was changed") == 1); }
 
+static int shown(void) { AppLinkBluetooth b; bt_driver_app_state(&b); return b.pairing_fix; } // on the Diagnostics page
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc > 1) { // the console stopped during the last start: this start goes without the fix, the next one has it again
         g_daemon_config.dualsense_pairing_fix = 1; s_current_fw_bcd = 0x0900; pair_pending = true; build(0x5A2E81, 0x5A3608, 0x5A538F);
         for (int i = 0; i < 20; i++) pairing_test_poll(now += 3000000);
-        assert(!s_refresh.active && !writes && !pair_pending && notified == 1);
-        ask(0x0900); assert(s_refresh.active);
+        assert(!s_refresh.active && !writes && !pair_pending && notified == 1 && shown() == 3);
+        ask(0x0900); assert(s_refresh.active && shown() == 1);
         puts("pairing_test after a crash: OK");
         return 0;
     }
@@ -150,7 +152,7 @@ int main(int argc, char **argv) {
     #define START(fw) do { s_current_fw_bcd = fw; all_log[0] = 0; synced = writes = notified = 0; stuck = requested = false; memcpy(before, image, sizeof image); } while (0)
     g_daemon_config.dualsense_pairing_fix = 1;
     build(0x5A2E81, 0x5A3608, 0x5A538F); START(0x0900); s_refresh.tried = false; pairing_test_poll(now);
-    assert(s_refresh.active && s_refresh.automatic && writes == 1 && !notified && pair_pending && count("Pairing fix: on") == 1);
+    assert(s_refresh.active && s_refresh.automatic && writes == 1 && !notified && pair_pending && count("Pairing fix: on") == 1 && shown() == 1);
     pairing_test_poll(now += 29000000); assert(pair_pending); pairing_test_poll(now += 1000000); assert(!pair_pending && writes == 1);
     // Rest Mode: off and on again
     bt_driver_reinit(); assert(!s_refresh.active && !s_refresh.again && !memcmp(image, before, sizeof image));
@@ -158,7 +160,7 @@ int main(int argc, char **argv) {
     // A clean stop also removes the guard file
     pairing_test_restore(); assert(!pair_pending && !memcmp(image, before, sizeof image));
     // Setting: off and on while it runs
-    pairing_test_poll(now); assert(s_refresh.active); g_daemon_config.dualsense_pairing_fix = 0; pairing_test_poll(now); pairing_test_poll(now += 3000000);
+    pairing_test_poll(now); assert(s_refresh.active); g_daemon_config.dualsense_pairing_fix = 0; pairing_test_poll(now); assert(shown() == 2); pairing_test_poll(now += 3000000);
     assert(!s_refresh.active && !pair_pending && !memcmp(image, before, sizeof image));
     ask(0x0900); assert(s_refresh.active && !s_refresh.automatic); pairing_test_restore();                   // the file still works
     g_daemon_config.dualsense_pairing_fix = 1; pairing_test_poll(now); assert(s_refresh.active && s_refresh.automatic);
@@ -168,7 +170,7 @@ int main(int argc, char **argv) {
     synced = 1; pairing_test_restore(); build(0x5A2E81, 0x5A3608, 0x5A538F); memcpy(before, image, sizeof image);
     // Unknown code, or no crash guard: one attempt, nothing changed, no message on the screen
     image[0x5A2E83] ^= 1; START(0x0900); for (int i = 0; i < 5; i++) pairing_test_poll(now += 3000000);
-    assert(!s_refresh.active && !writes && !notified && count("nothing was changed") == 1 && !memcmp(image, before, sizeof image));
+    assert(!s_refresh.active && !writes && !notified && shown() == 4 && count("nothing was changed") == 1 && !memcmp(image, before, sizeof image));
     build(0x5A2E81, 0x5A3608, 0x5A538F); START(0x0900); s_refresh.tried = false; readonly_disk = true; pairing_test_poll(now); readonly_disk = false;
     assert(!s_refresh.active && !writes && count("crash guard") == 1);
     // FW 14.02: by itself too, with the crash guard, and off again
@@ -177,7 +179,7 @@ int main(int argc, char **argv) {
     pairing_test_poll(now += 30000000); assert(!pair_pending); pairing_test_restore(); assert(!memcmp(image, before, sizeof image));
     image[0x5A2AE3] ^= 1; START(0x1402); pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes);
     // Other firmwares: never by itself
-    build(0x5A1B41, 0x5A22C8, 0x5A404F); START(0x1250); s_refresh.tried = false; pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes);
+    build(0x5A1B41, 0x5A22C8, 0x5A404F); START(0x1250); s_refresh.tried = false; pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes && shown() == 0);
     // File that cannot be deleted (last: it turns the check off)
     g_daemon_config.dualsense_pairing_fix = 0; build(0x5A2E81, 0x5A3608, 0x5A538F); stuck = true; ask(0x0900); assert(!s_refresh.active && !writes && count("cannot delete") == 1);
     puts("pairing_test: OK");

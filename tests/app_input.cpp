@@ -53,17 +53,24 @@ bool Installer::setAudioPluginEnabled(bool on) { if (s_plugin_fails) return fals
 static int s_ds4_plugin = -1; static bool s_helper;
 bool Installer::setDs4PluginEnabled(bool on) { if (s_plugin_fails) return false; s_ds4_plugin = on; return true; }
 bool Installer::isGamepadHelperOn() { return s_helper; }
+static bool s_autorun = true;
+bool Installer::isAutorunOn() { return s_autorun; }
+bool Installer::isAudioPluginOn() { return s_plugin == 1; }
+bool Installer::isDs4PluginOn() { return s_ds4_plugin == 1; }
+uint32_t Installer::firmware() { return 0x0900; }
 
 // The payload: does it run?
 static HealthState s_health;
 static int s_checks;
 void HealthCheck::start() { s_checks++; frame = 0; }
 bool HealthCheck::step() { report.state = s_health; return ++frame > 5; }
+long long HealthCheck::payload_uptime() { return 200; }
+long long HealthCheck::clock() { return 1798700000; }
 
 // The app runs as a coroutine: one step for each frame
 static ucontext_t s_test, s_app;
 static bool s_exited;
-static struct { int tab, card; std::string toast; ControllersView view; TesterState tester; AppConfig cfg; OrbisPadData pad; } ui;
+static struct { int tab, card; std::string toast; ControllersView view; DiagnosticsView diag; TesterState tester; AppConfig cfg; OrbisPadData pad; } ui;
 void Scene2D::FrameBufferSwap() { swapcontext(&s_app, &s_test); }
 int sceSystemServiceLoadExec(const char*, const char* const*) { s_exited = true; for (;;) swapcontext(&s_app, &s_test); }
 PSBackground::PSBackground() {}
@@ -75,7 +82,8 @@ enum { PAGE_CHECKING = -2, PAGE_HEALTH = -1 };
 void UI::render_checking(Scene2D*, int) { ui.tab = PAGE_CHECKING; }
 void UI::render_health(Scene2D*, const HealthReport& r) { assert(r.state != HEALTH_RUNNING); ui.tab = PAGE_HEALTH; }
 void UI::render(Scene2D*, const AppConfig& cfg, int tab, int card, int toastFrames, const OrbisPadData& pad, const TesterState& tester,
-                const char* toast, const ControllersView& view, const PkgUpdater*) {
+                const char* toast, const ControllersView& view, const DiagnosticsView& diag, const PkgUpdater*) {
+    ui.diag = diag;
     ui.tab = tab; ui.card = card; ui.toast = toastFrames > 0 ? toast : ""; ui.view = view; ui.tester = tester; ui.cfg = cfg; ui.pad = pad;
 }
 static void frames(int n) { while (n-- > 0 && !s_exited) swapcontext(&s_test, &s_app); }
@@ -198,6 +206,84 @@ static void test_dualshock() {
     assert(get(RELOAD) == "<none>" && get(LEARN) == "<none>");
 }
 
+// The Diagnostics tab: real checks, log and report. Starts and ends in the Controllers tab
+static const DiagItem& check(int i) { return ui.diag.items[i]; }
+static std::string report() {
+    std::string text;
+    assert(read_all("/data/onefamily/report.txt", text, 1 << 23));
+    return text;
+}
+static bool has(const std::string& text, const char* part) { return text.find(part) != std::string::npos; }
+static void test_diagnostics() {
+    static const char LOG[] = "/data/onefamily/onefamily.log";
+    const std::string old = get("/data/onefamily/onefamily.status");
+    sceKernelUnlink(LOG);
+    status(xbox(1)); frames(30);
+    tap(R1); frames(10); assert(ui.tab == TAB_DIAGNOSTICS && ui.diag.items.size() == DiagnosticsView::CHECKS && ui.diag.row == 0);
+    assert(check(0).state == DIAG_OK && check(1).state == DIAG_OK && check(3).state == DIAG_OFF && check(4).state == DIAG_OK && check(6).value == "No log");
+    tap(CIRCLE); assert(!s_exited && ui.tab == TAB_DIAGNOSTICS);
+    tap(UP); assert(ui.diag.row == 6); tap(DOWN); assert(ui.diag.row == 0);
+    tap(TRIANGLE); assert(ui.diag.log && ui.diag.lines.empty()); tap(DOWN); tap(R1); tap(SQUARE); assert(ui.diag.lines.empty()); tap(CIRCLE); assert(!ui.diag.log);
+
+    // The names of the users and the Bluetooth addresses never reach the screen or the report. Other numbers do.
+    std::string log = "[INFO] [0.000] === OneFamily Daemon ===\n";
+    for (int i = 1; i < 300; i++) log += "[INFO] [" + std::to_string(i / 10) + ".000] line " + std::to_string(i) + "\n";
+    log += "[INFO] [30.000] sceMbusBindDeviceWithUserId(slot=0, handle=0x2010500, user=0x10000001, player=1, name='Secret'Name') = 0x00000000\n"
+           "[INFO] [30.100] Virtual DS4 left for native shell assignment (mode=1, slot=1, active User='SecretOld', id=0x10000001)\n"
+           "[INFO] [30.200] controller_connected: DualSense BT 0xA0AB51C2D3E4 (Slot 2, Player 2)\n"
+           "[INFO] [30.300] DualSense BT (0x1FE2AABBCC): link state: flags=0x00000001, time=0x1234567890A, request=0x1\n"
+           "[INFO] [30.400] Device 0x045E:0x0B12 iManufacturer='Microsoft'\n"
+           "[WARN] [100.500] DualSense BT (0xA0AB51C2D3E4): no input for 3 s (reports=2) \xE2\x80\x94 end\n"
+           "[WARN] half a li";
+    put(LOG, log);
+    status(xbox(1) + "[pad]\nslot = 2\nplayer = 2\nuser_id = 0x10000002\nuser = SecretUser\ntype = dualsense\nname = DualSense\nvid = 0x054C\npid = 0x0CE6\nbluetooth = 1\nsilent = 1\nextended = 1\n");
+    put("/data/onefamily/onefamily.prev.log", "[INFO] [1.000] name='SecretPrev') and 0xA0AB51C2D3E4\n");
+    mkdir("/data/onefamily/controllers", 0777); put(XBOX_INI, "[remap]\ncross = circle\n");
+    mkdir("/data/GoldHEN", 0777); put("/data/GoldHEN/plugins.ini", "[default]\n/data/GoldHEN/plugins/a.prx\n[CUSA12345]\n/data/GoldHEN/plugins/b.prx\n");
+    s_checks = 0; tap(SQUARE); assert(s_checks == 1); frames(60);
+    assert(check(3).state == DIAG_BAD && check(3).value == "Connected, no buttons" && !check(3).todo.empty() && check(4).value == "2 connected");
+    assert(check(6).state == DIAG_NOTE && check(6).value == "1 warning" && has(check(6).found, "1 minute ago: a DualSense"));
+
+    tap(TRIANGLE); assert(ui.diag.log && ui.diag.logTotal == 306 && ui.diag.logFirst == 288 && ui.diag.lines.size() == 18);
+    assert(ui.diag.lines[17].level == 'W' && ui.diag.lines[17].time == "100.500" && ui.diag.lines[17].text == "DualSense BT (address 1): no input for 3 s (reports=2) - end");
+    assert(has(ui.diag.lines[12].text, "name='hidden') = 0x00000000") && has(ui.diag.lines[13].text, "User='hidden'") && has(ui.diag.lines[14].text, "BT address 1 (Slot"));
+    assert(has(ui.diag.lines[15].text, "(address 2): link state: flags=0x00000001, time=0x1234567890A") && has(ui.diag.lines[16].text, "'Microsoft'"));
+    tap(OPTIONS); tap(DOWN); assert(!s_exited && ui.tab == TAB_DIAGNOSTICS && ui.diag.logFirst == 288);
+    tap(UP); assert(ui.diag.logFirst == 285); tap(L1); assert(ui.diag.logFirst == 268 && ui.tab == TAB_DIAGNOSTICS); tap(R1); assert(ui.diag.logFirst == 285); tap(R1);
+    for (int i = 0; i < 20; i++) tap(RIGHT);
+    assert(ui.diag.lines[17].text.empty()); for (int i = 0; i < 20; i++) tap(LEFT); assert(ui.diag.lines[17].text.size() > 40);
+    s_pad[0].buttons = UP; frames(300); assert(ui.diag.logFirst == 0 && ui.diag.lines[1].text == "line 1"); s_pad[0].buttons = 0; frames(3);
+    tap(SQUARE); assert(ui.diag.problemsOnly && ui.diag.logTotal == 1 && ui.diag.lines.size() == 1); tap(SQUARE); assert(ui.diag.logFirst == 288);
+    tap(CIRCLE); assert(!ui.diag.log && !s_exited);
+
+    // Report: the checks of this moment, the settings and the logs
+    tap(CROSS); assert(ui.diag.reportKb > 0 && ui.diag.reportPath == "/data/onefamily/report.txt" && ui.toast.empty());
+    std::string text = report();
+    assert(!has(text, "Secret") && !has(text, "A0AB51") && !has(text, "1FE2AA") && !has(text, "CUSA12345") && has(text, "[CUSA...]") && has(text, "plugins/b.prx"));
+    assert(has(text, "[PROBLEM] DualSense: Connected, no buttons") && has(text, "Firmware: 9.00") && has(text, "Created: 2026-") && has(text, "user = hidden\n"));
+    assert(has(text, "controllers/045E_0B12.ini") && has(text, "cross = circle") && has(text, "onefamily.prev.log") && has(text, "line 299") && has(text, "half a li"));
+    // A log of 1 MB: its start and its end
+    std::string big = "[INFO] [0.000] first line\n";
+    while (big.size() < 1100000) big += "[INFO] [5.000] 0123456789 0123456789 0123456789 0123456789 0123456789\n";
+    put(LOG, big + "[ERROR] [199.000] last line\n");
+    tap(CROSS); text = report(); assert(text.size() < 700000 && has(text, "first line") && has(text, "KB left out"));
+    // Not saved: the user is told, and no green card
+    s_pad[0].buttons = 0; frames(200); tap(L1); tap(R1); frames(20); assert(ui.diag.reportKb == 0);
+    g_fail_write = true; tap(CROSS); g_fail_write = false; assert(ui.diag.reportKb == 0 && has(ui.toast, "could not be saved"));
+
+    // "Check again" also finds a payload that has stopped, and one that starts
+    put(LOG, "[ERROR] [12.000] Failed to load libSceUsbd.sprx\n");
+    s_health = HEALTH_STOPPED; tap(SQUARE); assert(check(0).value == "Checking"); frames(60);
+    assert(check(0).state == DIAG_BAD && check(0).value == "Stopped" && check(3).state == DIAG_OFF && check(4).state == DIAG_OFF && check(6).state == DIAG_BAD);
+    s_health = HEALTH_NOT_STARTED; s_autorun = false; tap(SQUARE); frames(60); assert(check(0).value == "Not running" && check(1).state == DIAG_BAD && check(6).state == DIAG_OFF);
+    s_health = HEALTH_RUNNING; s_autorun = true; tap(SQUARE); tap(R1); assert(ui.tab == TAB_INFO); frames(30); tap(CROSS); assert(ui.tab == TAB_SETTINGS); // the check went on
+    s_health = HEALTH_RUNNING; tap(L1); tap(L1); frames(20); assert(ui.tab == TAB_DIAGNOSTICS && check(0).state == DIAG_OK && check(1).state == DIAG_OK);
+    tap(OPTIONS); assert(s_exited);
+
+    sceKernelUnlink(XBOX_INI); sceKernelUnlink(LOG); put("/data/onefamily/onefamily.status", old);
+    start(); tap(R1); tap(R1); frames(100); assert(ui.tab == TAB_CONTROLLERS);
+}
+
 int main() {
     char dir[] = "/tmp/onefamily-input-XXXXXX";
     assert(mkdtemp(dir)); g_root = dir;
@@ -296,10 +382,11 @@ int main() {
     assert(!s_exited);
 
     // Controllers: the tab is always there. Here only the PS4's own controller
-    tap(L1); assert(ui.tab == TAB_INFO); tap(L1); frames(100); assert(ui.tab == TAB_CONTROLLERS);
+    tap(L1); assert(ui.tab == TAB_INFO); tap(L1); assert(ui.tab == TAB_DIAGNOSTICS); tap(L1); frames(100); assert(ui.tab == TAB_CONTROLLERS);
     assert(ui.view.cards.size() == 1 && ui.view.cards[0].native && ui.view.page == ControllersView::LIST);
     tap(CIRCLE); assert(!s_exited && ui.tab == TAB_CONTROLLERS);
     test_dualshock();
+    test_diagnostics();
     rest(1); status(xbox(1) + SENSE); frames(120);
     assert(ui.view.cards.size() == 2 && !ui.view.cards[0].native && !ui.view.cards[1].native);
     put("/data/onefamily/onefamily.status", ""); frames(25); status(xbox(1) + SENSE); frames(25);   // read while written

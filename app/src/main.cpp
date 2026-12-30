@@ -18,6 +18,7 @@
 #include "pkg_updater.h"
 #include "pad_input.h"
 #include "health.h"
+#include "diagnostics_page.h"
 
 static void refresh_pad_handles(int padHandles[4], int initialUserId) {
     OrbisUserServiceLoginUserIdList userList;
@@ -228,6 +229,7 @@ int main() {
     int testSlotMissingFrames = 0;
 
     ControllersPage controllers;
+    DiagnosticsPage diagnostics;
 
     // Start background check for online PKG updates
     PkgUpdater& updater = PkgUpdater::instance();
@@ -273,11 +275,16 @@ int main() {
 
         AppConfig& cfg = configMgr.getConfig();
 
+        // "Check again" goes on when another tab is opened
+        if (diagnostics.step(health)) ui->set_health(health);
+
         // In Test Mode no button controls the app, only R3 below
-        // The pages opened from Controllers have their own commands.
-        if (!tester.testMode && !(currentTabId == TAB_CONTROLLERS && controllers.is_open())) {
-            // OPTIONS exits everywhere. CIRCLE too, except on the pages made for trying and mapping buttons.
-            bool buttonPage = currentTabId == TAB_TESTER || currentTabId == TAB_CONTROLLERS;
+        // The pages opened from Controllers and Diagnostics have their own commands.
+        if (!tester.testMode && !(currentTabId == TAB_CONTROLLERS && controllers.is_open()) &&
+            !(currentTabId == TAB_DIAGNOSTICS && diagnostics.is_open())) {
+            // OPTIONS exits everywhere. CIRCLE too, except on the pages made for trying and mapping buttons
+            // and where it goes back from the log.
+            bool buttonPage = currentTabId == TAB_TESTER || currentTabId == TAB_CONTROLLERS || currentTabId == TAB_DIAGNOSTICS;
             if ((justPressed & ORBIS_PAD_BUTTON_OPTIONS) || ((justPressed & ORBIS_PAD_BUTTON_CIRCLE) && !buttonPage)) {
                 break;
             }
@@ -292,6 +299,9 @@ int main() {
 
         if (currentTabId != TAB_CONTROLLERS) {
             controllers.stop();
+        }
+        if (currentTabId != TAB_DIAGNOSTICS) {
+            diagnostics.stop();
         }
         if (currentTabId != TAB_TESTER) {
             tester.testMode = false;
@@ -511,6 +521,12 @@ int main() {
                 toastText = message;
                 toastFrames = 180;
             }
+        } else if (currentTabId == TAB_DIAGNOSTICS) {
+            std::string message = diagnostics.update(justPressed, input.held, controllers.view, cfg, health);
+            if (!message.empty()) {
+                toastText = message;
+                toastFrames = 180;
+            }
         } else {
             // In Info tab: TRIANGLE triggers PKG download if update is available
             if ((justPressed & ORBIS_PAD_BUTTON_TRIANGLE) && updater.get_state() == UPDATER_UPDATE_AVAILABLE) {
@@ -530,6 +546,7 @@ int main() {
 
             // In Info tab: CROSS explains why OneFamily is not running. Otherwise CROSS or LEFT returns to Settings
             if ((justPressed & ORBIS_PAD_BUTTON_CROSS) && health.state != HEALTH_RUNNING) {
+                diagnostics.cancel_check();
                 running = run_health_page(ui, scene, padHandles, userId, health, true);
                 input = PadInput();
                 if (!running) break;
@@ -553,7 +570,7 @@ int main() {
         // Render UI
         controllers.show_as_game(pads[tester.selectedSlot].data);
         ui->render(scene, cfg, currentTabId, selectedCard, toastFrames, pads[tester.selectedSlot].data, tester, toastText.c_str(),
-                   controllers.view, &updater);
+                   controllers.view, diagnostics.view, &updater);
 
         // Flip & VSync
         scene->SubmitFlip(frameID);

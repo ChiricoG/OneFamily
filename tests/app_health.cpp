@@ -111,10 +111,12 @@ int main() {
     // The app is opened long after the restart: it cannot be sure, and says so
     pass(3600);
     r = check(); assert(r.state == HEALTH_NOT_STARTED && !r.restartKnown);
+    assert(HealthCheck::payload_uptime() == -1);
 
     // Now GoldHEN starts it: the answer comes within half a second, and settings are not reloaded for it
     power_on(30, 60); start_daemon(); pass(60);
     int reloads = s_reloads;
+    assert(HealthCheck::payload_uptime() == 60 && HealthCheck::clock() == (long long)((s_boot + s_uptime) / SEC));
     r = check(); assert(r.state == HEALTH_RUNNING && s_frames < 30 && s_reloads == reloads);
     for (int i = 0; i < 20; i++) { pass(1); assert(check().state == HEALTH_RUNNING); }
     // Vibration asked by the app: the first USB controller, or only the one of a virtual pad. Without the file it stops
@@ -193,8 +195,8 @@ int main() {
         { "[default]", "[default]", "[default]\n" P "\n" }, { "", "<none>", "[default]\n" P "\n" } };
     for (auto& l : lists) {
         put(LIST, l.before); put("/user/data/GoldHEN/plugins.ini", l.before);
-        assert(Installer::setAudioPluginEnabled(false) && get(LIST) == l.off);
-        assert(Installer::setAudioPluginEnabled(true) && get(LIST) == l.on);
+        assert(Installer::setAudioPluginEnabled(false) && get(LIST) == l.off && !Installer::isAudioPluginOn());
+        assert(Installer::setAudioPluginEnabled(true) && get(LIST) == l.on && Installer::isAudioPluginOn());
     }
     // Other firmware, or no plugin in the package
     g_host_sw_version = 0x12508001u; put(LIST, "[default]\n"); assert(!Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n");
@@ -210,8 +212,8 @@ int main() {
     a = run(); assert(!a.ds4PluginWanted && get(LIST) == "[default]\n/x.prx\n");                  // both are off in the settings
     set_ds4(1); put(BUNDLED_PLUGIN_DIR DS4_PLUGIN, "ds4-2"); a = run();
     assert(a.ds4PluginWanted && a.ds4PluginInstalled && a.isSuccess() && get(Q) == "ds4-2" && get(LIST) == "[default]\n" Q "\n/x.prx\n");
-    put(LIST, "[default]\n;" Q "\n"); a = run(); assert(a.ds4PluginInstalled && get(LIST) == "[default]\n;" Q "\n");
-    put(LIST, "[default]\n" Q "\n/x.prx\n"); assert(Installer::setDs4PluginEnabled(false) && get(LIST) == "[default]\n/x.prx\n");
+    put(LIST, "[default]\n;" Q "\n"); a = run(); assert(a.ds4PluginInstalled && !Installer::isDs4PluginOn() && get(LIST) == "[default]\n;" Q "\n");
+    put(LIST, "[default]\n" Q "\n/x.prx\n"); assert(Installer::isDs4PluginOn() && Installer::setDs4PluginEnabled(false) && get(LIST) == "[default]\n/x.prx\n");
     sceKernelUnlink(BUNDLED_PLUGIN_DIR DS4_PLUGIN); assert(!Installer::setDs4PluginEnabled(true) && get(LIST) == "[default]\n/x.prx\n");
     struct { const char* text; bool on; } helper[] = { { "[default]\n/data/GoldHEN/plugins/gamepad_helper.prx\n", true }, { "[CUSA00419]\r\n  /user/data/gamepad_helper.prx", true },
         { "[default]\n; /data/GoldHEN/plugins/gamepad_helper.prx\n#gamepad_helper\n", false }, { "[default]\n" Q "\n", false }, { "", false } };
