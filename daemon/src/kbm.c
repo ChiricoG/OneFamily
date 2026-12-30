@@ -23,6 +23,7 @@
 #define KBM_STEP_US         4500        // the virtual pad takes sticks 250 times per second
 #define KBM_LEARN_US        9000000ULL  // the app gives up after 8 s
 #define KBM_RETRY_US        15000000ULL
+#define KBM_WAIT_US         3000000ULL  // for what could be a controller: usb_driver.c comes first
 #define KBM_TRY_FILE        "/data/onefamily/kbm.async"
 #define USBD_NO_DEVICE      ((int32_t)0x80240004)
 #define USBD_TIMEOUT        ((int32_t)0x80240007)
@@ -99,6 +100,8 @@ typedef struct {
     uint16_t vid, pid;
     uint8_t bus, address;
     bool present, ignored;
+    bool boot;                  // says by itself that it is one, for every BIOS
+    bool keyboard, mouse;       // found in the format of the others, once it was opened
     int tries;
     uint64_t retry_us;
 } Known;
@@ -108,7 +111,7 @@ static OfKbmState s_state;
 static Device s_devices[KBM_MAX_DEVICES];
 static Interface s_interfaces[KBM_MAX_INTERFACES];
 static Reader s_readers[KBM_MAX_INTERFACES * 2];
-static Known s_known[8];
+static Known s_known[16];
 static int s_known_count;
 static bool s_keyboard, s_mouse, s_failed;
 
@@ -128,6 +131,7 @@ static uint64_t s_learn_until_us;
 // Reading everything at once is new on this console: tried once, then known. Not again after a crash
 static enum { ASYNC_UNKNOWN, ASYNC_WORKS, ASYNC_OFF } s_async;
 static uint64_t s_async_since_us;
+static bool s_async_read;                   // something arrived that way
 
 /* ---- Report descriptor ---- */
 
@@ -185,16 +189,16 @@ static int parse_descriptor(Interface *f, const uint8_t *d, int n, bool *gamepad
                 if (f->field_count < KBM_MAX_FIELDS) f->fields[f->field_count++] = field;
                 break;
             }
-            if (range) {
-                if (start >> 16 != 7 && start >> 16 != 9) break;
+            if (range && (start >> 16 == 7 || start >> 16 == 9)) {
                 field.kind = start >> 16 == 7 ? F_KEYS : F_BUTTONS;
                 field.first = (uint16_t)start;
                 if (last >= first && field.count > last - first + 1) field.count = (uint16_t)(last - first + 1);
                 if (f->field_count < KBM_MAX_FIELDS) f->fields[f->field_count++] = field;
                 break;
             }
-            for (uint32_t k = 0; k < g.count && usage_count > 0; k++) { // one usage per value
-                uint32_t u = usages[k < (uint32_t)usage_count ? k : (uint32_t)usage_count - 1];
+            uint32_t named = !range ? (uint32_t)usage_count : last >= first ? last - first + 1 : 1;
+            for (uint32_t k = 0; k < g.count && named > 0; k++) { // one usage per value
+                uint32_t at_usage = k < named ? k : named - 1, u = range ? first + at_usage : usages[at_usage];
                 field.offset = (uint16_t)(at + k * g.size);
                 field.count = 1;
                 field.first = (uint16_t)u;
@@ -204,7 +208,7 @@ static int parse_descriptor(Interface *f, const uint8_t *d, int n, bool *gamepad
                 else if ((v & 4) && u == 0x00010031) field.kind = F_Y;
                 else if ((v & 4) && u == 0x00010038) field.kind = F_WHEEL;
                 else continue;
-                if (k >= (uint32_t)usage_count && field.kind >= F_X) break;
+                if (k >= named && field.kind >= F_X) break;
                 if (f->field_count < KBM_MAX_FIELDS) f->fields[f->field_count++] = field;
             }
             break;
@@ -323,10 +327,15 @@ static void on_transfer(struct libusb_transfer *t) {
     if (!f) return;
     if (t->status == LIBUSB_TRANSFER_CANCELLED) return;
     if (t->status == LIBUSB_TRANSFER_NO_DEVICE) { f->gone = true; return; }
-    async_works();
     if (t->status == LIBUSB_TRANSFER_STALL) { f->stalled = true; f->errors++; return; }
-    if (t->status == LIBUSB_TRANSFER_COMPLETED) received(f, reader->data, t->actual_length);
-    else if (t->status != LIBUSB_TRANSFER_TIMED_OUT) { f->errors++; return; }  // again from the main loop, not at once
+    if (t->status == LIBUSB_TRANSFER_COMPLETED) {
+        s_async_read = true;
+        received(f, reader->data, t->actual_length);
+    } else if (t->status != LIBUSB_TRANSFER_TIMED_OUT) { // again from the main loop, not at once
+        if (f->errors++ == 0) daemon_log(LOG_LEVEL_WARN, "Mouse and keyboard: IF %d ended with status %d", f->number, (int)t->status);
+        return;
+    }
+    async_works();
     memset(reader->data, 0, sizeof(reader->data));
     t->timeout = 0; // the first one ended by itself, to know that this works
     if (usbd.SubmitTransfer(t) == 0) reader->pending = true;
@@ -388,6 +397,13 @@ static void read_in_turn(Interface *f) {
 }
 
 static void turn_async_off(const char *why) {
+    for (int i = 0; i < KBM_MAX_INTERFACES; i++) {
+        Interface *f = &s_interfaces[i];
+        if (!f->open) continue;
+        stop_reading(f);
+        f->errors = 0;
+        f->retry_us = 0;
+    }
     s_async = ASYNC_OFF;
     daemon_sys_unlink(KBM_TRY_FILE);
     daemon_log(LOG_LEVEL_WARN, "Mouse and keyboard: %s, reading in turn", why);
@@ -397,7 +413,6 @@ static void read_all_interfaces(uint64_t now) {
     static int turn;
     if (s_async != ASYNC_OFF) handle_events();
     if (s_async == ASYNC_UNKNOWN && s_async_since_us && now - s_async_since_us > 3000000ULL) {
-        for (int i = 0; i < KBM_MAX_INTERFACES; i++) if (s_interfaces[i].open) stop_reading(&s_interfaces[i]);
         turn_async_off("no answer in the background");
     }
     bool keyboard_read = false;
@@ -428,10 +443,9 @@ static void read_all_interfaces(uint64_t now) {
             }
             if (start_reading(f)) continue;
             f->errors++;
-            if (s_async == ASYNC_UNKNOWN) {
-                for (int i = 0; i < KBM_MAX_INTERFACES; i++) if (s_interfaces[i].open) stop_reading(&s_interfaces[i]);
-                turn_async_off("reading in the background is refused");
-            }
+            if (s_async != ASYNC_UNKNOWN) continue;
+            if (usbd.CheckConnected && usbd.CheckConnected(s_devices[f->device].handle) != 0) f->gone = true;
+            else turn_async_off("reading in the background is refused");
         }
     }
 }
@@ -520,14 +534,14 @@ static void open_device(libusb_device *dev, const struct libusb_config_descripto
     if (ret != 0 || !h) {
         if (known->tries++ == 0) daemon_log(LOG_LEVEL_WARN, "Mouse and keyboard: 0x%04X:0x%04X cannot be opened (0x%08X)", known->vid, known->pid, ret);
         known->retry_us = known->tries < 5 ? 0 : daemon_sys_time_us() + KBM_RETRY_US;
-        s_failed = known->tries >= 5;
+        if (known->boot) s_failed = known->tries >= 5;
         return;
     }
     daemon_log(LOG_LEVEL_INFO, "Mouse and keyboard: looking at 0x%04X:0x%04X", known->vid, known->pid);
 
     static Interface found[KBM_MAX_INTERFACES];
     int count = 0;
-    bool gamepad = false, silent = false;
+    bool gamepad = false, silent = false, keys = false, mouse = false;
     for (int i = 0; i < cfg->bNumInterfaces && count < KBM_MAX_INTERFACES; i++) {
         const struct libusb_interface_descriptor *alt = &cfg->interface[i].altsetting[0];
         const struct libusb_endpoint_descriptor *ep = cfg->interface[i].num_altsetting > 0 && alt->bInterfaceClass == 0x03 /* HID */ ? input_endpoint(alt) : NULL;
@@ -544,14 +558,17 @@ static void open_device(libusb_device *dev, const struct libusb_config_descripto
         f->interval = ep->bInterval;
         f->read_len = bytes;    // prepare() needs both once the interface is ours
         f->logged = i;
+        // A gaming mouse also has a keyboard for its extra buttons: what comes first counts
+        if (f->mouse) mouse = true;
+        if (!mouse || (count == 0 && (has_field(f, F_KEYS) || has_field(f, F_KEY_LIST)))) keys = true;
         count++;
     }
     if (gamepad || count == 0 || (silent && known->tries < 2)) {
         usbd.Close(h);
         known->tries++;
         // Some do not answer right after they are plugged in
-        known->ignored = gamepad || !silent;
-        if (known->ignored) daemon_log(LOG_LEVEL_INFO, "Mouse and keyboard: 0x%04X:0x%04X is %s, left alone", known->vid, known->pid, gamepad ? "a controller" : "neither");
+        known->ignored = gamepad || !silent || (count == 0 && known->tries >= 2);
+        if (known->ignored) daemon_log(LOG_LEVEL_INFO, "Mouse and keyboard: 0x%04X:0x%04X is %s, left alone", known->vid, known->pid, gamepad ? "a controller" : silent ? "silent" : "neither");
         return;
     }
 
@@ -581,17 +598,20 @@ static void open_device(libusb_device *dev, const struct libusb_config_descripto
     }
     s_devices[index] = (Device){ .dev = dev, .handle = h, .bus = known->bus, .address = known->address, .vid = known->vid, .pid = known->pid };
     known->tries = 0;
+    known->keyboard = keys;
+    known->mouse = mouse;
     s_failed = false;
 }
 
-static Known *know(const struct libusb_device_descriptor *desc, uint8_t bus, uint8_t address) {
+static Known *know(const struct libusb_device_descriptor *desc, uint8_t bus, uint8_t address, bool boot) {
     for (int i = 0; i < s_known_count; i++) {
         Known *k = &s_known[i];
         if (k->vid == desc->idVendor && k->pid == desc->idProduct && k->bus == bus && k->address == address) return k;
     }
     if (s_known_count == (int)(sizeof(s_known) / sizeof(s_known[0]))) return NULL;
     Known *k = &s_known[s_known_count++];
-    *k = (Known){ .vid = desc->idVendor, .pid = desc->idProduct, .bus = bus, .address = address };
+    *k = (Known){ .vid = desc->idVendor, .pid = desc->idProduct, .bus = bus, .address = address, .boot = boot };
+    if (!boot) k->retry_us = daemon_sys_time_us() + KBM_WAIT_US;
     return k;
 }
 
@@ -609,18 +629,21 @@ static void scan(uint64_t now) {
             (desc.idVendor == 0x2DC8 && desc.idProduct == 0x301C) || usb_driver_uses_device(list[i])) continue;
         if (usbd_get_active_config_descriptor(list[i], &cfg) != 0 || !cfg) continue;
         int first = 0;
-        bool second = false, audio = false;
+        bool second = false, audio = false, hid = false;
         for (int n = 0; n < cfg->bNumInterfaces; n++) {
             if (cfg->interface[n].num_altsetting < 1) continue;
             const struct libusb_interface_descriptor *alt = &cfg->interface[n].altsetting[0];
             if (alt->bInterfaceClass == 0x01) audio = true;
-            if (alt->bInterfaceClass != 0x03 /* HID */ || alt->bInterfaceSubClass != 1) continue;
+            if (alt->bInterfaceClass != 0x03 /* HID */) continue;
+            hid = true;
+            if (alt->bInterfaceSubClass != 1) continue;
             int kind = alt->bInterfaceProtocol;
             if (kind != 1 && kind != 2) continue;
             if (!first) first = kind;
             else if (kind != first) second = true;
         }
-        Known *known = first && !audio ? know(&desc, usbd.GetBusNumber ? usbd.GetBusNumber(list[i]) : 0, usbd.GetDeviceAddress ? usbd.GetDeviceAddress(list[i]) : 0) : NULL;
+        // Without the boot flag only the format tells what it is, and that needs the device to be open: not while this is off
+        Known *known = (first || (hid && s_config.enabled)) && !audio ? know(&desc, usbd.GetBusNumber ? usbd.GetBusNumber(list[i]) : 0, usbd.GetDeviceAddress ? usbd.GetDeviceAddress(list[i]) : 0, first != 0) : NULL;
         if (known) {
             known->present = true;
             DetectedController pad;
@@ -629,8 +652,8 @@ static void scan(uint64_t now) {
             if (!ours && !known->ignored && controller_identify(list[i], &desc, 0, &pad) && pad.type != CONTROLLER_GENERIC_HID) known->ignored = true;
             if (s_config.enabled && !ours && !known->ignored && now >= known->retry_us) open_device(list[i], cfg, known);
             if (!known->ignored) {
-                keyboard |= first == 1;
-                mouse |= first == 2 || second; // a gaming mouse also has a keyboard for its extra buttons
+                keyboard |= first ? first == 1 : known->keyboard;
+                mouse |= first ? first == 2 || second : known->mouse; // a gaming mouse also has a keyboard for its extra buttons
             }
         }
         usbd_free_config_descriptor(cfg);
@@ -709,6 +732,7 @@ void kbm_reload(void) {
         s_async = ASYNC_UNKNOWN;
     }
     s_async_since_us = 0;
+    s_async_read = false;
 }
 
 void kbm_shutdown(void) {
@@ -788,8 +812,12 @@ static void poll_devices(uint64_t now) {
         Interface *f = &s_interfaces[i];
         if (!f->open) continue;
         int device = f->device;
-        bool gone = f->gone || (check && usbd.CheckConnected && usbd.CheckConnected(s_devices[device].handle) != 0);
+        bool gone = f->gone || ((check || f->errors >= 25) && usbd.CheckConnected && usbd.CheckConnected(s_devices[device].handle) != 0);
         if (!gone && f->errors < 25) continue;
+        if (!gone && s_async != ASYNC_OFF && !s_async_read) { // never got anything that way: try the other one first
+            turn_async_off("only errors in the background");
+            return;
+        }
         if (!gone) {
             daemon_log(LOG_LEVEL_WARN, "Mouse and keyboard: too many errors on IF %d", f->number);
             for (int k = 0; k < s_known_count; k++) {

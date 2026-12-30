@@ -20,6 +20,9 @@ static const uint8_t MOUSE_8[] = { 0x05,0x01, 0x09,0x02, 0xA1,0x01, 0x09,0x01, 0
 static const uint8_t MOUSE_12[] = { 0x05,0x01, 0x09,0x02, 0xA1,0x01, 0x85,0x02, 0x09,0x01, 0xA1,0x00, 0x05,0x09, 0x19,0x01, 0x29,0x10, 0x15,0x00, 0x25,0x01, 0x95,0x10, 0x75,0x01, 0x81,0x02,
     0x05,0x01, 0x16,0x01,0xF8, 0x26,0xFF,0x07, 0x75,0x0C, 0x95,0x02, 0x09,0x30, 0x09,0x31, 0x81,0x06, 0x15,0x81, 0x25,0x7F, 0x75,0x08, 0x95,0x01, 0x09,0x38, 0x81,0x06,
     0x05,0x0C, 0x0A,0x38,0x02, 0x95,0x01, 0x81,0x06, 0xC0, 0xC0, 0x05,0x0C, 0x09,0x01, 0xA1,0x01, 0x85,0x03, 0x75,0x10, 0x95,0x02, 0x15,0x01, 0x26,0xFF,0x02, 0x19,0x01, 0x2A,0xFF,0x02, 0x81,0x00, 0xC0 };
+// X and Y as a range
+static const uint8_t MOUSE_RANGE[] = { 0x05,0x01, 0x09,0x02, 0xA1,0x01, 0x09,0x01, 0xA1,0x00, 0x05,0x09, 0x19,0x01, 0x29,0x03, 0x15,0x00, 0x25,0x01, 0x95,0x03, 0x75,0x01, 0x81,0x02, 0x95,0x01, 0x75,0x05, 0x81,0x01,
+    0x05,0x01, 0x19,0x30, 0x29,0x31, 0x15,0x81, 0x25,0x7F, 0x75,0x08, 0x95,0x02, 0x81,0x06, 0x09,0x38, 0x95,0x01, 0x81,0x06, 0xC0, 0xC0 };
 static const uint8_t VENDOR[] = { 0x06,0x00,0xFF, 0x09,0x01, 0xA1,0x01, 0x85,0x10, 0x75,0x08, 0x95,0x06, 0x15,0x00, 0x26,0xFF,0x00, 0x09,0x01, 0x81,0x00, 0xC0 };
 static const uint8_t PAD[] = { 0x05,0x01, 0x09,0x05, 0xA1,0x01, 0x15,0x00, 0x26,0xFF,0x00, 0x75,0x08, 0x95,0x02, 0x09,0x30, 0x09,0x31, 0x81,0x02, 0xC0 };
 static const uint8_t TABLET[] = { 0x05,0x01, 0x09,0x02, 0xA1,0x01, 0x15,0x00, 0x26,0xFF,0x7F, 0x75,0x10, 0x95,0x02, 0x09,0x30, 0x09,0x31, 0x81,0x02, 0xC0 };
@@ -27,14 +30,17 @@ static const uint8_t TABLET[] = { 0x05,0x01, 0x09,0x02, 0xA1,0x01, 0x15,0x00, 0x
 typedef struct { int cls, sub, proto; const uint8_t *desc; int desc_len; } Intf;
 #define HID(p, d) { 3, (p) ? 1 : 0, p, d, sizeof(d) }
 typedef struct { uint16_t vid, pid; int count; Intf i[3]; } Model;
-enum { KEYS6, KEYSBITS, MOUSE, GAMING, RECEIVER, HEADSET, PADKEYS, XPAD, POINTER, SONYKEYS, MODELS };
+enum { KEYS6, KEYSBITS, MOUSE, GAMING, RECEIVER, HEADSET, PADKEYS, XPAD, POINTER, SONYKEYS, PLAINMOUSE, PLAINKEYS, PLAINPAD, PLAINVENDOR, MODELS };
 static const Model MODEL[MODELS] = {
     [KEYS6] = { 0x046D, 0xC31C, 1, { HID(1, KEYBOARD_6) } }, [KEYSBITS] = { 0x1038, 0x161C, 2, { HID(1, KEYBOARD_6), HID(0, KEYBOARD_BITS) } },
     [MOUSE] = { 0x093A, 0x2510, 1, { HID(2, MOUSE_8) } }, [GAMING] = { 0x1532, 0x0084, 2, { HID(2, MOUSE_12), HID(1, KEYBOARD_6) } },
     [RECEIVER] = { 0x046D, 0xC52B, 3, { HID(1, KEYBOARD_6), HID(2, MOUSE_12), HID(0, VENDOR) } },
     [HEADSET] = { 0x0D8C, 0x0014, 2, { { 1, 1, 0, 0, 0 }, HID(1, KEYBOARD_6) } }, [PADKEYS] = { 0x0F0D, 0x0001, 2, { HID(0, PAD), HID(1, KEYBOARD_6) } },
     [XPAD] = { 0x3537, 0x1098, 2, { { 0xFF, 0x5D, 1, 0, 0 }, HID(1, KEYBOARD_6) } }, [POINTER] = { 0x056A, 0x0001, 1, { HID(2, TABLET) } },
-    [SONYKEYS] = { 0x054C, 0x0001, 1, { HID(1, KEYBOARD_6) } }
+    [SONYKEYS] = { 0x054C, 0x0001, 1, { HID(1, KEYBOARD_6) } },
+    // Without the boot flag
+    [PLAINMOUSE] = { 0x1234, 0x0001, 1, { HID(0, MOUSE_RANGE) } }, [PLAINKEYS] = { 0x1234, 0x0002, 1, { HID(0, KEYBOARD_6) } },
+    [PLAINPAD] = { 0x1234, 0x0003, 1, { HID(0, PAD) } }, [PLAINVENDOR] = { 0x1234, 0x0004, 1, { HID(0, VENDOR) } }
 };
 typedef struct { uint8_t d[32]; int n; } Report;
 typedef struct { bool plugged, open, by_pads; int model; uint8_t address; Report queue[3][64]; int queued[3]; int claimed[3], detached[3], protocol[3]; } Fake;
@@ -98,7 +104,7 @@ int vpad_send_data_slot(int slot, const OrbisPadData *d) {
 
 /* ---- libSceUsbd ---- */
 static bool no_async, refuse_submit, never_ends, stuck, refuse_claim, no_descriptor, always_error, stall_once;
-static int in_flight, submits, longest_wait, halts;
+static int in_flight, reads, submits, longest_wait, halts;
 static struct libusb_transfer *flying[16];
 static ssize_t get_list(libusb_device ***out) { int n = 0; for (int i = 0; i < 4; i++) if (bus[i].plugged) listed[n++] = (libusb_device *)&bus[i]; *out = listed; return n; }
 static void free_list(libusb_device **l) {}
@@ -117,7 +123,7 @@ static int32_t clear_halt(libusb_device_handle *h, uint8_t ep) { halts++; return
 static int32_t control(libusb_device_handle *h, uint8_t type, uint8_t r, uint16_t v, uint16_t i, unsigned char *d, uint16_t n, uint32_t to) {
     Fake *f = (Fake *)h; const Intf *x = &MODEL[f->model].i[i];
     assert(f->open);
-    if (r == 6 && v == 0x2200) { if (no_descriptor) return -7; memcpy(d, x->desc, x->desc_len); return x->desc_len; }
+    if (r == 6 && v == 0x2200) { reads++; if (no_descriptor) return -7; memcpy(d, x->desc, x->desc_len); return x->desc_len; }
     assert(f->claimed[i]);
     if (r == 0x0B) { assert(x->sub == 1); f->protocol[i] = v; return 0; }
     return r == 0x0A ? 0 : -1;
@@ -158,7 +164,7 @@ static int32_t events(void *tv) {
         if (!t) continue;
         Fake *f = (Fake *)t->dev_handle; int n = 0;
         if (never_ends && !(cancelled[i] && !stuck)) continue;
-        if (!f->plugged) t->status = LIBUSB_TRANSFER_NO_DEVICE;
+        if (!f->plugged && !always_error) t->status = LIBUSB_TRANSFER_NO_DEVICE;
         else if (cancelled[i]) t->status = LIBUSB_TRANSFER_CANCELLED;
         else if (stall_once) { stall_once = false; t->status = LIBUSB_TRANSFER_STALL; }
         else if (always_error) t->status = LIBUSB_TRANSFER_ERROR;
@@ -182,7 +188,7 @@ static const char *get_status(void) { app_link_write_status(); assert(strstr(sta
 #define HAS(text) assert(strstr(get_status(), text))
 static void start(const char *ini) {    // the daemon starts
     memset(s_devices, 0, sizeof s_devices); memset(s_interfaces, 0, sizeof s_interfaces); memset(s_ignored, 0, sizeof s_ignored); memset(s_down, 0, sizeof s_down); memset(s_tapped, 0, sizeof s_tapped);
-    s_known_count = 0; s_async = no_async ? ASYNC_OFF : ASYNC_UNKNOWN; s_async_since_us = s_scan_us = s_open_us = s_learn_until_us = 0; s_failed = false; s_slot = -1; s_wanted = false;
+    s_known_count = 0; s_async = no_async ? ASYNC_OFF : ASYNC_UNKNOWN; s_async_read = false; s_async_since_us = s_scan_us = s_open_us = s_learn_until_us = 0; s_failed = false; s_slot = -1; s_wanted = false;
     memset(bus, 0, sizeof bus); strcpy(config, ini); notes = opened = submits = 0; pad_seen = 0; memset(&pad, 0, sizeof pad);
     kbm_init(0);
 }
@@ -306,5 +312,19 @@ int main(void) {
     static uint8_t junk[300]; Interface f; bool g; srand(1);
     for (int n = 0; n < 200000; n++) { int len = rand() % 300; for (int i = 0; i < len; i++) junk[i] = rand(); if (n & 1) memcpy(junk, MOUSE_12, sizeof MOUSE_12), junk[rand() % sizeof MOUSE_12] = rand(), len = sizeof MOUSE_12;
         memset(&f, 0, sizeof f); int bytes = parse_descriptor(&f, junk, len, &g); assert(bytes >= 0 && bytes <= KBM_BUFFER); handle_report(&f, junk, rand() % 64); }
+    // Without the boot flag: opened after the controllers had their turn, used if it is a mouse or a keyboard
+    start(""); plug(0, PLAINMOUSE, 3); plug(1, PLAINKEYS, 4); run(9000000); assert(!bus[0].open && !bus[1].open); HAS("kbm_keyboard = 0\nkbm_mouse = 0\n");
+    turn(1); run(9000000); assert(bus[0].claimed[0] && bus[1].claimed[0] && !bus[0].protocol[0]); HAS("kbm_keyboard = 1\nkbm_mouse = 1\nkbm_ready = 1\n");
+    key(1, 0x2C); run(50000); key(1, 0); run(50000); key(1, 0x2C); send(0, 0, 4, 2, 0, 0, 0); run(50000); assert(opened == 1 && pad.buttons == (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_L2));
+    key(1, 0); send(0, 0, 4, 0, 0, 0, 0); run(100000); turned = 0; for (int i = 0; i < 50; i++) { send(0, 0, 4, 0, 10, 0, 0); run(8000); } run(200000); assert(fabsf(turned - 500 * 0.00025f) < 0.003f);
+    unplug(0); run(6000000); HAS("kbm_keyboard = 1\nkbm_mouse = 0\n"); stop();
+    start("enabled = 1\n"); plug(0, PLAINPAD, 3); plug(1, PLAINVENDOR, 4); reads = 0; run(2000000); assert(!reads); run(30000000); assert(reads == 2 && !bus[0].open && !bus[1].open && !bus[0].detached[0] && !bus[1].detached[0]);
+    HAS("kbm_keyboard = 0\nkbm_mouse = 0\nkbm_ready = 0\nkbm_failed = 0\n"); stop();
+    no_descriptor = true; start("enabled = 1\n"); plug(0, PLAINVENDOR, 3); reads = 0; run(60000000); assert(reads == 2 && !bus[0].open); no_descriptor = false; stop();    // asked twice, not forever
+    // Only errors in the background, from the start or after the first try: read in turn. Unplugged is not an error of this kind
+    start("enabled = 1\n"); plug(0, KEYS6, 3); always_error = true; run(3000000); assert(s_async == ASYNC_OFF && !trying[0] && bus[0].open); key(0, 0x2C); run(50000); assert(opened == 1); stop(); always_error = false;
+    start("enabled = 1\n"); plug(0, KEYS6, 3); run(3000000); assert(s_async == ASYNC_WORKS); always_error = true; run(3000000); assert(s_async == ASYNC_OFF && bus[0].open); key(0, 0x2C); run(50000); assert(opened == 1); stop(); always_error = false;
+    start("enabled = 1\n"); plug(0, KEYS6, 3); run(200000); assert(s_async_since_us); always_error = true; unplug(0); run(3000000); assert(s_async == ASYNC_UNKNOWN && !trying[0] && !bus[0].open); always_error = false;
+    plug(0, KEYS6, 4); run(6000000); assert(s_async == ASYNC_WORKS && bus[0].open); stop();
     puts("kbm: OK");
 }
