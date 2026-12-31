@@ -1300,16 +1300,8 @@ int usbd_is_sony_device(libusb_device* dev, const struct libusb_device_descripto
 
         if (r >= 4) {
             daemon_log(LOG_LEVEL_INFO, "Device 0x%04X:0x%04X iManufacturer='%s'", desc->idVendor, desc->idProduct, mfg);
-            // Genuine Sony DualShock 4 v1 (0x054C:0x05C4, 2013) ALWAYS has iManufacturer = "Sony Computer Entertainment".
-            // Third-party controllers in DS4 mode (e.g. GameSir Nova 2 Lite) use v1 PID 0x05C4 with "Sony Interactive Entertainment".
-            if (desc->idProduct == SONY_DS4_V1_PID && str_contains_nocase(mfg, "Interactive")) {
-                daemon_log(LOG_LEVEL_INFO, "Device 0x%04X:0x%04X has 'Interactive' on v1 PID 0x05C4 — third-party DS4 controller",
-                           desc->idVendor, desc->idProduct);
-                s_cached_sony_vid = desc->idVendor;
-                s_cached_sony_pid = desc->idProduct;
-                s_cached_sony_result = 0;
-                return 0;
-            }
+            // Both "Sony Computer Entertainment" and "Sony Interactive Entertainment" are left to the PS4, also on v1:
+            // claimed, a charging DualShock 4 is read by the PS4 too, fails and comes back without end (Issue #157).
             if (str_contains_nocase(mfg, "SONY")) {
                 s_cached_sony_vid = desc->idVendor;
                 s_cached_sony_pid = desc->idProduct;

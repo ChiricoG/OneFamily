@@ -10,7 +10,7 @@ DaemonConfig g_daemon_config;
 PluginConfig g_config;
 static uint64_t now = 10000000;
 
-enum { XINPUT, ARCADE, KEYBOARD, GIP, RECEIVER, XI2KBD, SECONDHID, KBDMEDIA, SMALLMPS, MOUSEAXES };
+enum { XINPUT, ARCADE, KEYBOARD, GIP, RECEIVER, XI2KBD, SECONDHID, KBDMEDIA, SMALLMPS, MOUSEAXES, DS4_AUDIO, DS4_HID };
 typedef struct { bool plugged; int kind; uint8_t address; uint16_t vid, pid; uint8_t report[64]; int len; struct { uint8_t d[64]; int n; } next[3]; int queued; bool open; int writes; uint8_t out[8]; } Fake;
 static Fake bus[6];
 static libusb_device *listed[6];
@@ -111,10 +111,16 @@ static struct libusb_interface_descriptor xa[] = {
     {.bInterfaceNumber = 1, .bNumEndpoints = 1, .bInterfaceClass = 3, .endpoint = &xe[1]},
     {.bInterfaceNumber = 0, .bNumEndpoints = 1, .bInterfaceClass = 3, .bInterfaceSubClass = 1, .bInterfaceProtocol = 1, .endpoint = &xe[3]},
     {.bInterfaceNumber = 2, .bNumEndpoints = 1, .bInterfaceClass = 3, .endpoint = &xe[2]}};
+// DualShock 4: with the audio interfaces of the original, and a copy without them
+static struct libusb_endpoint_descriptor de[2] = {{.bEndpointAddress = 0x84, .bmAttributes = 3, .wMaxPacketSize = 64, .bInterval = 5}, {.bEndpointAddress = 0x03, .bmAttributes = 3, .wMaxPacketSize = 64, .bInterval = 5}};
+static struct libusb_interface_descriptor da[] = {{.bInterfaceNumber = 0, .bInterfaceClass = 1, .bInterfaceSubClass = 1}, {.bInterfaceNumber = 1, .bInterfaceClass = 1, .bInterfaceSubClass = 2},
+    {.bInterfaceNumber = 2, .bInterfaceClass = 1, .bInterfaceSubClass = 2}, {.bInterfaceNumber = 3, .bNumEndpoints = 2, .bInterfaceClass = 3, .endpoint = de}, {.bInterfaceNumber = 0, .bNumEndpoints = 2, .bInterfaceClass = 3, .endpoint = de}};
+static struct libusb_interface d1[] = {{&da[0], 1}, {&da[1], 1}, {&da[2], 1}, {&da[3], 1}}, d2[] = {{&da[4], 1}};
 static struct libusb_interface x1[] = {{&xa[0], 1}, {&xa[1], 1}, {&xa[2], 1}}, x2[] = {{&xa[3], 1}, {&xa[4], 1}}, x3[] = {{&xa[5], 1}, {&xa[4], 1}},
     x4[] = {{&xa[3], 1}}, x5[] = {{&xa[5], 1}, {&xa[4], 1}, {&xa[6], 1}};
 static struct libusb_config_descriptor xc[] = {{.bNumInterfaces = 3, .interface = x1}, {.bNumInterfaces = 2, .interface = x2},
-    {.bNumInterfaces = 2, .interface = x3}, {.bNumInterfaces = 1, .interface = x4}, {.bNumInterfaces = 3, .interface = x5}};
+    {.bNumInterfaces = 2, .interface = x3}, {.bNumInterfaces = 1, .interface = x4}, {.bNumInterfaces = 3, .interface = x5},
+    {.bNumInterfaces = 4, .interface = d1}, {.bNumInterfaces = 1, .interface = d2}};
 static const uint8_t media[] = { 0x05,0x0C, 0x09,0x01, 0xA1,0x01, 0x15,0x00, 0x25,0x01, 0x09,0xE9, 0x09,0xEA, 0x75,0x01, 0x95,0x02, 0x81,0x02, 0x75,0x06, 0x95,0x01, 0x81,0x01, 0xC0 };
 // Four axes, four reserved bytes, 12 buttons: 10 bytes
 static const uint8_t ten[] = { 0x05,0x01, 0x09,0x05, 0xA1,0x01, 0x15,0x00, 0x26,0xFF,0x00, 0x75,0x08, 0x95,0x04, 0x09,0x30, 0x09,0x31, 0x09,0x32, 0x09,0x35, 0x81,0x02, 0x95,0x04, 0x81,0x01,
@@ -130,7 +136,7 @@ static ssize_t get_list(libusb_device ***out) {
 }
 static void free_list(libusb_device **l) {}
 static int32_t get_desc(libusb_device *d, struct libusb_device_descriptor *o) {
-    Fake *f = (Fake *)d; memset(o, 0, sizeof *o); o->idVendor = f->vid; o->idProduct = f->pid; return 0;
+    Fake *f = (Fake *)d; memset(o, 0, sizeof *o); o->idVendor = f->vid; o->idProduct = f->pid; o->iManufacturer = f->kind == DS4_AUDIO || f->kind == DS4_HID; return 0;
 }
 static int32_t get_cfg(libusb_device *d, struct libusb_config_descriptor **o) { int k = ((Fake *)d)->kind; *o = k >= XI2KBD ? &xc[k - XI2KBD] : &cfgs[k]; return 0; }
 static uint8_t get_bus(libusb_device *d) { return 1; }
@@ -155,8 +161,14 @@ void ble_search_app_state(BleSearchState *b) { *b = ble; }
 void bt_driver_app_state(AppLinkBluetooth *b) { *b = (AppLinkBluetooth){ .fw_bcd = 0x0900, .extended = 1, .bluetooth = true, .search = 1, .pairing_fix = 3 }; }
 bool bt_driver_is_connected(void) { return bt_connected; }
 static int32_t connected(libusb_device_handle *h) { return ((Fake *)h)->plugged ? 0 : 1; }
+static const char *maker;
 static int32_t control(libusb_device_handle *h, uint8_t t, uint8_t r, uint16_t v, uint16_t i, unsigned char *d, uint16_t n, uint32_t to) {
     Fake *f = (Fake *)h;
+    if (r == 6 && v == 0x0301 && maker) { // the name of the manufacturer
+        int l = 2 + 2 * (int)strlen(maker); assert(n >= l); memset(d, 0, l); d[0] = l; d[1] = 3;
+        for (int k = 0; maker[k]; k++) d[2 + 2 * k] = maker[k];
+        return l;
+    }
     if (r == 6 && v == 0x2200 && f->kind == ARCADE) {
         int half = sizeof arcade; assert(n >= 2 * half);
         memcpy(d, arcade, half); memcpy(d + half, arcade, half); d[half + 7] = 2; return 2 * half;
@@ -266,6 +278,25 @@ static void test_dualsense_extras(void) {
     profiles[0].text[0] = 0; strcpy(profiles[1].text, "circle = l1\n"); usb_driver_load_remap_for_bt();
     assert(bt_becomes(0, DS4_BUTTON_CIRCLE) == DS4_BUTTON_L1 && bt_becomes(0x0CE6, DS4_BUTTON_CIRCLE) == DS4_BUTTON_CIRCLE);
     profiles[1].text[0] = 0; usb_driver_load_remap_for_bt(); g_daemon_config.dualsense_mute_action = 0;
+}
+
+// A DualShock 4 on the cable belongs to the PS4, whatever Sony name it has and also when the name cannot be read (#87, #157)
+static void test_ds4_charging(void) {
+    static const char *names[] = { NULL, "Sony Interactive Entertainment", "Sony Computer Entertainment" };
+    for (int pid = 0; pid < 2; pid++) for (int k = 0; k < 3; k++) {
+        again(); maker = names[k];
+        plug(5, DS4_AUDIO, 30, 0x054C, pid ? 0x09CC : 0x05C4); run(3000000);
+        maker = names[1]; run(40000000);                  // the first try to read the name can fail
+        assert(!usb_active_count() && !claimed && !notes && !bus[5].open);
+        bus[5].plugged = false; run(300000);
+    }
+    for (int k = 0; k < 3; k++) {                         // copies: no audio, or another name
+        again(); maker = k < 2 ? names[k] : "Brook";
+        plug(5, k < 2 ? DS4_HID : DS4_AUDIO, 31, 0x054C, 0x05C4); run(4000000);
+        assert(usb_active_count() == 1 && g_usb_state.type == CONTROLLER_DS4);
+        bus[5].plugged = false; run(300000);
+    }
+    maker = NULL;
 }
 
 int main(void) {
@@ -500,6 +531,7 @@ int main(void) {
     // Rest mode: the first transfer after suspend fails and everything is released
     bus[0].plugged = bus[1].plugged = false; run(50000);
     assert(usb_active_count() == 0);
+    test_ds4_charging();
     usb_driver_shutdown();
     puts("multi_usb: OK");
     return 0;

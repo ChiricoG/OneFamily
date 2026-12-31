@@ -2,10 +2,17 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
-## [Unreleased]
+## [v1.4.0-beta3] - Pre-release (2026-12-31)
+
+> A DualShock 4 can charge from the PS4 without being taken by OneFamily, and the vibration of the DualSense has five levels.
+>
+> This is a beta: these changes were checked with simulated controllers and still need a test on a real console.
 
 ### Added
 - **Vibration Strength of the DualSense ([#133](https://github.com/ChiricoG/OneFamily/issues/133))**: Five levels in the DualSense page of the Companion App: Off, Weak, Medium, Strong and Full. Square makes the controller vibrate for a moment with the chosen level. It is for the DualSense and the DualSense Edge, starts at Full, and does not change the adaptive triggers or other controllers. In `onefamily.ini` it is `dualsense_vibration`, in percent (request by @IxzzyRa).
+
+### Fixed
+- **DualShock 4 Taken While It Charges ([#157](https://github.com/ChiricoG/OneFamily/issues/157))**: Some DualShock 4 of the first model (`054C:05C4`) have the manufacturer name "Sony Interactive Entertainment". OneFamily took them for a copy when they were connected by USB, and read them together with the PS4. This gave errors, so the controller left and came back about every 16 seconds, with a message and the question "Who is using this controller?" each time. Now a controller with a Sony name and the audio interfaces of a DualShock 4 is always left to the PS4. Copies without these interfaces, or with another name, work as before. v1.3.1 has the same problem (report and logs by @ItsJokerZz).
 
 ## [v1.4.0-beta2] - Pre-release (2026-12-31)
 

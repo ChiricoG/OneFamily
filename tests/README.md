@@ -42,7 +42,7 @@ It also runs the real link with the Companion App (`daemon/src/app_link.c`): the
 
 On a console, check Share on an Xbox Series controller, and Mute, back and Fn buttons on a DualSense and a DualSense Edge in Extended mode: each does nothing at first, then only what was chosen.
 
-It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder, the button and the stick that the Companion App asks for, and the `multi_usb = 0` setting. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.
+It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder, the button and the stick that the Companion App asks for, the `multi_usb = 0` setting, and that a DualShock 4 on the cable is left to the PS4 while its copies are used. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.
 
 ## Mouse and keyboard host tests
 
