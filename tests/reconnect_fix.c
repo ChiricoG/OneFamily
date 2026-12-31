@@ -119,9 +119,9 @@ static void changed(void) {
 }
 
 int main(void) {
-    // FW 9.00, 12.50 (0x1340 lower): on by itself, and everything comes back
-    struct { uint32_t fw, by, sniff; } known[] = { { 0x0900, 0, 0x5BF53B }, { 0x1250, 0x1340, 0x5ABDEB } };
-    for (int i = 0; i < 2; i++) {
+    // FW 9.00, 12.50 (0x1340 lower), 14.02 (0x3A0 lower, places of the log in Issue #152): on by itself, and everything comes back
+    struct { uint32_t fw, by, sniff; } known[] = { { 0x0900, 0, 0x5BF53B }, { 0x1250, 0x1340, 0x5ABDEB }, { 0x1402, 0x3A0, 0x5ACD8B } };
+    for (int i = 0; i < 3; i++) {
         build(known[i].by, known[i].sniff, 64); fresh(known[i].fw); s_refresh.jump = 0;
         reconnect_fix_poll(now); changed(); assert(pending && !notified);
         reconnect_fix_poll(now += 1000000); assert(writes == 2);
@@ -164,9 +164,9 @@ int main(void) {
     reconnect_fix_poll(now += 30000000); assert(!pending && worked); reconnect_fix_restore(); assert(same());
 
     // Other firmwares: only with the file, which is deleted first
-    build(0x3A0, 0x5B0000, 64); fresh(0x1402); for (int i = 0; i < 5; i++) reconnect_fix_poll(now += 3000000); assert(!writes && same());
+    build(0x3A0, 0x5B0000, 64); fresh(0x1400); for (int i = 0; i < 5; i++) reconnect_fix_poll(now += 3000000); assert(!writes && same());
     requested = true; reconnect_fix_poll(now += 3000000); changed(); assert(!requested && notified == 1); reconnect_fix_restore(); assert(same());
-    fresh(0x1402); requested = stuck = true; writes = 0; reconnect_fix_poll(now += 3000000); stuck = false; assert(!writes && count("cannot delete") == 1);
+    fresh(0x1400); requested = stuck = true; writes = 0; reconnect_fix_poll(now += 3000000); stuck = false; assert(!writes && count("cannot delete") == 1);
     puts("reconnect_fix: OK");
     return 0;
 }

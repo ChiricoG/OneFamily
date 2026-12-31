@@ -2,6 +2,11 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **DualSense Reconnection on FW 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152))**: The change that lets a paired DualSense reconnect is now on by default on FW 14.02 too, so the file `reconnect.test` is no longer needed there after each restart. Confirmed by @IceBorz: three reconnections out of three, without pairing again. `dualsense_reconnect_fix = 0` in `onefamily.ini` turns it off.
+
 ## [v1.4.0-beta3] - Pre-release (2026-12-31)
 
 > A DualShock 4 can charge from the PS4 without being taken by OneFamily, and the vibration of the DualSense has five levels.

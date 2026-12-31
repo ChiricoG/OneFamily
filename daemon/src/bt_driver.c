@@ -237,6 +237,7 @@ static struct { // pairing fix and pairing test
 } s_refresh;
 static void reconnect_fix_poll(uint64_t now_us);
 static void reconnect_fix_restore(void);
+static bool reconnect_fix_automatic(void);
 static void reconnect_fix_connected(BtDevice *dev, uint64_t now_us);
 static bool reconnect_fix_pause(const BtDevice *dev, uint64_t now_us);
 static struct { // reconnection fix
@@ -3057,7 +3058,7 @@ static uint64_t s_last_poll_step_us = 0;
 
 static void bt_driver_reinit(void) {
     bool pairing_test = s_refresh.active && !s_refresh.automatic;
-    bool reconnect_test = s_recon.active && s_current_fw_bcd != 0x0900 && s_current_fw_bcd != 0x1250;
+    bool reconnect_test = s_recon.active && !reconnect_fix_automatic();
     bt_driver_shutdown();
     s_refresh.again = pairing_test;
     s_recon.again = reconnect_test;
@@ -5872,6 +5873,11 @@ static bool reconnect_fix_pause(const BtDevice *dev, uint64_t now_us) {
     return now_us < dev->pause_until_us && now_us > dev->last_input_time && now_us - dev->last_input_time > RECON_QUIET_US;
 }
 
+// Where it was measured (12.50, 14.02) and where the kernel was read (9.00)
+static bool reconnect_fix_automatic(void) {
+    return s_current_fw_bcd == 0x0900 || s_current_fw_bcd == 0x1250 || s_current_fw_bcd == 0x1402;
+}
+
 static void reconnect_fix_poll(uint64_t now_us) {
     static bool s_checked = false;
     static uint64_t s_next_check_us = 0;
@@ -5890,8 +5896,7 @@ static void reconnect_fix_poll(uint64_t now_us) {
             daemon_log(LOG_LEVEL_WARN, "Reconnect fix: not confirmed before the console stopped, off until the next start");
         }
     }
-    // Where it was measured (12.50) and where the kernel was read (9.00)
-    if (s_current_fw_bcd == 0x0900 || s_current_fw_bcd == 0x1250) {
+    if (reconnect_fix_automatic()) {
         if (!g_daemon_config.dualsense_reconnect_fix) {
             if (s_recon.active) reconnect_fix_restore();
             s_recon.tried = false;
