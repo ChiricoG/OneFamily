@@ -217,6 +217,7 @@ bool HidStatus::read(HidStatus& out) {
                 else if (k == "dualsense_edge") st.edge_state = n;
                 else if (k == "extended_state") st.extended_state = n;
                 else if (k == "pairing_fix") st.pairing_fix = n;
+                else if (k == "audio_state") st.audio_state = n;
                 else if (k == "ble_state") st.ble_state = n;
                 else if (k == "ble_id") st.ble_id = n;
                 else if (k == "ble_seconds") st.ble_seconds = n;

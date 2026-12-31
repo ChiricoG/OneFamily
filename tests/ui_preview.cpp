@@ -322,6 +322,9 @@ int main(int argc, char** argv) {
     for (int v = 0; v <= 100; v += 25) { cfg.ds_vibration = v; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, ("dualsense_vibration" + std::to_string(v)).c_str()); }
     cfg.rumble_index = 1; SHOW(TAB_CONTROLLERS, 0, 100, pad, "First turn on Controller Vibration in Settings", view, "dualsense_vibration_off"); cfg.rumble_index = 0;
     cfg.ds_bt_mode = 0; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_vibration_safe"); cfg = keep; }
+    view.dsCard = 7; view.status.fw_bcd = 0x1100;
+    for (int audio = 0; audio <= 5; audio++) { view.status.audio_state = audio; SHOW(TAB_CONTROLLERS, 0, 100, pad, "On. Restart the game. Plugins must be on in the GoldHEN settings", view, ("dualsense_audio" + std::to_string(audio)).c_str()); }
+    view.status.fw_bcd = 0x0850; SHOW(TAB_CONTROLLERS, 0, 100, pad, "Game Audio needs firmware 9.00 or later", view, "dualsense_audio_old"); view.status.fw_bcd = 0; view.status.audio_state = -1; view.dsCard = 1;
     cfg.ds_trigger_mode = 2; cfg.ds_bt_mode = 1; cfg.ds_speaker_volume = 0;
     PadStatus safe = ds; safe.extended = false; safe.extended_refused = true; safe.charging = false; safe.battery = 15; safe.user = "Player_Name_16ch";
     view.status.pads[0] = safe; view.status.fw_bcd = 0x1402; view.status.extended_state = 0; view.dsCard = 10;
@@ -448,6 +451,9 @@ int main(int argc, char** argv) {
         pads.status.bluetooth_ready = fix == 3 ? 0 : 1; pads.status.extended_state = fix == 4; ALL_ROWS();
         cfg.ds_game_audio = 0; page.firmware = pads.status.fw_bcd = 0x1402; pads.status.bluetooth_ready = 1; pads.status.extended_state = 0; page.autorunOn = true;
     }
+    cfg.ds_game_audio = 1; page.audioPlugin = true; page.ds4On = page.gamepadHelper = false; page.firmware = pads.status.fw_bcd = 0x1100;
+    for (int audio = -1; audio <= 5; audio++) { pads.status.audio_state = audio; page.build(pads, cfg, hr); page.view.row = 5; DSHOW(audio == 2 ? "diagnostics_audio" : "diagnostics_texts"); page.view.row = 0; }
+    cfg.ds_game_audio = 0; pads.status.audio_state = -1;
     for (int search = 1; search <= 6; search++) { // firmwares without a table
         pads.status.bluetooth_ready = search == 1; pads.status.bluetooth_search = search;
         page.firmware = pads.status.fw_bcd = 0x1001; ALL_ROWS();

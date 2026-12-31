@@ -664,10 +664,10 @@ int main() {
     tap(LEFT); tap(LEFT); tap(LEFT); assert(ui.cfg.ds_vibration == 0); ui.toast.clear(); tap(SQUARE); assert(get(VIBE) == "<none>" && !ui.toast.empty());
     tap(RIGHT); assert(ui.cfg.ds_vibration == 25); for (int i = 0; i < 3; i++) tap(RIGHT); assert(ui.cfg.ds_vibration == 100);
     for (int i = 0; i < 4; i++) tap(DOWN);
-    // Game Audio: off at first, only on FW 9.00, and only when the plugin is in place. The volume never touches the plugin
+    // Game Audio: off at first, only from FW 9.00 on, and only when the plugin is in place. The volume never touches the plugin
     assert(ui.view.dsCard == 7 && !ui.cfg.ds_game_audio); ui.toast.clear();
-    status("fw_bcd = 0x1250\n" + xbox(1) + SENSE); frames(25); tap(RIGHT); assert(!ui.cfg.ds_game_audio && s_plugin == -1 && !ui.toast.empty());
-    status("fw_bcd = 0x0900\n" + xbox(1) + SENSE); frames(25); s_plugin_fails = true; tap(RIGHT); assert(!ui.cfg.ds_game_audio); s_plugin_fails = false;
+    status("fw_bcd = 0x0850\n" + xbox(1) + SENSE); frames(25); tap(RIGHT); assert(!ui.cfg.ds_game_audio && s_plugin == -1 && !ui.toast.empty());
+    status("fw_bcd = 0x1100\naudio_state = 0\n" + xbox(1) + SENSE); frames(25); s_plugin_fails = true; tap(RIGHT); assert(!ui.cfg.ds_game_audio); s_plugin_fails = false;
     tap(RIGHT); assert(ui.cfg.ds_game_audio == 1 && s_plugin == 1);
     tap(LEFT); assert(ui.cfg.ds_game_audio == 0 && s_plugin == 0); s_plugin = -1; tap(DOWN);
     tap(LEFT); assert(ui.view.dsCard == 8 && ui.cfg.ds_speaker_volume == (volume >= 5 ? volume - 5 : 0));

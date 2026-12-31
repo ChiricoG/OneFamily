@@ -67,9 +67,11 @@ struct HidStatus {
     bool ble_unsaved;
     int pairing_fix;             // 0 = not used on this firmware, 1 = on, 2 = off in the INI file, 3 = off after a crash, 4 = failed,
                                  // 5 = off after two crashes
+    int audio_state;             // Game Audio: 0 = not used yet, 1 = ready, 2 = kernel code not recognised, 3 = off after a crash,
+                                 // 4 = no crash guard, 5 = it works on this firmware
 
     HidStatus() : fw_bcd(0), guide_action(2), back_touchpad(false), swap_triggers(false), switch_positional(true), mute_touchpad(false),
-                  bluetooth_ready(-1), extended_state(-1), bluetooth_search(-1), more_bluetooth(-1), edge_state(-1), ble_state(-1), ble_id(0), ble_seconds(0), ble_others(0), ble_stopped(false), ble_link(0), ble_link_error(0), ble_player(0), ble_unsaved(false), pairing_fix(-1) {}
+                  bluetooth_ready(-1), extended_state(-1), bluetooth_search(-1), more_bluetooth(-1), edge_state(-1), ble_state(-1), ble_id(0), ble_seconds(0), ble_others(0), ble_stopped(false), ble_link(0), ble_link_error(0), ble_player(0), ble_unsaved(false), pairing_fix(-1), audio_state(-1) {}
 
     // False when the file is missing, of an older payload or still being written: "out" does not change
     static bool read(HidStatus& out);

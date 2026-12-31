@@ -203,8 +203,9 @@ int main() {
         assert(Installer::setAudioPluginEnabled(true) && get(LIST) == l.on && Installer::isAudioPluginOn());
     }
     // Other firmware, or no plugin in the package
-    g_host_sw_version = 0x12508001u; put(LIST, "[default]\n"); assert(!Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n");
-    a = run(); assert(!a.audioPluginWanted && get(LIST) == "[default]\n"); g_host_sw_version = 0x09008031u;
+    g_host_sw_version = 0x08508001u; put(LIST, "[default]\n"); assert(!Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n");
+    a = run(); assert(!a.audioPluginWanted && get(LIST) == "[default]\n");
+    g_host_sw_version = 0x11008001u; a = run(); assert(a.audioPluginWanted && a.audioPluginInstalled && Installer::setAudioPluginEnabled(true)); put(LIST, "[default]\n"); g_host_sw_version = 0x09008031u;
     sceKernelUnlink(BUNDLED); a = run(); assert(a.audioPluginWanted && !a.audioPluginInstalled && a.isSuccess());
     assert(!Installer::setAudioPluginEnabled(true) && get(LIST) == "[default]\n");
 

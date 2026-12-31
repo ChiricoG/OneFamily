@@ -79,11 +79,13 @@ gcc -std=gnu11 -O1 -g -w -ffunction-sections -fdata-sections -Wl,--gc-sections \
 /tmp/onefamily-ctx && /tmp/onefamily-ctx crash
 ```
 
-On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52), `onefamily.log` must contain `bthid context: ... (matches the verified offset)`. The address is used for the speaker (FW 9.00) and for Bluetooth Low Energy, not for Extended mode.
+On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52), `onefamily.log` must contain `bthid context: ... (matches the verified offset)`. The address is used for Game Audio and for Bluetooth Low Energy, not for Extended mode.
 
 ## DualSense speaker test host test (Issue #154)
 
 `speaker_test.c` runs the one-shot speaker test against a simulated `/dev/bt` that enforces the link capacity. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It checks the report layout, CRC, sequence numbers, timing, that the larger limit is only there while an audio report is sent, and that nothing is written on other firmwares, in Safe Mode or when the request file cannot be deleted. It also simulates a link that stays busy for 60 ms after each report, as seen on a console, and a connection that goes silent after two input reports. It cannot tell whether the controller plays the sound. It also checks the disconnect test (Issues #120, #125): one request per file, only on FW 9.00.
+
+`speaker_audio.c` runs the game audio with a simulated game, encoder and link: when it starts and stops, vibration at the same time, more controllers, missing modules. After FW 9.00 it also checks the search in the kernel: found at any place, refused when one byte of the compared parts is different, the crash guard, and nothing sent when it is not recognised. Build it in the same way. It cannot tell whether a real console with another firmware has the same code.
 
 `gen_speaker_tone.c` generates `daemon/include/speaker_test_tone.h` (needs `libopus-dev`) and checks the result by decoding it.
 

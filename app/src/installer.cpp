@@ -242,7 +242,7 @@ static bool copy_plugin(const char* plugin) {
 
 bool Installer::setAudioPluginEnabled(bool enabled) {
     if (!enabled) return update_plugins_ini(AUDIO_PLUGIN, false, true);
-    return Installer::firmware() == 0x0900 && copy_plugin(AUDIO_PLUGIN) && update_plugins_ini(AUDIO_PLUGIN, true, true);
+    return Installer::firmware() >= 0x0900 && copy_plugin(AUDIO_PLUGIN) && update_plugins_ini(AUDIO_PLUGIN, true, true);
 }
 
 bool Installer::setDs4PluginEnabled(bool enabled) {
@@ -536,7 +536,7 @@ InstallResult Installer::runInstallation(bool isUpdate) {
 
     // 6. Game audio plugin: only for users who switched Game Audio on. Otherwise plugins.ini is not touched,
     // except to take out a line left by an earlier test version
-    res.audioPluginWanted = cfgMgr.getConfig().ds_game_audio && Installer::firmware() == 0x0900;
+    res.audioPluginWanted = cfgMgr.getConfig().ds_game_audio && Installer::firmware() >= 0x0900;
     if (res.audioPluginWanted) res.audioPluginInstalled = copy_plugin(AUDIO_PLUGIN) && update_plugins_ini(AUDIO_PLUGIN, true, false);
     else update_plugins_ini(AUDIO_PLUGIN, false, false);
 

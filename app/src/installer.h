@@ -9,7 +9,7 @@ struct InstallResult {
     bool payloadCopied;
     bool configCreated;
     bool autobootConfigured;
-    bool audioPluginWanted;     // Game Audio is on and this is FW 9.00
+    bool audioPluginWanted;     // Game Audio is on and this is FW 9.00 or newer
     bool audioPluginInstalled;
     bool ds4PluginWanted;       // the changes for the original DualShock 4 are on
     bool ds4PluginInstalled;

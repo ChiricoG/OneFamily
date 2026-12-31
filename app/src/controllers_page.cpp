@@ -411,7 +411,7 @@ std::string ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& c
     int old = value;
     if (view.dsCard == GAME_AUDIO) {
         uint32_t fw = view.status.fw_bcd;
-        if (!value && fw != 0 && fw != 0x0900) return "Game Audio works only on PS4 firmware 9.00";
+        if (!value && fw != 0 && fw < 0x0900) return "Game Audio needs firmware 9.00 or later";
         if (!value && !Installer::setAudioPluginEnabled(true)) return "The game audio plugin could not be installed";
         if (value) Installer::setAudioPluginEnabled(false);
         value ^= 1;

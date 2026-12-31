@@ -416,7 +416,8 @@ void DiagnosticsPage::build(const ControllersView& controllers, const AppConfig&
     view.items.push_back(check_controllers(controllers, cfg.more_bluetooth, running));
 
     static const char* const PLUGINS = "Game plugins";
-    const bool audioOn = cfg.ds_game_audio && fw == 0x0900;
+    const bool audioOn = cfg.ds_game_audio && fw >= 0x0900;
+    const int audioState = running ? st.audio_state : -1;
     if (ds4On && gamepadHelper) {
         view.items.push_back(item(PLUGINS, DIAG_NOTE, "gamepad_helper is on", "The changes for the DualShock 4 are on, and gamepad_helper changes the same buttons.",
                                   "Use only one: turn off Changes in Games for the DualShock 4, or take gamepad_helper out of plugins.ini."));
@@ -424,6 +425,14 @@ void DiagnosticsPage::build(const ControllersView& controllers, const AppConfig&
         view.items.push_back(item(PLUGINS, DIAG_BAD, "Not installed", ds4On && !ds4Plugin ?
                                   "The changes for the DualShock 4 are on, but the plugin is missing or not in /data/GoldHEN/plugins.ini." :
                                   "Game Audio is on, but the plugin is missing or not in /data/GoldHEN/plugins.ini.", "Turn the setting off and on again, then restart the game."));
+    } else if (audioOn && audioState >= 2 && audioState <= 4) {
+        view.items.push_back(audioState == 2 ?
+            item(PLUGINS, DIAG_NOTE, "No Game Audio", "OneFamily does not recognise a part of the system on this firmware, so games have no sound on the controller. Nothing was changed.",
+                 "Turn Game Audio off and create a report, so that this firmware can be added.") :
+            audioState == 3 ?
+            item(PLUGINS, DIAG_NOTE, "Game Audio is off", "The PS4 stopped shortly after the last use of Game Audio, so OneFamily does not use it now.",
+                 "Create a report. If it happens again, turn Game Audio off.") :
+            item(PLUGINS, DIAG_BAD, "Game Audio is off", "OneFamily cannot write its protection file, so it does not use Game Audio.", "Free some space on the PS4, then restart it."));
     } else if (ds4On || audioOn) {
         view.items.push_back(item(PLUGINS, DIAG_OK, ds4On && audioOn ? "DualShock 4, Game Audio" : ds4On ? "DualShock 4" : "Game Audio",
                                   sentences("Installed. Plugins must be on in the GoldHEN settings.",
@@ -524,7 +533,7 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const App
         "bluetooth.pending", "bluetooth.retry", "bluetooth.blocked", "pairing.pending", "pairing.retry", "pairing.blocked",
         "reconnect.pending", "reconnect.retry", "reconnect.blocked", "extended.pending", "extended.blocked", "extended.off",
         "bt_edge.pending", "bt_edge.blocked", "bt_nintendo.pending", "bt_nintendo.blocked", "bt_xbox.pending", "bt_xbox.blocked",
-        "bt_xbox_le.pending", "bt_xbox_le.blocked", "ble_search.pending"
+        "bt_xbox_le.pending", "bt_xbox_le.blocked", "ble_search.pending", "audio.pending", "audio.retry", "audio.blocked"
     };
     std::string markers;
     for (size_t i = 0; i < sizeof(MARKERS) / sizeof(MARKERS[0]); i++) if (read_data(MARKERS[i], text, 1)) markers += std::string(MARKERS[i]) + "\n";

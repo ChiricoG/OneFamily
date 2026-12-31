@@ -1467,7 +1467,9 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
         { ICON_EFFECT, "Adaptive Triggers", "Resistance or vibration of the triggers.", STEPS(DS_TRIGGER_OPTIONS, cfg.ds_trigger_mode) },
         { ICON_TARGET, "Trigger Effect Target", "Which triggers use the effect.", STEPS(DS_TRIGGER_TARGET_OPTIONS, cfg.ds_trigger_target) },
         { ICON_PLAYERS, "Player Lights", "White lights below the touchpad.", STEPS(DS_PLAYER_LEDS_OPTIONS, cfg.ds_player_leds) },
-        { ICON_DUALSENSE, "Game Audio", status.fw_bcd && status.fw_bcd != 0x0900 ? "Only on PS4 firmware 9.00." : "Controller sounds of games. FW 9.00.",
+        { ICON_DUALSENSE, "Game Audio", status.fw_bcd && status.fw_bcd < 0x0900 ? "Needs firmware 9.00 or later." :
+          status.audio_state == 2 ? "Not available on this firmware yet." : status.audio_state == 3 || status.audio_state == 4 ? "Off after a problem, see Diagnostics." :
+          status.fw_bcd == 0 || status.fw_bcd == 0x0900 || status.audio_state == 5 ? "Controller sounds of games." : "Not tried on this firmware yet.",
           TOGGLE(DS_GAME_AUDIO_OPTIONS, cfg.ds_game_audio) },
         { ICON_SPEAKER, "Speaker Volume", cfg.ds_game_audio ? "Volume of Game Audio." : "Used when Game Audio is on.",
           cfg.ds_speaker_volume <= 0 ? std::string("Muted") : format("%d%%", cfg.ds_speaker_volume),

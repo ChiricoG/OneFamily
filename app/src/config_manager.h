@@ -38,7 +38,7 @@ struct AppConfig {
     int ds_player_leds;     // 0=Player Slot, 1=All On, 2=Off
     int ds_mute_action;     // 0=Default, 1=Touchpad Click
     int ds_speaker_volume;  // 0..100 (Default: 80)
-    int ds_game_audio;      // 1 = game sound on the controller speaker (FW 9.00, GoldHEN plugin). Default 0
+    int ds_game_audio;      // 1 = game sound on the controller speaker (from FW 9.00 on, GoldHEN plugin). Default 0
 
     // Set by hand in the INI file: written back as they are
     int deadzone_raw;       // Value behind deadzone_index if it is not one of the options, else -1

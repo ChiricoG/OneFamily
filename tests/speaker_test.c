@@ -25,6 +25,7 @@ uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
 int daemon_sys_open(const char *p, int flags, int mode) { return (strstr(p, "speaker.test") && requested) || (strstr(p, "disconnect.test") && disc_requested) ? 5 : -1; }
 int daemon_sys_close(int fd) { return 0; }
+int daemon_sys_read(int fd, void *b, size_t n) { return -1; }
 int daemon_sys_write(int fd, const void *b, size_t n) { return (int)n; }
 int daemon_sys_unlink(const char *p) { if (strstr(p, "disconnect.test") && !undeletable) disc_requested = false; if (strstr(p, "speaker.test") && !undeletable) requested = false; return 0; }
 void usb_driver_load_remap_for_bt(void) {}

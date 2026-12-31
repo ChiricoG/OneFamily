@@ -81,7 +81,7 @@ typedef struct {
     int                 dualsense_player_leds;    // 0=Player Slot, 1=All On, 2=Off
     int                 dualsense_mute_action;    // 0=Default, 1=Touchpad Click
     int                 dualsense_speaker_volume; // 0..100 (Default: 80)
-    int                 dualsense_game_audio;     // 1 = game sound on the controller speaker, FW 9.00 with the GoldHEN plugin (Issue #154). Default 0
+    int                 dualsense_game_audio;     // 1 = game sound on the controller speaker, from FW 9.00 on with the GoldHEN plugin (Issue #154). Default 0
     int                 dualsense_pairing_fix;    // 1 = pairing fix from FW 9.00 on (default), 0 = off
     int                 dualsense_reconnect_fix;  // 1 = reconnection fix from FW 9.00 on (default), 0 = off
     int                 dualsense_search;         // 1 = on firmwares without a table, search the places that accept the DualSense (default), 0 = off

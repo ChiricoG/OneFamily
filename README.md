@@ -142,7 +142,7 @@ On the same page:
 - **Vibration Strength (New):** five levels, from *Off* to *Full*. Press **Square** to feel the one you chose. If games vibrate too much, try *Medium*.
 - **Adaptive triggers:** *Hair Trigger*, *Continuous Resistance*, *Vibration / Bow* or *End-Stop Resistance*.
 - **Lights** and the **Mute button**.
-- **Game Audio (only firmware 9.00):** sounds that a game sends to the controller, for example phone calls in GTA V, play on the DualSense. Turn it on, turn on plugins in the GoldHEN settings too, then restart the game.
+- **Game Audio (from firmware 9.00):** sounds that a game sends to the controller, for example phone calls in GTA V, play on the DualSense. Turn it on, turn on plugins in the GoldHEN settings too, then restart the game. It is confirmed on 9.00. On the later firmwares it is **New** and nobody has tried it yet: it works only if OneFamily recognises the Bluetooth code of your PS4, and Diagnostics tells you if it does not. If the console stops, Game Audio stays off at the next start.
 
 **Good to know**
 - These settings are for every connected DualSense.

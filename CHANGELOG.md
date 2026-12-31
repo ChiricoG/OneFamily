@@ -6,6 +6,11 @@ All notable changes to the OneFamily project are documented in this file.
 
 ### Added
 - **Support the Project**: The Info page shows a QR code of the donation page, the same one as in the README. Donations are optional and unlock nothing. It is hidden while OneFamily is not running.
+- **Game Audio After Firmware 9.00 ([#133](https://github.com/ChiricoG/OneFamily/issues/133), [#154](https://github.com/ChiricoG/OneFamily/issues/154))**: The sounds that a game sends to the controller can now play on a DualSense also on firmwares after 9.00. Nobody has tried it on a console yet.
+  - **How it works**: OneFamily looks for the functions of the kernel that change the speed of the Bluetooth link, and uses them only if every part is recognised. The kernel code is not changed. In the kernel of 9.00 the search finds exactly the places already in use.
+  - **If it is not recognised**: Game Audio stays off, and Diagnostics and the log say so.
+  - **After a crash**: Game Audio is off at the next start. After a second time in a row it stays off with that version.
+  - **Off by default**, as before: Companion App > Controllers > DualSense settings > Game Audio.
 - **Companion App in Seven Languages**: Italian, Spanish, Portuguese (Brazil), French, German and Traditional Chinese, in addition to English.
   - **Automatic**: The app follows the language of the PS4. **Settings > Language** changes it at once, and it is saved as `language` in `onefamily.ini`.
   - **Still in English**: The pop-up messages of OneFamily in games, the report and the logs.

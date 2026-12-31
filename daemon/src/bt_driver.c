@@ -51,6 +51,7 @@ static uint32_t s_allow_sites[6];         // allowlist checks changed by OneFami
 static uint32_t s_allow_site_count = 0;
 static uint32_t s_product_sites[5];       // where the same five checks compare the product of the DualSense
 static uint32_t s_derived_ctx_off = 0;   // bthid context found by resolve_bthid_context(), 0 = not found
+static uint32_t s_derived_lookup = 0;    // the function that looks for a link there
 static bool     s_ext_off = false;       // in Extended mode nothing arrived on this firmware: Safe Mode
 
 // Switch Pro Controller over Bluetooth
@@ -820,6 +821,21 @@ static inline uint32_t code_u32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+// Destination of a 32-bit relative jump or call whose displacement is at `at`; 0 outside the scan window
+static uint32_t code_dest(const uint8_t *base, uint32_t at) {
+    int64_t dest = (int64_t)at + 4 + (int32_t)code_u32(base + at);
+    if (dest < (int64_t)AOB_SAFE_SCAN_START + 0x100 || dest > (int64_t)AOB_SAFE_SCAN_END - 0x100) return 0;
+    return (uint32_t)dest;
+}
+
+static bool code_is(const uint8_t *code, const char *expected, uint32_t size) {
+    for (uint32_t i = 0; i < size; ++i) {
+        if (code[i] != (uint8_t)expected[i]) return false;
+    }
+    return true;
+}
+#define CODE_IS(at, text) code_is(base + (at), text, sizeof(text) - 1)
+
 static int find_bthid_context(const uint8_t *base, struct ContextRequest *r) {
     r->ctx_off = r->lookup_off = r->found = 0;
     if (r->anchor < AOB_SAFE_SCAN_START + CTX_CODE_WINDOW || r->cluster_end < r->anchor ||
@@ -898,7 +914,7 @@ static uint32_t verified_ctx_off(uint32_t fw_version) {
 static void resolve_bthid_context(const uint32_t *offsets, uint32_t pair_count, uint32_t fw_version) {
     struct ContextRequest req;
     memset(&req, 0, sizeof(req));
-    s_derived_ctx_off = 0;
+    s_derived_ctx_off = s_derived_lookup = 0;
 
     // FW 13.52 lists an isolated comparison before the cluster: skip it like the allowlist scan does
     for (uint32_t i = 0; i + 4 < pair_count; ++i) {
@@ -921,6 +937,7 @@ static void resolve_bthid_context(const uint32_t *offsets, uint32_t pair_count, 
                verified == req.ctx_off ? "matches the verified offset" : "DIFFERS from the verified offset");
     if (complete) {
         s_derived_ctx_off = req.ctx_off;
+        s_derived_lookup = req.lookup_off;
     } else {
         for (uint32_t i = 0; i < CTX_CODE_WINDOW; i += 32) {
             char hex[65];
@@ -1444,7 +1461,7 @@ static int apply_kernel_allowlist_patch(int restore, uint32_t fw_version) {
 // The kernel sets the largest report of a DualSense, in both directions, when it connects (link + 0x1574). It uses the
 // data rates that the controller supports: 78 bytes with 3 Mbit/s, 49 with 2, otherwise 22. Every DualSense in our logs
 // supports 3 Mbit/s and had 78, also the CFI-ZCT2W. So Extended mode needs no change of the kernel: see
-// extended_poll(). Only the speaker reports are larger, and need the function below. It works on FW 9.00 only.
+// extended_poll(). Only the speaker reports are larger, and need the function below, see audio_places().
 
 #define BT_REPORT_CAPACITY 78
 #define SPK_REPORT_SIZE    398
@@ -1521,7 +1538,7 @@ static int controller_capacity(void* thread, struct CapacityArgs* args) {
     return rc;
 }
 
-// Fast audio link switch for FW 9.00 (Issue #154): take the bthid mutex and send the HCI commands
+// Fast audio link switch (Issue #154): take the bthid mutex and send the HCI commands
 // that the PS4's own DualShock 4 path uses. mode 0 = Exit Sniff (0x0804) + packet type 0x3c18;
 // mode 1 = packet type 0x3318 + Sniff Mode (0x0803, 0x12/0x12/attempt 1/timeout 0).
 struct AudioLinkModeRequest {
@@ -1621,21 +1638,214 @@ done:
     return ret;
 }
 
+// Places in the kernel for the game audio. On FW 9.00 they were read from the kernel and work on a console. On the later
+// firmwares they are searched, and used only if all of them are recognised:
+//
+//   send   the function that sends a report compares its size with the limit of the link (+0x1574) and copies it to
+//          ctx+0x20ECC. It calls the two functions of the Bluetooth mutex, and the one that looks for a link
+//   mode   the function that changes the mode of a link for a DualShock 4 (054C:05C4): the same commands, texts and
+//          fields that dualsense_audio_mode_ring0() uses, with the function that sends a command
+//
+// Nothing in the kernel code is changed. Nobody has tried it after 9.00 yet, so there is a crash guard: on disk from
+// before the first change of a link until the console has survived for a while, both to the fast mode and back.
+#define AUDIO_PENDING_FILE "/data/onefamily/audio.pending"
+#define AUDIO_RETRY_FILE   "/data/onefamily/audio.retry"
+#define AUDIO_BLOCKED_FILE "/data/onefamily/audio.blocked"
+#define AUDIO_OK_FILE      "/data/onefamily/audio.ok"
+#define AUDIO_GUARD_US     30000000ULL
+
+enum { AUDIO_UNKNOWN, AUDIO_READY, AUDIO_NOT_FOUND, AUDIO_CRASHED, AUDIO_NO_GUARD }; // also for the app, see app_link.h
+
+struct AudioPlaces {
+    uint32_t ctx_off, lookup;       // Input, from resolve_bthid_context()
+    uint32_t known_lock;            // Input: from the table of the allowlist, 0 = not known
+    uint32_t lock_off, unlock_off;  // Output
+    uint32_t hci_off, tpl2_off, tpl22_off, tpl22222_off;
+    uint32_t send, sends, mode, modes;
+    uint32_t detail;                // Output: first check that failed, 0 = all right
+};
+struct AudioPlacesArgs {
+    void* function;
+    struct AudioPlaces* request;
+};
+
+static struct {
+    int      state;
+    bool     proven;       // it already worked on this console with this firmware
+    bool     pending;      // AUDIO_PENDING_FILE is on disk
+    bool     fast, normal; // both changes were made
+    uint64_t guard_us;     // the last change
+    struct AudioPlaces at;
+} s_audio_kernel;
+
+static bool ext_write_marker(const char *path);
+static bool stopped_again(const char *retry, const char *blocked);
+
+// lea rdi, mutex / call: the same mutex in both, next to the context
+static uint32_t audio_mutex(const uint8_t *base, uint32_t lea, uint32_t ctx_off) {
+    int64_t mutex = (int64_t)lea + 7 + (int32_t)code_u32(base + lea + 3);
+    uint32_t inner = code_dest(base, lea + 8);
+    if (!inner || !CODE_IS(inner, "\x55\x48\x89\xE5")) return 0;
+    return mutex > (int64_t)ctx_off - 0x10000 && mutex < (int64_t)ctx_off + 0x10000 ? (uint32_t)mutex : 0;
+}
+
+static uint32_t audio_text(const uint8_t *base, uint32_t lea, const char *text, uint32_t size) {
+    int64_t at = (int64_t)lea + 7 + (int32_t)code_u32(base + lea + 3);
+    if (!CODE_IS(lea, "\x48\x8D\x15") || at < 0x500000 || at >= 0xCF0000) return 0;
+    return code_is(base + at, text, size) ? (uint32_t)at : 0;
+}
+
+// Only reads
+static int find_audio_places(const uint8_t *base, struct AudioPlaces *r) {
+    r->lock_off = r->unlock_off = r->hci_off = r->tpl2_off = r->tpl22_off = r->tpl22222_off = 0;
+    r->send = r->sends = r->mode = r->modes = r->detail = 0;
+    if (!r->ctx_off || !r->lookup) { r->detail = 1; return 2; }
+    for (uint32_t a = AOB_SAFE_SCAN_START + 0x400; a < AOB_SAFE_SCAN_END - 0x400; ++a) {
+        if (base[a] == 0x48 && CODE_IS(a, "\x48\x63\x89\x74\x15\x00\x00\x41\xBF\x09\x37\x2F\x80\x48\x3B\x4D\xC0\x72")) { r->send = a; r->sends++; }
+        else if (base[a] == 0x55 && CODE_IS(a, "\x55\x48\x89\xE5\x48\x8B\x8F\x38\x06\x00\x00\x80\x79\x2F\x02\x0F\x85")) { r->mode = a; r->modes++; }
+    }
+
+    // send: r13 = context, rbx = report of the program, [rbp-0x40] = its size
+    if (r->sends != 1 || !CODE_IS(r->send + 19, "\x49\x81\xC5\xCC\x0E\x02\x00\x48\x89\xDF\xB9\x01\x00\x00\x00\x48\x8B\x55\xC0")) { r->detail = 2; return 2; }
+    uint32_t locks = 0, lookups = 0, unlocks = 0;
+    for (uint32_t a = r->send - 0x1C0; a < r->send; ++a) {
+        if (base[a] != 0xE8) continue;
+        uint32_t to = code_dest(base, a + 1);
+        if (!to) continue;
+        if (CODE_IS(a + 5, "\x85\xC0\x0F\x85") && !lookups) { r->lock_off = to; ++locks; }
+        if (CODE_IS(a + 5, "\x48\x85\xC0\x0F\x84") && to == r->lookup) ++lookups;
+        if (CODE_IS(a - 3, "\x44\x89\xFF") && lookups) { r->unlock_off = to; ++unlocks; }
+    }
+    if (locks != 1 || lookups != 1 || unlocks != 1) { r->detail = 3; return 2; }
+    uint32_t lock = r->lock_off, unlock = r->unlock_off;
+    if (!CODE_IS(lock, "\x55\x48\x89\xE5\x48\x8D\x3D") || !CODE_IS(lock + 11, "\xE8") || !CODE_IS(lock + 16, "\x31\xC0\x5D\xC3") ||
+        !CODE_IS(unlock, "\x55\x48\x89\xE5\x53\x50\x89\xFB\x48\x8D\x3D") || !CODE_IS(unlock + 15, "\xE8") ||
+        !CODE_IS(unlock + 20, "\x89\xD8\x48\x83\xC4\x08\x5B\x5D\xC3")) { r->detail = 4; return 2; }
+    uint32_t mutex = audio_mutex(base, lock + 4, r->ctx_off);
+    if (!mutex || audio_mutex(base, unlock + 8, r->ctx_off) != mutex || (r->known_lock && r->known_lock != lock)) { r->detail = 5; return 2; }
+
+    // mode: rdi = link, then rax = link and rdi = context
+    uint32_t m = r->mode;
+    if (r->modes != 1 ||
+        !CODE_IS(m + 0x15, "\x0F\xB7\x51\x28\x81\xFA\x4C\x05\x00\x00\x0F\x85") ||
+        !CODE_IS(m + 0x25, "\x0F\xB7\x49\x2A\x81\xF9\xC4\x05\x00\x00\x0F\x85") ||
+        !CODE_IS(m + 0x35, "\x48\x89\xF8\x48\x8B\x3F\x83\x78\x1C\x02") ||
+        !CODE_IS(m + 0x7B, "\xBE\x04\x08\x00\x00\x89\x48\x18\x0F\xB7\x48\x48\x31\xC0\x5D\xE9") ||
+        !CODE_IS(m + 0xD7, "\x0F\xB7\x48\x48\xC7\x80\x64\x15\x00\x00\x18\x3C\x00\x00") ||
+        !CODE_IS(m + 0xEC, "\xBE\x0F\x04\x00\x00\x41\xB8\x18\x3C\x00\x00\xEB\x2C") ||
+        !CODE_IS(m + 0x105, "\x0F\xB7\x48\x48") ||
+        !CODE_IS(m + 0x110, "\xBE\x0F\x04\x00\x00\x41\xB8\x18\x33\x00\x00\xC7\x80\x64\x15\x00\x00\x18\x33\x00\x00\x31\xC0\x5D\xE9") ||
+        !CODE_IS(m + 0x14B, "\xBE\x03\x08\x00\x00\x41\xB8\x12\x00\x00\x00\x41\xB9\x12\x00\x00\x00\x89\x48\x18\x0F\xB7\x48\x48\x31\xC0\x6A\x00\x6A\x01\xE8")) { r->detail = 6; return 2; }
+    uint32_t hci = code_dest(base, m + 0x8B);
+    if (!hci || code_dest(base, m + 0x129) != hci || code_dest(base, m + 0x16A) != hci ||
+        !CODE_IS(hci, "\x55\x48\x89\xE5\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x83\xEC")) { r->detail = 7; return 2; }
+    r->tpl2_off = audio_text(base, m + 0x74, "2", 2);
+    r->tpl22_off = audio_text(base, m + 0xE5, "22", 3);
+    r->tpl22222_off = audio_text(base, m + 0x144, "22222", 6);
+    if (!r->tpl2_off || !r->tpl22_off || !r->tpl22222_off || audio_text(base, m + 0x109, "22", 3) != r->tpl22_off) { r->detail = 8; return 2; }
+    r->hci_off = hci;
+    return 0;
+}
+
+static int read_audio_places(void* thread, struct AudioPlacesArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    return find_audio_places((const uint8_t*)base, args->request);
+}
+
+// Called when a DualSense in Extended mode is there and Game Audio is on. The result stays until OneFamily starts again
+static bool audio_places(void) {
+    if (s_audio_kernel.state != AUDIO_UNKNOWN) return s_audio_kernel.state == AUDIO_READY;
+    struct AudioPlaces *at = &s_audio_kernel.at;
+    memset(at, 0, sizeof(*at));
+    if (s_current_fw_bcd == 0x0900) {
+        at->ctx_off = 0x2613DB0u;
+        // The table of 9.00 has no lock for the allowlist; these are the bthid mutex functions used by the timer dispatcher.
+        at->lock_off = 0x5AFF70u;
+        at->unlock_off = 0x5AFFF0u;
+        at->hci_off = 0x5AB4D0u;
+        at->tpl2_off = 0xAD5CC0u;
+        at->tpl22_off = 0xAD5CC2u;
+        at->tpl22222_off = 0xAD5CC5u;
+        s_audio_kernel.state = AUDIO_READY;
+        return true;
+    }
+    if (s_current_fw_bcd < 0x0900) return false; // no Extended mode there
+
+    const char *tag = search_tag(s_current_fw_bcd);
+    if (ext_marker_exists(AUDIO_PENDING_FILE)) {
+        bool blocked = stopped_again(AUDIO_RETRY_FILE, AUDIO_BLOCKED_FILE);
+        daemon_sys_unlink(AUDIO_PENDING_FILE);
+        daemon_log(LOG_LEVEL_WARN, "DualSense audio: the console stopped right after the last use, off %s", blocked ? "with this version" : "until the next start");
+        s_audio_kernel.state = AUDIO_CRASHED;
+        return false;
+    }
+    if (marker_is(AUDIO_BLOCKED_FILE, tag)) {
+        daemon_log(LOG_LEVEL_WARN, "DualSense audio: off with this version, the console stopped twice (delete %s to try again)", AUDIO_BLOCKED_FILE);
+        s_audio_kernel.state = AUDIO_CRASHED;
+        return false;
+    }
+    uint32_t verified = verified_ctx_off(s_current_fw_bcd);
+    if (!verified || verified == s_derived_ctx_off) at->ctx_off = s_derived_ctx_off;
+    at->lookup = s_derived_lookup;
+    at->known_lock = s_discovered_lock;
+    long rc = daemon_syscall(SYS_KEXEC, (long)read_audio_places, (long)at, 0);
+    bool ready = rc == 0 && at->detail == 0 && at->hci_off;
+    s_audio_kernel.state = ready ? AUDIO_READY : AUDIO_NOT_FOUND;
+    s_audio_kernel.proven = marker_is(AUDIO_OK_FILE, tag);
+    daemon_log(ready ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "DualSense audio: FW 0x%04X, rc=%ld, detail=%u, ctx=0x%07X, send=0x%06X (%u), mode=0x%06X (%u), "
+               "lock=0x%06X, unlock=0x%06X, hci=0x%06X, texts=0x%06X: %s", s_current_fw_bcd, rc, at->detail, at->ctx_off, at->send, at->sends, at->mode, at->modes,
+               at->lock_off, at->unlock_off, at->hci_off, at->tpl2_off, ready ? "ready" : "kernel code not recognised, Game Audio stays off");
+    return ready;
+}
+
+// Before each change of the link, until it has worked once
+static bool audio_guard(bool fast) {
+    if (s_current_fw_bcd == 0x0900 || s_audio_kernel.proven) return true;
+    if (!s_audio_kernel.pending) {
+        if (!ext_write_marker(AUDIO_PENDING_FILE)) {
+            daemon_sys_unlink(AUDIO_PENDING_FILE);
+            if (!fast) return true; // the way back is always better than staying in the fast mode
+            daemon_log(LOG_LEVEL_WARN, "DualSense audio: crash guard not writable, Game Audio stays off");
+            s_audio_kernel.state = AUDIO_NO_GUARD;
+            return false;
+        }
+        daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
+        s_audio_kernel.pending = true;
+    }
+    s_audio_kernel.guard_us = daemon_sys_time_us();
+    if (fast) s_audio_kernel.fast = true;
+    else s_audio_kernel.normal = true;
+    return true;
+}
+
+static void audio_guard_poll(uint64_t now_us) {
+    if (!s_audio_kernel.pending || now_us - s_audio_kernel.guard_us < AUDIO_GUARD_US) return;
+    s_audio_kernel.pending = false;
+    daemon_sys_unlink(AUDIO_PENDING_FILE);
+    if (!s_audio_kernel.fast || !s_audio_kernel.normal) return;
+    s_audio_kernel.proven = true;
+    write_marker(AUDIO_OK_FILE, search_tag(s_current_fw_bcd));
+    daemon_sys_unlink(AUDIO_RETRY_FILE);
+}
+
 static int set_link_audio_mode(BtDevice* dev, bool fast) {
-    if (!dev || !dev->address || s_current_fw_bcd != 0x0900) return -1;
-    if (verified_ctx_off(s_current_fw_bcd) != 0x2613DB0u) return -1;
+    if (!dev || !dev->address || !audio_places() || !audio_guard(fast)) return -1;
     static struct AudioLinkModeRequest req; // written from Ring 0
+    const struct AudioPlaces *at = &s_audio_kernel.at;
     memset(&req, 0, sizeof(req));
     req.address = dev->address;
     req.mode = fast ? 0u : 1u;
-    req.ctx_off = 0x2613DB0u;
-    // FW 9.00 static table has no lock offsets; these are the bthid mutex functions used by the timer dispatcher.
-    req.lock_off = 0x5AFF70u;
-    req.unlock_off = 0x5AFFF0u;
-    req.hci_off = 0x5AB4D0u;
-    req.tpl2_off = 0xAD5CC0u;
-    req.tpl22_off = 0xAD5CC2u;
-    req.tpl22222_off = 0xAD5CC5u;
+    req.ctx_off = at->ctx_off;
+    req.lock_off = at->lock_off;
+    req.unlock_off = at->unlock_off;
+    req.hci_off = at->hci_off;
+    req.tpl2_off = at->tpl2_off;
+    req.tpl22_off = at->tpl22_off;
+    req.tpl22222_off = at->tpl22222_off;
     long rc = daemon_syscall(SYS_KEXEC, (long)dualsense_audio_mode_ring0, (long)&req, 0);
     if (rc != 0 || req.rc != 0) {
         daemon_log(LOG_LEVEL_WARN, "DualSense BT (0x%llX): audio link mode %s failed (rc=%ld req_rc=%u handle=0x%X)",
@@ -1870,6 +2080,7 @@ void bt_driver_app_state(AppLinkBluetooth *state) {
     state->edge = s_edge_state;
     state->pairing_fix = s_refresh.active ? 1 : !pairing_fix_firmware() ? 0 : !g_daemon_config.dualsense_pairing_fix ? 2 :
                          s_refresh.blocked ? 5 : s_refresh.skip ? 3 : s_refresh.tried ? 4 : 1;
+    state->audio = s_current_fw_bcd == 0x0900 || s_audio_kernel.proven ? 5 : s_audio_kernel.state;
 }
 
 static void extended_sample(BtDevice* dev, OrbisPadData* ds4, const uint8_t* report, float dt) {
@@ -4474,11 +4685,13 @@ static void speaker_build_report(uint8_t *out, uint32_t part, uint32_t frame, ui
 }
 
 static int set_link_capacity(BtDevice *dev, uint32_t target) {
+    if (!audio_places()) return 22;
+    bool table = s_current_fw_bcd == 0x0900; // as it was tried on consoles: without the lock
     struct CapacityRequest req = {
         .address = dev->address,
-        .lock_off = s_discovered_lock,
-        .unlock_off = s_discovered_unlock,
-        .ctx_off = verified_ctx_off(s_current_fw_bcd),
+        .lock_off = table ? s_discovered_lock : s_audio_kernel.at.lock_off,
+        .unlock_off = table ? s_discovered_unlock : s_audio_kernel.at.unlock_off,
+        .ctx_off = s_audio_kernel.at.ctx_off,
         .target = target
     };
     return (int)daemon_syscall(SYS_KEXEC, (long)controller_capacity, (long)&req, 0);
@@ -4869,7 +5082,8 @@ static BtDevice *ds_audio_pick_target(uint32_t user_id) {
 
 // Off by default: the user turns it on with "Game Audio" in the Companion App
 static bool ds_audio_wanted(void) {
-    return s_current_fw_bcd == 0x0900 && g_daemon_config.dualsense_game_audio && g_daemon_config.dualsense_speaker_volume > 0;
+    return s_current_fw_bcd >= 0x0900 && (s_audio_kernel.state == AUDIO_UNKNOWN || s_audio_kernel.state == AUDIO_READY) &&
+           g_daemon_config.dualsense_game_audio && g_daemon_config.dualsense_speaker_volume > 0;
 }
 
 static void ds_audio_update_marker(uint64_t now_us) {
@@ -4881,7 +5095,7 @@ static void ds_audio_update_marker(uint64_t now_us) {
             if (dev->address && dev->connected && dev->extended_ready &&
                 dev->initialized_output && !dev->output_unsupported) { eligible = true; break; }
         }
-        want = eligible;
+        want = eligible && audio_places();
     }
     if (!s_audio.marker_checked) {
         s_audio.marker_checked = true;
@@ -5070,6 +5284,7 @@ static void ds_audio_receive(uint64_t now_us) {
 }
 
 static void dualsense_audio_poll(uint64_t now_us) {
+    audio_guard_poll(now_us);
     ds_audio_update_marker(now_us);
     if (s_spk_address) {
         if (s_audio.active) dualsense_audio_stop("speaker test", true);
@@ -5151,6 +5366,8 @@ static void dualsense_audio_shutdown(void) {
         daemon_sys_unlink(OF_AUDIO_MARKER_FILE);
         s_audio.marker_on = false;
     }
+    if (s_audio_kernel.pending) daemon_sys_unlink(AUDIO_PENDING_FILE); // this is not a crash
+    s_audio_kernel.pending = false;
 }
 
 // -------------------------------------------------------------
@@ -5261,13 +5478,6 @@ struct RefreshArgs {
     void* function;
     void* request;
 };
-
-// Destination of a 32-bit relative jump or call whose displacement is at `at`; 0 outside the scan window
-static uint32_t code_dest(const uint8_t *base, uint32_t at) {
-    int64_t dest = (int64_t)at + 4 + (int32_t)code_u32(base + at);
-    if (dest < (int64_t)AOB_SAFE_SCAN_START + 0x100 || dest > (int64_t)AOB_SAFE_SCAN_END - 0x100) return 0;
-    return (uint32_t)dest;
-}
 
 // Exit reached by the jump target: its only call is followed by a jmp
 static uint32_t refresh_exit(const uint8_t *base, uint32_t target) {
@@ -5578,14 +5788,6 @@ struct ReconWrite {
     bool     code;         // the four places: one write each
     struct ReconPiece piece[RECON_MAX_GAPS];
 };
-
-static bool code_is(const uint8_t *code, const char *expected, uint32_t size) {
-    for (uint32_t i = 0; i < size; ++i) {
-        if (code[i] != (uint8_t)expected[i]) return false;
-    }
-    return true;
-}
-#define CODE_IS(at, text) code_is(base + (at), text, sizeof(text) - 1)
 
 #define RECON_9(offset) (jump + (offset) - 0x5A2E81u) // place in the event function, by its address on FW 9.00
 

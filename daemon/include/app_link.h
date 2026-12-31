@@ -48,6 +48,8 @@ typedef struct {
     int pairing_fix;            // 0 = not used on this firmware, 1 = on, 2 = turned off in the INI file,
                                 // 3 = off until the next start, the console stopped with it, 4 = could not be turned on,
                                 // 5 = off with this version, the console stopped twice
+    int audio;                  // Game Audio: 0 = not used yet, 1 = ready, 2 = kernel code not recognised, 3 = off after a crash,
+                                // 4 = no crash guard, 5 = it works on this firmware
 } AppLinkBluetooth;
 
 // Implemented by the drivers: add the connected controllers, return the new count
