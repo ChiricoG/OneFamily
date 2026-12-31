@@ -5,7 +5,15 @@ All notable changes to the OneFamily project are documented in this file.
 ## [Unreleased]
 
 ### Changed
-- **DualSense Reconnection on FW 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152))**: The change that lets a paired DualSense reconnect is now on by default on FW 14.02 too, so the file `reconnect.test` is no longer needed there after each restart. Confirmed by @IceBorz: three reconnections out of three, without pairing again. `dualsense_reconnect_fix = 0` in `onefamily.ini` turns it off.
+- **DualSense Fixes on More Firmwares ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#152](https://github.com/ChiricoG/OneFamily/issues/152))**: The two fixes for a DualSense that sends nothing, after pairing and when it reconnects, are now on by default on every firmware from 9.00 on. Before, this was only on 9.00 and 12.50, and on 14.02 for pairing. The files `pairing.test` and `reconnect.test` are no longer needed.
+  - **Only if the code is recognised**: Every place in the kernel is compared with the expected code first. If one is different, nothing is changed and the log says so.
+  - **Where it is confirmed**: Pairing on 9.00, 12.50 and 14.02. Reconnection on 14.02 by @IceBorz, also after a restart, and on 12.50 by @ezecernadas with the same solution. On the other firmwares nobody has tried it yet.
+  - **After a crash**: The next start is without the fix, as before. If the console stops a second time in a row, the fix now stays off with that version of OneFamily, and Diagnostics shows it for the pairing fix.
+  - **Turn it off**: `dualsense_pairing_fix = 0` and `dualsense_reconnect_fix = 0` in `onefamily.ini`.
+- **Firmware Below 9.00**: OneFamily compares the Bluetooth code of the kernel with the one of the two fixes and writes the result in the log ("Fixes check"). It only reads, and changes nothing.
+
+### Fixed
+- **Pairing Fix After Loading OneFamily Again**: On firmwares other than 9.00, 12.50 and 14.02, a fix left on by a payload that did not close cleanly is now recognised.
 
 ## [v1.3.2] - Official Release (2026-12-31)
 

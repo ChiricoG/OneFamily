@@ -31,9 +31,11 @@
 #define SYS_KEXEC     11
 #define SYS_SYNC      36
 #define SYS_IOCTL     54
+#define SYS_MUNMAP    73
 #define SYS_FSYNC     95
 #define SYS_KQUEUE    362
 #define SYS_KEVENT    363
+#define SYS_MMAP      477
 
 static volatile bool s_bt_running = false;
 static int s_bt_fd = -1;
@@ -232,20 +234,19 @@ static struct { // pairing fix and pairing test
     bool     automatic;   // turned on by OneFamily (FW 9.00), not by the request file
     bool     tried;       // automatic fix already tried since Bluetooth started
     bool     skip;        // the console stopped with it: off until the next start of OneFamily
+    bool     blocked;     // it stopped twice in a row: off with this version
     uint64_t pending_us;  // PAIR_PENDING_FILE was written at this time, 0 = not there
     uint32_t jump, from, to;
 } s_refresh;
 static void reconnect_fix_poll(uint64_t now_us);
 static void reconnect_fix_restore(void);
-static bool reconnect_fix_automatic(void);
 static void reconnect_fix_connected(BtDevice *dev, uint64_t now_us);
 static bool reconnect_fix_pause(const BtDevice *dev, uint64_t now_us);
 static struct { // reconnection fix
     bool     active;      // the kernel code is changed
     bool     left;        // by a payload that did not stop cleanly: it stays until the console restarts
-    bool     again;       // the test was active before /dev/bt was opened again
     bool     tried;       // already tried since Bluetooth started
-    bool     skip;        // the console stopped with it: off until the next start of OneFamily
+    bool     skip;        // the console stopped with it: off until the next start of OneFamily, or with this version
     bool     pending;     // RECON_PENDING_FILE is on disk
     bool     first;       // a DualSense connected with it for the first time
     uint64_t guard_us;    // the time without problems counts from here, 0 = no DualSense yet
@@ -1094,6 +1095,18 @@ static bool is_copyout(const uint8_t *c, uint32_t size) {
     return false;
 }
 
+// Places like the one of the pairing fix, found below 9.00 while all the code is read
+#define CHECK_PLACES 4
+static uint32_t s_check_places[CHECK_PLACES], s_check_count;
+static void check_older_firmware(uint32_t fw_version);
+
+// The instructions around the jump of the pairing fix, see there. c = the jump
+static bool refresh_shape(const uint8_t *c) {
+    return c[-7] == 0xF6 && c[-6] == 0x40 && c[-5] == 0x36 && c[-4] == 0x01 && c[-3] == 0x8B && c[-2] == 0x4D &&
+           c[0] == 0x0F && c[1] == 0x84 && c[6] == 0x48 && c[7] == 0x89 && c[8] == 0xC7 && c[9] == 0x85 && c[10] == 0xC9 &&
+           c[11] == 0x0F && c[12] == 0x85 && c[17] == 0xE8 && c[22] == 0xE9;
+}
+
 static struct KernelReadRequest s_kernel_read; // written from Ring 0: its pages must already be resident
 static uint32_t s_search_start, s_search_end;
 
@@ -1136,6 +1149,7 @@ static uint32_t kernel_text_size(const uint8_t *h, uint32_t size) {
 static bool search_open(uint32_t fw_version) {
     memset(&s_kernel_read, 0, sizeof(s_kernel_read));
     memset(&s_window_read, 0, sizeof(s_window_read));
+    s_check_count = 0;
     if (fw_version >= 0x0900) {
         s_search_start = (uint32_t)AOB_SAFE_SCAN_START;
         s_search_end = (uint32_t)AOB_SAFE_SCAN_END;
@@ -1239,6 +1253,10 @@ static bool search_scan(struct SearchHits *lists, uint32_t count) {
         // From the last bytes of the block before, so nothing is missed between two of them
         for (uint32_t i = SEARCH_OVERLAP - 4; i + 4 < SEARCH_OVERLAP + size; ++i) {
             const uint8_t *p = block + i;
+            if (p[0] == 0xE9 && s_kernel_read.copyout_off && refresh_shape(p - 22)) { // its last instruction
+                if (s_check_count < CHECK_PLACES) s_check_places[s_check_count] = at + i - SEARCH_OVERLAP - 22;
+                s_check_count++;
+            }
             if (p[2] || p[3] || !p[1] || !aob_is_cmp_imm(p)) continue;
             uint32_t value = code_u16(p);
             for (uint32_t l = 0; l < count; ++l) {
@@ -1376,6 +1394,7 @@ static bool search_start(uint32_t fw_version) {
     s_search_done = true;
     if (!search_guard_arm(fw_version)) return false;
     s_search_state = search_open(fw_version) ? search_allowlist() : SEARCH_UNKNOWN;
+    if (fw_version < 0x0900 && s_search_state != SEARCH_UNKNOWN) check_older_firmware(fw_version);
     if (s_search_state != SEARCH_FOUND) search_guard_done(); // it only read, and the console is still here
     else if (s_search_guard_us) daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops now
     return s_search_state == SEARCH_FOUND;
@@ -1850,7 +1869,7 @@ void bt_driver_app_state(AppLinkBluetooth *state) {
     state->more = s_more_state;
     state->edge = s_edge_state;
     state->pairing_fix = s_refresh.active ? 1 : !pairing_fix_firmware() ? 0 : !g_daemon_config.dualsense_pairing_fix ? 2 :
-                         s_refresh.skip ? 3 : s_refresh.tried ? 4 : 1;
+                         s_refresh.blocked ? 5 : s_refresh.skip ? 3 : s_refresh.tried ? 4 : 1;
 }
 
 static void extended_sample(BtDevice* dev, OrbisPadData* ds4, const uint8_t* report, float dt) {
@@ -3058,10 +3077,8 @@ static uint64_t s_last_poll_step_us = 0;
 
 static void bt_driver_reinit(void) {
     bool pairing_test = s_refresh.active && !s_refresh.automatic;
-    bool reconnect_test = s_recon.active && !reconnect_fix_automatic();
     bt_driver_shutdown();
     s_refresh.again = pairing_test;
-    s_recon.again = reconnect_test;
     bt_driver_init();
 }
 
@@ -5215,13 +5232,16 @@ static void disconnect_test_poll(uint64_t now_us) {
 //   E8 rel32 E9 rel32  call ... / jmp exit
 //   target: 0F B6 F1 48 89 C7 31 D2 E8 rel32 E9 rel32   ; state machine, then jmp exit
 //
-// The target does nothing else. On FW 9.00, 12.50 and 14.02 people confirmed that it works, so it is on by default there
-// (dualsense_pairing_fix = 0 turns it off). On the other firmwares PAIR_REQUEST_FILE turns it on until the console
-// restarts or OneFamily stops.
+// The target does nothing else. People confirmed that it works on FW 9.00, 12.50 and 14.02. It is on by default from 9.00
+// on, where the whole sequence is found exactly once (dualsense_pairing_fix = 0 turns it off). With that setting
+// PAIR_REQUEST_FILE turns it on until the console restarts or OneFamily stops.
 #define PAIR_REQUEST_FILE "/data/onefamily/pairing.test"
 // On disk from before the automatic patch until the console has survived for a while. If it is still there at the
-// next start, that start goes without the patch: a crash can never repeat itself at every start.
+// next start, that start goes without the patch: a crash can never repeat itself at every start. After a second one in a
+// row it stays off with this version of OneFamily.
 #define PAIR_PENDING_FILE "/data/onefamily/pairing.pending"
+#define PAIR_RETRY_FILE   "/data/onefamily/pairing.retry"
+#define PAIR_BLOCKED_FILE "/data/onefamily/pairing.blocked"
 #define PAIR_GUARD_US     30000000ULL
 
 struct RefreshRequest {
@@ -5257,33 +5277,51 @@ static uint32_t refresh_exit(const uint8_t *base, uint32_t target) {
     return 0;
 }
 
-static bool refresh_sequence_at(const uint8_t *base, uint32_t jump) {
-    const uint8_t *c = base + jump;
-    if (c[-7] != 0xF6 || c[-6] != 0x40 || c[-5] != 0x36 || c[-4] != 0x01 || c[-3] != 0x8B || c[-2] != 0x4D ||
-        c[0] != 0x0F || c[1] != 0x84 || c[6] != 0x48 || c[7] != 0x89 || c[8] != 0xC7 || c[9] != 0x85 || c[10] != 0xC9 ||
-        c[11] != 0x0F || c[12] != 0x85 || c[17] != 0xE8 || c[22] != 0xE9) return false;
-    uint32_t target = code_dest(base, jump + 2), failed = code_dest(base, jump + 13), out = code_dest(base, jump + 23);
-    if (!target || !failed || !out || failed + 5 != out || base[failed] != 0xE8) return false;
+static bool refresh_target(const uint8_t *base, uint32_t target, uint32_t out) {
     const uint8_t *t = base + target;
     return t[0] == 0x0F && t[1] == 0xB6 && t[2] == 0xF1 && t[3] == 0x48 && t[4] == 0x89 && t[5] == 0xC7 &&
            t[6] == 0x31 && t[7] == 0xD2 && t[8] == 0xE8 && refresh_exit(base, target) == out;
 }
 
+// The whole sequence, with a jump to "to". 0 = it is not there, otherwise the exit
+static uint32_t refresh_sequence_to(const uint8_t *base, uint32_t jump, uint32_t to) {
+    if (!refresh_shape(base + jump)) return 0;
+    uint32_t failed = code_dest(base, jump + 13), out = code_dest(base, jump + 23);
+    if (!to || to > AOB_SAFE_SCAN_END - 0x100 || !failed || !out || failed + 5 != out || base[failed] != 0xE8) return 0;
+    return refresh_target(base, to, out) ? out : 0;
+}
+
+static bool refresh_sequence_at(const uint8_t *base, uint32_t jump) {
+    return refresh_sequence_to(base, jump, code_dest(base, jump + 2)) != 0;
+}
+
+// The same after the change. The distance of the target is the one of every firmware seen, and the target is there
+#define REFRESH_DISTANCE 0x781u
+static bool refresh_changed_at(const uint8_t *base, uint32_t jump) {
+    uint32_t out = refresh_sequence_to(base, jump, jump + 6 + REFRESH_DISTANCE);
+    return out && code_dest(base, jump + 2) == out;
+}
+
 // Only reads kernel code, inside the window already covered by the allowlist scan
 static int find_refresh_jump(const uint8_t *base, struct RefreshRequest *r) {
     r->matches = r->jump = r->from = r->to = r->detail = 0;
-    uint32_t found = 0, known = 0, known_exit = 0;
+    uint32_t found = 0, changed = 0, changes = 0, known = 0, known_exit = 0;
     for (uint32_t a = AOB_SAFE_SCAN_START + 0x100; a < AOB_SAFE_SCAN_END - 0x100; ++a) {
-        if (base[a] != 0x0F || base[a + 1] != 0x84 || !refresh_sequence_at(base, a)) continue;
-        found = a;
-        r->matches++;
+        if (base[a] != 0x0F || base[a + 1] != 0x84) continue;
+        if (refresh_sequence_at(base, a)) {
+            found = a;
+            r->matches++;
+        } else if (refresh_changed_at(base, a)) {
+            changed = a;
+            ++changes;
+        }
     }
     // Read from the kernel of these firmwares by the testers
     if (r->fw_version == 0x0900) { known = 0x5A2E81; known_exit = 0x5A538F; }
     if (r->fw_version == 0x1250) { known = 0x5A1B41; known_exit = 0x5A404F; }
     if (r->fw_version == 0x1402) { known = 0x5A2AE1; known_exit = 0x5A4FEF; }
 
-    uint32_t jump = known ? known : found;
+    uint32_t jump = known ? known : found ? found : changed;
     if (jump) {
         for (uint32_t i = 0; i < sizeof(r->code); ++i) r->code[i] = base[jump - 7 + i];
     }
@@ -5301,7 +5339,13 @@ static int find_refresh_jump(const uint8_t *base, struct RefreshRequest *r) {
         else if (refresh_exit(base, known + 6 + 0x781) != known_exit) r->detail = 2;
         else if (r->matches > 1 || (r->matches == 1 && found != known)) r->detail = 3;
         if (r->detail) return 2;
-    } else if (r->matches != 1) {
+    } else if (r->matches == 0 && changes == 1) { // the same payload again, as above
+        r->jump = changed;
+        r->from = REFRESH_DISTANCE;
+        r->to = code_dest(base, changed + 2) - (changed + 6);
+        r->detail = 4;
+        return 0;
+    } else if (r->matches != 1 || changes) {
         return 2;
     }
     r->jump = jump;
@@ -5401,15 +5445,27 @@ static void pairing_test_restore(void) {
     pairing_guard_done();
 }
 
-// Firmwares where the change worked on a console
+// Below 9.00 nobody has seen the code, and it can be elsewhere: it is only compared, see check_older_firmware()
 static bool pairing_fix_firmware(void) {
-    return s_current_fw_bcd == 0x0900 || s_current_fw_bcd == 0x1250 || s_current_fw_bcd == 0x1402;
+    return s_current_fw_bcd >= 0x0900;
 }
 
-// There it is on by itself, once for each start of Bluetooth
+// The console stopped with a change in the kernel. True = for the second time in a row
+static bool stopped_again(const char *retry, const char *blocked) {
+    const char *tag = search_tag(s_current_fw_bcd);
+    bool twice = marker_is(retry, tag);
+    write_marker(twice ? blocked : retry, tag);
+    if (twice) daemon_sys_unlink(retry);
+    return twice;
+}
+
+// On by itself, once for each start of Bluetooth
 static void pairing_fix_poll(uint64_t now_us) {
     static bool s_checked = false;
-    if (s_refresh.pending_us && now_us - s_refresh.pending_us >= PAIR_GUARD_US) pairing_guard_done();
+    if (s_refresh.pending_us && now_us - s_refresh.pending_us >= PAIR_GUARD_US) {
+        pairing_guard_done();
+        daemon_sys_unlink(PAIR_RETRY_FILE);
+    }
     if (!pairing_fix_firmware()) return;
     if (!g_daemon_config.dualsense_pairing_fix) {
         if (s_refresh.active && s_refresh.automatic) pairing_test_restore();
@@ -5420,9 +5476,14 @@ static void pairing_fix_poll(uint64_t now_us) {
         s_checked = true;
         s_refresh.skip = ext_marker_exists(PAIR_PENDING_FILE);
         if (s_refresh.skip) {
+            s_refresh.blocked = stopped_again(PAIR_RETRY_FILE, PAIR_BLOCKED_FILE);
             daemon_sys_unlink(PAIR_PENDING_FILE);
-            daemon_log(LOG_LEVEL_WARN, "Pairing fix: the console stopped right after the last start, off until the next one");
-            daemon_notify("OneFamily: pairing fix off until the next restart");
+            daemon_log(LOG_LEVEL_WARN, "Pairing fix: the console stopped right after the last start, off %s",
+                       s_refresh.blocked ? "with this version" : "until the next one");
+            daemon_notify(s_refresh.blocked ? "OneFamily: pairing fix off, the PS4 stopped twice" : "OneFamily: pairing fix off until the next restart");
+        } else if (marker_is(PAIR_BLOCKED_FILE, search_tag(s_current_fw_bcd))) {
+            s_refresh.skip = s_refresh.blocked = true;
+            daemon_log(LOG_LEVEL_WARN, "Pairing fix: off with this version, the console stopped twice (delete %s to try again)", PAIR_BLOCKED_FILE);
         }
     }
     if (s_refresh.skip || s_refresh.active || s_refresh.again || s_refresh.tried) return;
@@ -5475,12 +5536,17 @@ static void pairing_test_poll(uint64_t now_us) {
 // Every other controller takes the same path as before. The new code goes into the padding between two functions, and
 // each of the four places changes with one write. The function that handles the HCI events has the same layout on
 // 9.00, 12.50 and 14.02, so every place is at a known distance from the jump of the pairing fix; all of them are
-// compared with the expected code first. On by default where the change was measured or the kernel was read
-// (dualsense_reconnect_fix = 0 turns it off); on the other firmwares only with RECON_REQUEST_FILE.
-#define RECON_REQUEST_FILE "/data/onefamily/reconnect.test"
+// compared with the expected code first. If they are all there it is on by default from 9.00 on (dualsense_reconnect_fix
+// = 0 turns it off). Measured on 12.50 and 14.02, and run in an emulator with the kernel of 9.00.
+//
 // On disk from before the change until a DualSense has been connected for a while, because the new code only runs
-// then. RECON_OK_FILE remembers that it worked once: from then on a time without problems is enough.
+// then. RECON_OK_FILE remembers that it worked once: from then on a time without problems is enough. If the console
+// stops, the next start is without the change. Nobody may have connected a DualSense, so only when one was connected
+// (RECON_CONNECTED in the file) a second time in a row turns it off with this version of OneFamily.
 #define RECON_PENDING_FILE "/data/onefamily/reconnect.pending"
+#define RECON_RETRY_FILE   "/data/onefamily/reconnect.retry"
+#define RECON_BLOCKED_FILE "/data/onefamily/reconnect.blocked"
+#define RECON_CONNECTED    "2\n"
 #define RECON_OK_FILE      "/data/onefamily/reconnect.ok"
 #define RECON_GUARD_US     30000000ULL
 #define RECON_PAUSE_US     5000000ULL  // the switch happens within this time after the first report
@@ -5496,6 +5562,7 @@ struct ReconRequest {
     uint32_t sniffs;       // Output: places that send Sniff_Mode for a controller
     uint32_t accept, sniff, event, failed; // Output: the four places
     uint32_t hci, tpl, timer_set, timer_fn;
+    bool     copy;         // Input: a copy of this part of the code, the rest of the kernel cannot be read
     uint32_t gap_count;
     struct { uint32_t at, size; } gaps[RECON_MAX_GAPS];
 };
@@ -5586,8 +5653,9 @@ static int find_reconnect_places(const uint8_t *base, struct ReconRequest *r) {
     if (r->sniffs != 1 || code_dest(base, r->sniff + 29) != r->hci ||
         !CODE_IS(r->sniff - 0x1A2, "\x0F\xB7\x48\x28\x81\xF9\x4C\x05\x00\x00\x0F\x85")) { r->detail = 6; return 2; }
     int64_t tpl = (int64_t)r->sniff + 14 + (int32_t)code_u32(base + r->sniff + 10);
-    if (tpl < 0x500000 || tpl >= 0xCF0000 || !CODE_IS((uint32_t)tpl, "22222\0")) { r->detail = 7; return 2; }
     r->tpl = (uint32_t)tpl;
+    if (r->copy) return 0;
+    if (tpl < 0x500000 || tpl >= 0xCF0000 || !CODE_IS((uint32_t)tpl, "22222\0")) { r->detail = 7; return 2; }
     return 0;
 }
 
@@ -5798,7 +5866,7 @@ static int write_reconnect_pieces(void* thread, struct RefreshArgs* args) {
 
 static struct ReconWrite s_recon_code, s_recon_sites;
 
-static void reconnect_fix_start(bool automatic) {
+static void reconnect_fix_start(void) {
     static struct ReconRequest req;
     memset(&req, 0, sizeof(req));
     req.fw_version = s_current_fw_bcd;
@@ -5813,7 +5881,6 @@ static void reconnect_fix_start(bool automatic) {
     }
     if (rc != 0 || !recon_build(&req, &s_recon_code, &s_recon_sites)) {
         daemon_log(LOG_LEVEL_WARN, "Reconnect fix not started: %s, nothing was changed", rc != 0 ? "kernel code not recognised" : "no room for the new code");
-        if (!automatic) daemon_notify("OneFamily: reconnect test not started, see the log");
         return;
     }
     if (!ext_write_marker(RECON_PENDING_FILE)) {
@@ -5838,7 +5905,6 @@ static void reconnect_fix_start(bool automatic) {
         daemon_sys_unlink(RECON_PENDING_FILE);
     }
     daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "Reconnect fix: %s (rc=%ld, pieces=%u)", rc == 0 ? "on" : "FAILED", rc, s_recon_code.count);
-    if (!automatic) daemon_notify(rc == 0 ? "OneFamily: reconnect test on until the PS4 restarts" : "OneFamily: reconnect test failed");
 }
 
 static void reconnect_fix_restore(void) {
@@ -5865,6 +5931,7 @@ static void reconnect_fix_connected(BtDevice *dev, uint64_t now_us) {
     if (s_recon.pending && !s_recon.guard_us) {
         s_recon.guard_us = now_us;
         s_recon.first = true;
+        write_marker(RECON_PENDING_FILE, RECON_CONNECTED);
     }
 }
 
@@ -5873,61 +5940,101 @@ static bool reconnect_fix_pause(const BtDevice *dev, uint64_t now_us) {
     return now_us < dev->pause_until_us && now_us > dev->last_input_time && now_us - dev->last_input_time > RECON_QUIET_US;
 }
 
-// Where it was measured (12.50, 14.02) and where the kernel was read (9.00)
-static bool reconnect_fix_automatic(void) {
-    return s_current_fw_bcd == 0x0900 || s_current_fw_bcd == 0x1250 || s_current_fw_bcd == 0x1402;
-}
-
 static void reconnect_fix_poll(uint64_t now_us) {
     static bool s_checked = false;
-    static uint64_t s_next_check_us = 0;
     if (s_recon.pending && s_recon.guard_us && now_us - s_recon.guard_us >= RECON_GUARD_US) {
-        if (s_recon.first) ext_write_marker(RECON_OK_FILE);
+        if (s_recon.first) {
+            ext_write_marker(RECON_OK_FILE);
+            daemon_sys_unlink(RECON_RETRY_FILE);
+        }
         daemon_sys_unlink(RECON_PENDING_FILE);
         s_recon.pending = s_recon.first = false;
         s_recon.guard_us = 0;
     }
+    if (s_current_fw_bcd < 0x0900) return; // only compared, see check_older_firmware()
     if (!s_checked) {
         s_checked = true;
         s_recon.skip = ext_marker_exists(RECON_PENDING_FILE);
         if (s_recon.skip) {
+            bool blocked = marker_is(RECON_PENDING_FILE, RECON_CONNECTED) && stopped_again(RECON_RETRY_FILE, RECON_BLOCKED_FILE);
             daemon_sys_unlink(RECON_PENDING_FILE);
             daemon_sys_unlink(RECON_OK_FILE);
-            daemon_log(LOG_LEVEL_WARN, "Reconnect fix: not confirmed before the console stopped, off until the next start");
+            daemon_log(LOG_LEVEL_WARN, "Reconnect fix: not confirmed before the console stopped, off %s", blocked ? "with this version" : "until the next start");
+        } else if (marker_is(RECON_BLOCKED_FILE, search_tag(s_current_fw_bcd))) {
+            s_recon.skip = true;
+            daemon_log(LOG_LEVEL_WARN, "Reconnect fix: off with this version, the console stopped twice (delete %s to try again)", RECON_BLOCKED_FILE);
         }
     }
-    if (reconnect_fix_automatic()) {
-        if (!g_daemon_config.dualsense_reconnect_fix) {
-            if (s_recon.active) reconnect_fix_restore();
-            s_recon.tried = false;
-        } else if (!s_recon.skip && !s_recon.active && !s_recon.tried) {
-            s_recon.tried = true;
-            reconnect_fix_start(true);
+    if (!g_daemon_config.dualsense_reconnect_fix) {
+        if (s_recon.active) reconnect_fix_restore();
+        s_recon.tried = false;
+    } else if (!s_recon.skip && !s_recon.active && !s_recon.tried) {
+        s_recon.tried = true;
+        reconnect_fix_start();
+    }
+}
+
+// -------------------------------------------------------------
+// Pairing and reconnection fix below 9.00: only a check
+// -------------------------------------------------------------
+// Nobody has seen these kernels. The code around each place that looks like the one of the pairing fix is copied with
+// the safe reads of the search, and the copy is compared like the kernel of the other firmwares. The log says if a
+// firmware could have the two fixes. Nothing is changed.
+#define CHECK_MIDDLE 0x5A0000 // where the place is in the copy, which looks like the part read from 9.00 on
+
+static bool check_copy(uint8_t *copy, int64_t distance) { // distance: from the kernel to the copy
+    for (uint32_t at = AOB_SAFE_SCAN_START; at < AOB_SAFE_SCAN_END; at += SEARCH_CHUNK) {
+        uint8_t *to = copy + (at - AOB_SAFE_SCAN_START);
+        int64_t from = (int64_t)at - distance;
+        memset(to, 0, SEARCH_CHUNK);
+        if (from < 0 || from >= s_search_end) continue; // before or after the code
+        uint32_t size = s_search_end - (uint32_t)from < SEARCH_CHUNK ? s_search_end - (uint32_t)from : SEARCH_CHUNK;
+        const uint8_t *code = search_read((uint32_t)from, size);
+        if (!code) return false;
+        memcpy(to, code, size);
+    }
+    return true;
+}
+
+static void check_older_firmware(uint32_t fw_version) {
+    daemon_log(LOG_LEVEL_INFO, "Fixes check: FW 0x%04X, %u places like the one of the pairing fix (only a check, nothing is changed)",
+               fw_version, s_check_count);
+    if (!s_check_count) return;
+    const long size = AOB_SAFE_SCAN_END - AOB_SAFE_SCAN_START;
+    long memory = daemon_sys_call6(SYS_MMAP, 0, size, 3 /* read, write */, 0x1002 /* private, anonymous */, -1, 0);
+    if (memory <= 0) {
+        daemon_log(LOG_LEVEL_WARN, "Fixes check: no memory (%ld)", memory);
+        return;
+    }
+    const uint8_t *base = (const uint8_t*)memory - AOB_SAFE_SCAN_START;
+    for (uint32_t i = 0; i < s_check_count && i < CHECK_PLACES; ++i) {
+        int64_t distance = ((int64_t)CHECK_MIDDLE - s_check_places[i]) & ~15LL; // the functions start at multiples of 16
+        if (!check_copy((uint8_t*)memory, distance)) {
+            daemon_log(LOG_LEVEL_WARN, "Fixes check: 0x%06X, the code could not be read", s_check_places[i]);
+            continue;
         }
-        return;
+        static struct RefreshRequest pair;
+        static struct ReconRequest recon;
+        memset(&pair, 0, sizeof(pair));
+        memset(&recon, 0, sizeof(recon));
+        pair.fw_version = recon.fw_version = fw_version;
+        recon.copy = true;
+        bool pairing = find_refresh_jump(base, &pair) == 0 && pair.detail == 0, reconnect = false;
+        recon.jump = pair.jump;
+        if (pairing && find_reconnect_places(base, &recon) == 0) {
+            int64_t text = (int64_t)recon.tpl - distance;
+            const uint8_t *format = text >= 0 && text + 6 <= s_search_end ? search_read((uint32_t)text, 6) : NULL;
+            if (!format || memcmp(format, "22222", 6) != 0) recon.detail = 7;
+            else if (!recon_build(&recon, &s_recon_code, &s_recon_sites)) recon.detail = 9;
+            else reconnect = true;
+        }
+        char hex[2 * sizeof(pair.code) + 1] = "";
+        for (uint32_t b = 0; pair.jump && b < sizeof(pair.code); ++b) snprintf(hex + 2 * b, 3, "%02X", pair.code[b]);
+        daemon_log(LOG_LEVEL_INFO, "Fixes check: 0x%06X, pairing fix %s (matches=%u), reconnect fix %s (detail=%u, sniffs=%u, gaps=%u), code %s", s_check_places[i],
+                   pairing ? "recognised" : "not recognised", pair.matches, reconnect ? "recognised" : "not recognised", recon.detail,
+                   recon.sniffs, recon.gap_count, hex);
     }
-    if (s_recon.active) return;
-    if (s_recon.again) {
-        s_recon.again = false;
-        reconnect_fix_start(false);
-        return;
-    }
-    if (now_us < s_next_check_us) return;
-    s_next_check_us = now_us + 2000000ULL;
-    if (!ext_marker_exists(RECON_REQUEST_FILE)) return;
-    // Removed before anything else, so a crash can never repeat the test at the next start
-    daemon_sys_unlink(RECON_REQUEST_FILE);
-    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
-    if (ext_marker_exists(RECON_REQUEST_FILE)) {
-        s_next_check_us = ~0ULL;
-        daemon_log(LOG_LEVEL_WARN, "Reconnect test: cannot delete %s, not started", RECON_REQUEST_FILE);
-        return;
-    }
-    if (s_current_fw_bcd < 0x0900) {
-        daemon_log(LOG_LEVEL_WARN, "Reconnect test: only for FW 9.00 and later");
-        return;
-    }
-    reconnect_fix_start(false);
+    daemon_syscall(SYS_MUNMAP, memory, size, 0L);
 }
 
 // Counts "controller ready" (0x1A) in each connection: one when it works, two when the controller goes silent

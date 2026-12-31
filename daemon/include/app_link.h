@@ -46,7 +46,8 @@ typedef struct {
                                 // 4 = could not be turned on
     int edge;                   // DualSense Edge, the same values as "more"
     int pairing_fix;            // 0 = not used on this firmware, 1 = on, 2 = turned off in the INI file,
-                                // 3 = off until the next start, the console stopped with it, 4 = could not be turned on
+                                // 3 = off until the next start, the console stopped with it, 4 = could not be turned on,
+                                // 5 = off with this version, the console stopped twice
 } AppLinkBluetooth;
 
 // Implemented by the drivers: add the connected controllers, return the new count

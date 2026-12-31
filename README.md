@@ -445,14 +445,16 @@ Turn it on again. OneFamily notices it and leaves that function off, so the PS4 
 
 Sometimes the controller connects and then sends nothing ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)).
 
-**Right after pairing:**
-- **Firmware 9.00, 12.50 and 14.02:** fixed, nothing to do. 12.50 since v1.3.2, 14.02 since v1.3.1, 9.00 since v1.3.0.
-- **Other firmwares:** the fix is still a test. While OneFamily is running, create the empty file `/data/onefamily/pairing.test` by FTP and wait for the message, then remove the DualSense from the Bluetooth devices and pair it again. It lasts until the PS4 restarts. It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
+OneFamily has a fix for each of the two causes. Both are on by default from firmware 9.00 on, if OneFamily recognises the Bluetooth code of your PS4. If not, nothing is changed.
 
-**When it reconnects:** this happens mostly with the newer model, CFI-ZCT2W (the number is on the back of the controller).
-- **Firmware 9.00, 12.50 and 14.02:** since v1.3.2 OneFamily changes the moment in which the PS4 takes control of the connection. In a test on 12.50 the controller then reconnected 20 times out of 20, before 10 out of 24 ([#120](https://github.com/ChiricoG/OneFamily/issues/120)). It is also confirmed on 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152)). Buttons can pause for about half a second right after it connects.
-- **Other firmwares:** the same change is still a test. While OneFamily is running, create the empty file `/data/onefamily/reconnect.test` by FTP and wait for the message, then turn the DualSense off and on. It lasts until the PS4 restarts. It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
-- **Without it:** hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.
+**Right after pairing:** confirmed on firmware 9.00, 12.50 and 14.02.
+
+**When it reconnects:** this happens mostly with the newer model, CFI-ZCT2W (the number is on the back of the controller). OneFamily changes the moment in which the PS4 takes control of the connection. Confirmed on 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152)). In a test on 12.50 the controller then reconnected 20 times out of 20, before 10 out of 24 ([#120](https://github.com/ChiricoG/OneFamily/issues/120)). Buttons can pause for about half a second right after it connects.
+
+- **On the other firmwares** nobody has tried them yet. They change the Bluetooth code of the kernel in memory: if the PS4 stops, turn it on again. OneFamily starts once without the fix. After a second time in a row it stays off with that version. Please open an issue with the [report](#reporting-bugs).
+- **To turn them off:** `dualsense_pairing_fix = 0` and `dualsense_reconnect_fix = 0` in `/data/onefamily/onefamily.ini`.
+- **Below 9.00** they are not available. OneFamily only compares the code and writes the result in the log.
+- **If it still happens:** hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.
 
 ### DualSense stays in Safe Mode even when Extended is saved
 

@@ -323,7 +323,8 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
     const std::string fix = st.pairing_fix == 1 ? "The fix for a DualSense that sends nothing after pairing is on." :
                             st.pairing_fix == 2 ? "The pairing fix is off in onefamily.ini (dualsense_pairing_fix)." :
                             st.pairing_fix == 3 ? "The pairing fix is off until the next restart: the console stopped while it was starting." :
-                            st.pairing_fix == 4 ? "The pairing fix could not be turned on." : "";
+                            st.pairing_fix == 4 ? "The pairing fix could not be turned on." :
+                            st.pairing_fix == 5 ? "The pairing fix is off: the console stopped twice while it was starting." : "";
     // The Edge is off until the user turns it on: only then its state matters
     const int edgeState = edge && st.bluetooth_ready == 1 ? st.edge_state : -1;
     const std::string noEdge = (count ? number(count) + " connected, " : std::string()) + "no Edge";
@@ -343,9 +344,10 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
     }
     const std::string connected = number(count) + " connected";
     if (silent || waiting) {
-        const char* todo = st.pairing_fix == 0 ? "After pairing this is a known problem, and its fix is still a test on this firmware: see \"no buttons respond\" in the README." :
+        const char* todo = st.pairing_fix == 0 ? "After pairing this is a known problem. Its fix is only for firmware 9.00 and later. Please create a report." :
                            st.pairing_fix == 2 ? "Take the line dualsense_pairing_fix out of onefamily.ini, then restart the PS4." :
                            st.pairing_fix == 3 ? "Restart the PS4: the pairing fix is tried again." :
+                           st.pairing_fix == 5 ? "Please create a report. The pairing fix is tried again with the next version." :
                            "Hold PS for 10 seconds until its light turns off, do not touch it for 6 minutes, then press PS once.";
         return silent ? item(T, DIAG_BAD, "Connected, no buttons", "The PS4 and the DualSense are connected, but no buttons arrive.", todo)
                       : item(T, DIAG_NOTE, "Press a button on it", "Nothing arrived yet. Press a button on the DualSense: if this does not change, there is a problem.", todo);

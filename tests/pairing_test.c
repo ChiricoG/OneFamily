@@ -21,21 +21,23 @@ void daemon_notify(const char *f, ...) { notified++; }
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
 static bool requested;
-static bool *marker(const char *p) { return strstr(p, "pairing.pending") ? &pair_pending : strstr(p, "pending") ? &pending : strstr(p, "blocked") ? &blocked : strstr(p, "pairing.test") ? &requested : NULL; }
+static bool pair_retry, pair_blocked; static char marks[4][64]; // content: pending, retry, blocked, the rest
+static bool *marker(const char *p) { return strstr(p, "pairing.retry") ? &pair_retry : strstr(p, "pairing.blocked") ? &pair_blocked : strstr(p, "pairing.pending") ? &pair_pending : strstr(p, "pending") ? &pending : strstr(p, "blocked") ? &blocked : strstr(p, "pairing.test") ? &requested : NULL; }
+static int mark(const char *p) { return strstr(p, "pairing.pending") ? 0 : strstr(p, "pairing.retry") ? 1 : strstr(p, "pairing.blocked") ? 2 : 3; }
 static int bt_opens;
 int daemon_sys_open(const char *p, int flags, int mode) {
     if (!strcmp(p, "/dev/bt")) { bt_opens++; return -1; }
     bool *m = marker(p);
     if (!m) return -1;
-    if (flags & 0x0200) { if (readonly_disk) return -1; *m = true; return 5; }
-    return *m ? 5 : -1;
+    if (flags & 0x0200) { if (readonly_disk) return -1; *m = true; return 5 + mark(p); }
+    return *m ? 5 + mark(p) : -1;
 }
 int daemon_sys_close(int fd) { return 0; }
-int daemon_sys_write(int fd, const void *b, size_t n) { return (int)n; }
+int daemon_sys_write(int fd, const void *b, size_t n) { if (fd >= 5) { assert(n < 64); memcpy(marks[fd - 5], b, n); marks[fd - 5][n] = 0; } return (int)n; }
 int daemon_sys_unlink(const char *p) { bool *m = marker(p); if (m && !stuck) *m = false; return 0; }
 void usb_driver_load_remap_for_bt(void) {}
 void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t vid, uint16_t pid) {}
-int daemon_sys_read(int fd, void *b, size_t n) { return -35; }
+int daemon_sys_read(int fd, void *b, size_t n) { if (fd < 5) return -35; int l = (int)strlen(marks[fd - 5]); memcpy(b, marks[fd - 5], l); return l; }
 long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { return 0; }
 int daemon_sys_usleep(uint32_t us) { return 0; }
 int daemon_kernel_get_handle(void) { return 1; }
@@ -94,12 +96,19 @@ static int shown(void) { AppLinkBluetooth b; bt_driver_app_state(&b); return b.p
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    if (argc > 1) { // the console stopped during the last start: this start goes without the fix, the next one has it again
-        g_daemon_config.dualsense_pairing_fix = 1; s_current_fw_bcd = 0x0900; pair_pending = true; build(0x5A2E81, 0x5A3608, 0x5A538F);
+    if (argc > 1) { // the console stopped during the last start: this one goes without the fix, the next one has it again
+        g_daemon_config.dualsense_pairing_fix = 1; s_current_fw_bcd = 0x1100; build(0x5A2E90, 0x5A3617, 0x5A539E); memcpy(before, image, sizeof image);
+        bool stopped = !strcmp(argv[1], "crash") || !strcmp(argv[1], "twice"), twice = !strcmp(argv[1], "twice"), off = !strcmp(argv[1], "blocked"), old = !strcmp(argv[1], "update");
+        pair_pending = stopped; pair_retry = twice || !strcmp(argv[1], "after"); pair_blocked = off || old;
+        strcpy(marks[1], search_tag(0x1100)); strcpy(marks[2], old ? "v1.0.0 1100\n" : marks[1]);
         for (int i = 0; i < 20; i++) pairing_test_poll(now += 3000000);
-        assert(!s_refresh.active && !writes && !pair_pending && notified == 1 && shown() == 3);
-        ask(0x0900); assert(s_refresh.active && shown() == 1);
-        puts("pairing_test after a crash: OK");
+        assert(!pair_pending && notified == stopped);
+        if (stopped || off) { // twice in a row, or before with this version: off
+            assert(!s_refresh.active && !writes && !memcmp(image, before, sizeof image) && shown() == (stopped && !twice ? 3 : 5));
+            assert(pair_blocked == (twice || off) && pair_retry == (stopped && !twice) && !strcmp(marks[pair_blocked ? 2 : 1], search_tag(0x1100)));
+            ask(0x1100); assert(s_refresh.active && shown() == 1); // the file still works
+        } else assert(s_refresh.active && s_refresh.automatic && writes == 1 && shown() == 1 && !pair_retry); // it survived: forgotten
+        printf("pairing_test after a crash (%s): OK\n", argv[1]);
         return 0;
     }
     // The published places: old and new bytes as written by the testers
@@ -181,8 +190,26 @@ int main(int argc, char **argv) {
     // FW 12.50: the same (Issue #120)
     build(0x5A1B41, 0x5A22C8, 0x5A404F); START(0x1250); s_refresh.tried = false; pairing_test_poll(now += 3000000); assert(s_refresh.active && s_refresh.automatic && writes == 1 && pair_pending && !notified);
     pairing_test_restore(); assert(!s_refresh.active && !pair_pending && !memcmp(image + 0x5A1B41, "\x0F\x84\x81\x07\x00\x00", 6));
-    // On any other firmware it is only on request
-    build(0x5A1B41, 0x5A22C8, 0x5A404F); START(0x1200); s_refresh.tried = false; pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes && shown() == 0);
+    // Every other firmware from 9.00 on: the same, where the whole sequence is there exactly once
+    static const uint32_t others[] = { 0x0903, 0x0960, 0x1001, 0x1100, 0x1200, 0x1352, 0x1400 };
+    for (int i = 0; i < 7; i++) {
+        uint32_t jump = 0x5A2F13 + 0x1230 * i, out = jump + 6 + 0x2508;
+        build(jump, jump + 6 + 0x781, out); START(others[i]); s_refresh.tried = false; pairing_test_poll(now += 3000000);
+        assert(s_refresh.active && s_refresh.automatic && writes == 1 && pair_pending && !notified && shown() == 1 && code_dest(image, jump + 2) == out);
+        // Loaded again without a clean stop: recognised, and the original code comes back at the end
+        memset(&s_refresh, 0, sizeof s_refresh); pair_pending = false; all_log[0] = 0; writes = 0; pairing_test_poll(now);
+        assert(s_refresh.active && !writes && !pair_pending && count("already on") == 1 && shown() == 1);
+        pairing_test_restore(); assert(writes == 1 && !memcmp(image, before, sizeof image));
+        // One more, or the exit where the target was: refused
+        sequence(0x5E0000, 0x5E0787, 0x5E2508); START(others[i]); pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes && count("nothing was changed") == 1 && shown() == 4);
+        build(jump, jump + 6 + 0x781, out); rel(jump + 2, out); image[jump + 6 + 0x781] ^= 1; START(others[i]); s_refresh.tried = false; pairing_test_poll(now += 3000000);
+        assert(!s_refresh.active && !writes && !memcmp(image, before, sizeof image));
+        build(jump, jump + 6 + 0x781, out); sequence(0x5E0000, 0x5E0787, 0x5E2508); rel(jump + 2, out); START(others[i]); s_refresh.tried = false; pairing_test_poll(now += 3000000);
+        assert(!s_refresh.active && !writes); // one changed and one not
+    }
+    // Below 9.00 never, not even with the file
+    build(0x5A1B41, 0x5A22C8, 0x5A404F); START(0x0852); s_refresh.tried = false; pairing_test_poll(now += 3000000); assert(!s_refresh.active && !writes && shown() == 0);
+    ask(0x0852); assert(!s_refresh.active && !writes && count("only for FW 9.00"));
     // File that cannot be deleted (last: it turns the check off)
     g_daemon_config.dualsense_pairing_fix = 0; build(0x5A2E81, 0x5A3608, 0x5A538F); stuck = true; ask(0x0900); assert(!s_refresh.active && !writes && count("cannot delete") == 1);
     puts("pairing_test: OK");
