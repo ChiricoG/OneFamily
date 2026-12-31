@@ -1114,12 +1114,6 @@ msgstr "Luces blancas debajo del panel táctil."
 msgid "Game Audio"
 msgstr "Audio del juego"
 
-msgid "Only on PS4 firmware 9.00."
-msgstr "Solo en el firmware 9.00 de PS4."
-
-msgid "Controller sounds of games. FW 9.00."
-msgstr "Sonidos del juego en el mando. FW 9.00."
-
 msgid "Speaker Volume"
 msgstr "Volumen del altavoz"
 
@@ -2041,9 +2035,6 @@ msgstr "Primero activa Vibración del mando en Ajustes"
 msgid "The vibration of the DualSense is off"
 msgstr "La vibración del DualSense está desactivada"
 
-msgid "Game Audio works only on PS4 firmware 9.00"
-msgstr "El audio del juego solo funciona en el firmware 9.00 de PS4"
-
 msgid "The game audio plugin could not be installed"
 msgstr "No se pudo instalar el plugin de audio del juego"
 
@@ -2793,3 +2784,39 @@ msgstr "%d conectados, %s solo por USB"
 
 msgid "Info"
 msgstr "Info"
+
+msgid "Needs firmware 9.00 or later."
+msgstr "Necesita el firmware 9.00 o posterior."
+
+msgid "Not available on this firmware yet."
+msgstr "Aún no disponible en este firmware."
+
+msgid "Off after a problem, see Diagnostics."
+msgstr "Desactivado, ve a Diagnóstico."
+
+msgid "Controller sounds of games."
+msgstr "Sonidos del juego en el mando."
+
+msgid "Not tried on this firmware yet."
+msgstr "Aún sin probar en este firmware."
+
+msgid "Game Audio needs firmware 9.00 or later"
+msgstr "El audio del juego necesita el firmware 9.00 o posterior"
+
+msgid "No Game Audio"
+msgstr "Sin audio del juego"
+
+msgid "OneFamily does not recognise a part of the system on this firmware, so games have no sound on the controller. Nothing was changed."
+msgstr "OneFamily no reconoce una parte del sistema en este firmware, así que los juegos no tienen sonido en el mando. No se ha cambiado nada."
+
+msgid "Turn Game Audio off and create a report, so that this firmware can be added."
+msgstr "Desactiva el audio del juego y crea un informe para que se pueda añadir este firmware."
+
+msgid "The PS4 stopped shortly after the last use of Game Audio, so OneFamily does not use it now."
+msgstr "La PS4 se bloqueó poco después del último uso del audio del juego, así que OneFamily no lo usa ahora."
+
+msgid "Create a report. If it happens again, turn Game Audio off."
+msgstr "Crea un informe. Si vuelve a pasar, desactiva el audio del juego."
+
+msgid "OneFamily cannot write its protection file, so it does not use Game Audio."
+msgstr "OneFamily no puede escribir su archivo de protección, así que no usa el audio del juego."

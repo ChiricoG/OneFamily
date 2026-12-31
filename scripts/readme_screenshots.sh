@@ -15,8 +15,10 @@ sed -e 's/Player_Name_16ch/Player/g' -e 's/Twin USB Joystick (PS2 dual adapter)/
 g++ -std=c++14 -O2 -w -DGRAPHICS_USES_FONT '-DAPP_ROOT="app"' -Itests/host -Itests -Iapp/src -Iapp/src/common -Iinclude \
     $(pkg-config --cflags freetype2) -idirafter "${OO_PS4_TOOLCHAIN:-$PWD/tools/PS4Toolchain}/include" \
     app/src/ui.cpp "$TMP/ui_preview.cpp" app/src/ps_background.cpp app/src/config_manager.cpp app/src/hid_profile.cpp \
-    app/src/common/graphics.cpp -Wl,--wrap=_ZN7Scene2D8DrawTextEPcP11FT_FaceRec_ii5ColorS3_ -lfreetype -o "$TMP/preview"
+    app/src/common/graphics.cpp app/src/i18n.cpp -Wl,--wrap=_ZN7Scene2D8DrawTextEPcP11FT_FaceRec_ii5ColorS3_ \
+    -Wl,--wrap=_ZN7Scene2D13DrawRectangleEiiii5Color -lfreetype -o "$TMP/preview"
 "$TMP/preview" "$TMP"
+mkdir "$TMP/it" && "$TMP/preview" "$TMP/it" it
 
 while read -r screen file; do
     convert "$TMP/$screen.ppm" -quality 90 "$OUT/$file.jpg"
@@ -36,4 +38,5 @@ diagnostics_problems 12_diagnostics
 kbm_test 13_mouse_keyboard
 settings_edge 16_dualsense_edge
 controllers_joycon3 17_joycon
+it/settings_top 18_italian
 LIST

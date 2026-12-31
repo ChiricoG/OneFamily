@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.4.0--beta3-blueviolet?style=for-the-badge" alt="Version v1.4.0-beta3"/>
+  <img src="https://img.shields.io/badge/Version-v1.4.0--beta4-blueviolet?style=for-the-badge" alt="Version v1.4.0-beta4"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -53,14 +53,14 @@
 - **It works everywhere:** in games, on the home screen, in the quick menu and at the user login. For the PS4 each controller is a normal DualShock 4.
 - **Up to 4 players**, each with a different controller, by USB and by Bluetooth together.
 - **Plug and play:** connect, disconnect or swap controllers at any time, also during a game.
-- **One app for everything:** the Companion App installs OneFamily, connects and tests the controllers, and changes their buttons.
+- **One app for everything:** the Companion App installs OneFamily, connects and tests the controllers, and changes their buttons. It speaks [seven languages](#languages).
 
 | Your controllers in one place | Change any button |
 | :---: | :---: |
 | <img src="assets/screenshots/10_controllers.jpg" alt="List of the connected controllers"/> | <img src="assets/screenshots/06_buttons.jpg" alt="Buttons of an Xbox controller"/> |
 
 > [!NOTE]
-> **This is v1.4.0-beta3, a test version.** The functions marked **New** are complete, but most of them were checked only with simulated controllers, not on a real PS4. If one does not work, please open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App. The latest stable version is on the [Releases](../../releases/latest) page.
+> **This is v1.4.0-beta4, a test version.** The functions marked **New** are complete, but most of them were checked only with simulated controllers, not on a real PS4. If one does not work, please open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App. The latest stable version is on the [Releases](../../releases/latest) page.
 
 ---
 
@@ -425,7 +425,7 @@ Press **L1** and **R1** to change page.
 
 ### Languages
 
-The app follows the language of the PS4. You can choose another one in **Settings > Language**, the last row.
+**New.** The app follows the language of the PS4. You can choose another one in **Settings > Language**, the last row.
 
 | Language | Translation file |
 | :--- | :--- |
@@ -436,6 +436,8 @@ The app follows the language of the PS4. You can choose another one in **Setting
 | French | [`fr.po`](app/assets/lang/fr.po) |
 | German | [`de.po`](app/assets/lang/de.po) |
 | Chinese (Traditional) | [`zh_Hant.po`](app/assets/lang/zh_Hant.po) |
+
+<img src="assets/screenshots/18_italian.jpg" alt="Settings page in Italian" width="640"/>
 
 A text without a translation appears in English. The pop-up messages of OneFamily in games, the report and the logs are always in English.
 

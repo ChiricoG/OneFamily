@@ -1114,12 +1114,6 @@ msgstr "Weiße Lichter unter dem Touchpad."
 msgid "Game Audio"
 msgstr "Spielton"
 
-msgid "Only on PS4 firmware 9.00."
-msgstr "Nur mit PS4-Firmware 9.00."
-
-msgid "Controller sounds of games. FW 9.00."
-msgstr "Töne des Spiels im Controller. FW 9.00."
-
 msgid "Speaker Volume"
 msgstr "Lautstärke"
 
@@ -2041,9 +2035,6 @@ msgstr "Schalte zuerst Controller-Vibration in Einstellungen ein"
 msgid "The vibration of the DualSense is off"
 msgstr "Die Vibration des DualSense ist aus"
 
-msgid "Game Audio works only on PS4 firmware 9.00"
-msgstr "Der Spielton geht nur mit PS4-Firmware 9.00"
-
 msgid "The game audio plugin could not be installed"
 msgstr "Das Plugin für den Spielton konnte nicht installiert werden"
 
@@ -2793,3 +2784,39 @@ msgstr "%d verbunden, %s nur per USB"
 
 msgid "Info"
 msgstr "Info"
+
+msgid "Needs firmware 9.00 or later."
+msgstr "Braucht Firmware 9.00 oder neuer."
+
+msgid "Not available on this firmware yet."
+msgstr "Auf dieser Firmware noch nicht verfügbar."
+
+msgid "Off after a problem, see Diagnostics."
+msgstr "Nach einem Problem aus, siehe Diagnose."
+
+msgid "Controller sounds of games."
+msgstr "Töne des Spiels im Controller."
+
+msgid "Not tried on this firmware yet."
+msgstr "Auf dieser Firmware noch nicht getestet."
+
+msgid "Game Audio needs firmware 9.00 or later"
+msgstr "Der Spielton braucht Firmware 9.00 oder neuer"
+
+msgid "No Game Audio"
+msgstr "Kein Spielton"
+
+msgid "OneFamily does not recognise a part of the system on this firmware, so games have no sound on the controller. Nothing was changed."
+msgstr "OneFamily erkennt einen Teil des Systems auf dieser Firmware nicht. Darum haben Spiele keinen Ton im Controller. Es wurde nichts geändert."
+
+msgid "Turn Game Audio off and create a report, so that this firmware can be added."
+msgstr "Schalte den Spielton aus und erstelle einen Bericht, damit diese Firmware hinzugefügt werden kann."
+
+msgid "The PS4 stopped shortly after the last use of Game Audio, so OneFamily does not use it now."
+msgstr "Die PS4 ist kurz nach der letzten Nutzung des Spieltons abgestürzt. Darum nutzt OneFamily ihn jetzt nicht."
+
+msgid "Create a report. If it happens again, turn Game Audio off."
+msgstr "Erstelle einen Bericht. Wenn es wieder passiert, schalte den Spielton aus."
+
+msgid "OneFamily cannot write its protection file, so it does not use Game Audio."
+msgstr "OneFamily kann seine Schutzdatei nicht schreiben und nutzt darum den Spielton nicht."

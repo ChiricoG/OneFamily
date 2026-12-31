@@ -1114,12 +1114,6 @@ msgstr "觸控板下方的白色燈。"
 msgid "Game Audio"
 msgstr "遊戲音效"
 
-msgid "Only on PS4 firmware 9.00."
-msgstr "只適用於 PS4 韌體 9.00。"
-
-msgid "Controller sounds of games. FW 9.00."
-msgstr "控制器播放的遊戲音效。韌體 9.00。"
-
 msgid "Speaker Volume"
 msgstr "喇叭音量"
 
@@ -2041,9 +2035,6 @@ msgstr "請先在「設定」中開啟「控制器震動」"
 msgid "The vibration of the DualSense is off"
 msgstr "DualSense 的震動已關閉"
 
-msgid "Game Audio works only on PS4 firmware 9.00"
-msgstr "遊戲音效只適用於 PS4 韌體 9.00"
-
 msgid "The game audio plugin could not be installed"
 msgstr "無法安裝遊戲音效外掛"
 
@@ -2793,3 +2784,39 @@ msgstr "已連接 %d 個，%s 只能用 USB"
 
 msgid "Info"
 msgstr "資訊"
+
+msgid "Needs firmware 9.00 or later."
+msgstr "需要韌體 9.00 或更新版本。"
+
+msgid "Not available on this firmware yet."
+msgstr "此韌體尚不支援。"
+
+msgid "Off after a problem, see Diagnostics."
+msgstr "發生問題後已關閉，請查看診斷。"
+
+msgid "Controller sounds of games."
+msgstr "控制器播放的遊戲音效。"
+
+msgid "Not tried on this firmware yet."
+msgstr "尚未在此韌體上測試。"
+
+msgid "Game Audio needs firmware 9.00 or later"
+msgstr "遊戲音效需要韌體 9.00 或更新版本"
+
+msgid "No Game Audio"
+msgstr "沒有遊戲音效"
+
+msgid "OneFamily does not recognise a part of the system on this firmware, so games have no sound on the controller. Nothing was changed."
+msgstr "OneFamily 無法辨識此韌體的一部分系統，因此遊戲無法在控制器上播放音效。沒有做任何變更。"
+
+msgid "Turn Game Audio off and create a report, so that this firmware can be added."
+msgstr "請關閉遊戲音效並建立報告，以便加入此韌體的支援。"
+
+msgid "The PS4 stopped shortly after the last use of Game Audio, so OneFamily does not use it now."
+msgstr "PS4 在上次使用遊戲音效後不久就停止運作，因此 OneFamily 目前不使用它。"
+
+msgid "Create a report. If it happens again, turn Game Audio off."
+msgstr "請建立報告。如果再次發生，請關閉遊戲音效。"
+
+msgid "OneFamily cannot write its protection file, so it does not use Game Audio."
+msgstr "OneFamily 無法寫入保護檔案，因此不使用遊戲音效。"

@@ -1114,12 +1114,6 @@ msgstr "Luzes brancas abaixo do touchpad."
 msgid "Game Audio"
 msgstr "Áudio do jogo"
 
-msgid "Only on PS4 firmware 9.00."
-msgstr "Só no firmware 9.00 do PS4."
-
-msgid "Controller sounds of games. FW 9.00."
-msgstr "Sons do jogo no controle. FW 9.00."
-
 msgid "Speaker Volume"
 msgstr "Volume do alto-falante"
 
@@ -2041,9 +2035,6 @@ msgstr "Primeiro ative Vibração do controle em Configurações"
 msgid "The vibration of the DualSense is off"
 msgstr "A vibração do DualSense está desligada"
 
-msgid "Game Audio works only on PS4 firmware 9.00"
-msgstr "O áudio do jogo só funciona no firmware 9.00 do PS4"
-
 msgid "The game audio plugin could not be installed"
 msgstr "Não foi possível instalar o plugin de áudio do jogo"
 
@@ -2793,3 +2784,39 @@ msgstr "%d conectados, %s só por USB"
 
 msgid "Info"
 msgstr "Info"
+
+msgid "Needs firmware 9.00 or later."
+msgstr "Precisa do firmware 9.00 ou posterior."
+
+msgid "Not available on this firmware yet."
+msgstr "Ainda não disponível neste firmware."
+
+msgid "Off after a problem, see Diagnostics."
+msgstr "Desligado, veja Diagnóstico."
+
+msgid "Controller sounds of games."
+msgstr "Sons do jogo no controle."
+
+msgid "Not tried on this firmware yet."
+msgstr "Ainda não testado neste firmware."
+
+msgid "Game Audio needs firmware 9.00 or later"
+msgstr "O áudio do jogo precisa do firmware 9.00 ou posterior"
+
+msgid "No Game Audio"
+msgstr "Sem áudio do jogo"
+
+msgid "OneFamily does not recognise a part of the system on this firmware, so games have no sound on the controller. Nothing was changed."
+msgstr "O OneFamily não reconhece uma parte do sistema neste firmware, então os jogos não têm som no controle. Nada foi alterado."
+
+msgid "Turn Game Audio off and create a report, so that this firmware can be added."
+msgstr "Desligue o áudio do jogo e crie um relatório, para que este firmware possa ser adicionado."
+
+msgid "The PS4 stopped shortly after the last use of Game Audio, so OneFamily does not use it now."
+msgstr "O PS4 travou pouco depois do último uso do áudio do jogo, então o OneFamily não o usa agora."
+
+msgid "Create a report. If it happens again, turn Game Audio off."
+msgstr "Crie um relatório. Se acontecer de novo, desligue o áudio do jogo."
+
+msgid "OneFamily cannot write its protection file, so it does not use Game Audio."
+msgstr "O OneFamily não consegue gravar seu arquivo de proteção, então não usa o áudio do jogo."

@@ -4,6 +4,12 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
+## [v1.4.0-beta4] - Pre-release (2026-12-31)
+
+> The Companion App speaks seven languages, Game Audio is no longer limited to FW 9.00, and the two DualSense fixes are on by default from FW 9.00 on.
+>
+> This is a beta: these changes were checked with simulated controllers and with the kernel of FW 9.00. They still need a test on a real console.
+
 ### Added
 - **Support the Project**: The Info page shows a QR code of the donation page, the same one as in the README. Donations are optional and unlock nothing. It is hidden while OneFamily is not running.
 - **Game Audio After Firmware 9.00 ([#133](https://github.com/ChiricoG/OneFamily/issues/133), [#154](https://github.com/ChiricoG/OneFamily/issues/154))**: The sounds that a game sends to the controller can now play on a DualSense also on firmwares after 9.00. Nobody has tried it on a console yet.
@@ -26,6 +32,7 @@ All notable changes to the OneFamily project are documented in this file.
 
 ### Fixed
 - **Report**: The section "Crash guards" now lists every function that OneFamily turned off after a crash. Some were missing.
+- **Setup Page**: The last step no longer touches the border of its box when there are many steps.
 - **Pairing Fix After Loading OneFamily Again**: On firmwares other than 9.00, 12.50 and 14.02, a fix left on by a payload that did not close cleanly is now recognised.
 
 ## [v1.3.2] - Official Release (2026-12-31)
