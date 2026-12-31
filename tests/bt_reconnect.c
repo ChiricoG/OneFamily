@@ -42,7 +42,7 @@ int vpad_get_assigned_slot_num(int s) { return s + 1; }
 int32_t vpad_get_slot_user_id(int s) { (void)s; return -1; }
 int daemon_sys_load_prx(const char *n, int *h) { (void)n; (void)h; return -1; }
 int daemon_kernel_load_start_module(const char *p, int *h) { (void)p; (void)h; return -1; }
-void vpad_reactivate_slot(int s) { assert(slots_open >> s & 1); }
+int daemon_sys_usleep(uint32_t us) { return 0; }
 static int slot_calls;
 int vpad_slot_open_dev(VPadSource s, uint64_t k, int *slot) {
     slot_calls++;
@@ -102,6 +102,18 @@ int main(void) {
     // Also when the driver had already given up (30 s). The held pad is released after ten minutes.
     restart(); connect_pad(PAD_A); run(40); assert(!s_devices[0].connected && slots_open == 1);
     event(0x19, PAD_A); run(601); assert(opens == 1 && !slots_open && !s_devices[0].address);
+
+    // Reconnection fix: the reports stop for about 0.6 s after the connection, and a held button is released. Later it is not
+    for (int on = 0; on < 2; on++) {
+        g_daemon_config.dualsense_reconnect_fix = on; restart(); s_recon.active = on; connect_pad(PAD_A);
+        for (int again = 0; again < 2; again++) {
+            stream(PAD_A, 0.5); input(PAD_A, 127, 0x20); run(0.1); assert(last_pad.buttons == DS4_BUTTON_CROSS);
+            run(0.1); assert(last_pad.buttons == (on ? 0 : DS4_BUTTON_CROSS));
+            stream(PAD_A, 6); input(PAD_A, 127, 0x20); run(0.2); assert(last_pad.buttons == DS4_BUTTON_CROSS);
+            event(0x19, PAD_A); run(35); assert(!s_devices[0].connected); connect_pad(PAD_A);
+        }
+        assert(slot_opens == 1); g_daemon_config.dualsense_reconnect_fix = 0;
+    }
 
     // Two controllers: the silent one does not disturb the other
     restart(); connect_pad(PAD_B); stream(PAD_B, 3); connect_pad(PAD_A); stream(PAD_B, 6);

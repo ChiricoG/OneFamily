@@ -99,6 +99,7 @@ typedef struct {
     uint8_t last_color_b;
     uint64_t last_rumble_send_us;
     int stop_retries_remaining;
+    bool beside_other_pad; // a user already had a connected controller, for example an original DualShock 4
     int assigned_slot;
     char assigned_username[64];
     uint8_t packet_counter;
@@ -370,13 +371,54 @@ static bool another_vpad_active(int slot) {
     return false;
 }
 
-// scePadSetConnection acts on more than the given handle once several virtual pads exist: on FW 14.00
+// How many of the logged in users have a connected controller, of any kind. A pad that this process has not opened
+// yet is opened for a moment; its first states can still say "not connected".
+static int count_user_pads(void) {
+    init_user_service();
+    if (!p_sceUserServiceGetLoginUserIdList || !p_scePadReadState) return 0;
+    SceUserServiceLoginUserIdList list;
+    memset(&list, 0, sizeof(list));
+    if (p_sceUserServiceGetLoginUserIdList(&list) != 0) return 0;
+
+    int connected = 0;
+    for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
+        SceUserServiceUserId user = list.userId[i];
+        if (user == SCE_USER_SERVICE_USER_ID_INVALID || user == 0) continue;
+        bool opened = false;
+        int32_t pad = p_scePadGetHandle ? p_scePadGetHandle(user, 0, 0) : -1;
+        if (pad < 0 && p_scePadOpen && p_scePadClose) {
+            pad = p_scePadOpen(user, 0, 0, NULL);
+            opened = pad >= 0;
+        }
+        if (pad < 0) continue;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            union { OrbisPadData data; uint8_t room[256]; } state;
+            memset(&state, 0, sizeof(state));
+            if (p_scePadReadState(pad, &state) == 0 && state.data.connected) {
+                connected++;
+                break;
+            }
+            if (opened) daemon_sys_usleep(10000);
+        }
+        if (opened) p_scePadClose(pad);
+    }
+    return connected;
+}
+
+// scePadSetConnection acts on more than the given handle when there are other controllers: on FW 14.00
 // (h, 0) silences the remaining pad and (h, 1) routes the new pad to the first user (Issue #152, found
-// by @pedrond654). It stays in use for a lone pad, whose user picker depends on it (Issues #74, #76).
+// by @pedrond654), and on FW 11.00 an original DualShock 4 stops responding when a DualSense joins (Issue
+// #157). It stays in use for a lone pad, whose user picker depends on it (Issues #74, #76). In MERGE mode the
+// virtual pad replaces the one of the first user, so another controller does not matter there.
 static void set_connection_if_alone(int slot, int handle, int connected) {
     if (!p_scePadSetConnection) return;
-    if (another_vpad_active(slot)) {
-        daemon_log(LOG_LEVEL_INFO, "scePadSetConnection(0x%X, %d) skipped: another virtual pad is active", handle, connected);
+    const char *other = another_vpad_active(slot) ? "another virtual pad is active" : NULL;
+    if (!other && g_daemon_config.mode != CONFIG_MODE_MERGE) {
+        // Once the virtual pad has a user it can be one of those counted
+        if (g_slots[slot].beside_other_pad || count_user_pads() > 1) other = "another controller is connected";
+    }
+    if (other) {
+        daemon_log(LOG_LEVEL_INFO, "scePadSetConnection(0x%X, %d) skipped: %s", handle, connected, other);
         return;
     }
     int r = p_scePadSetConnection(handle, connected);
@@ -722,13 +764,6 @@ void vpad_pulse_ps_button(void) {
     }
 }
 
-void vpad_reactivate_slot(int slot) {
-    if (slot < 0 || slot >= VPAD_MAX_SLOTS || !g_slots[slot].active || g_slots[slot].handle < 0) {
-        return;
-    }
-    set_connection_if_alone(slot, g_slots[slot].handle, 1);
-}
-
 int vpad_get_assigned_slot(void) {
     return s_assigned_slot;
 }
@@ -738,6 +773,8 @@ const char* vpad_get_assigned_user(void) {
 }
 
 void vpad_check_user_rebind(ConfigMode mode) {
+    // In AUTO mode the PS4 asks who uses the controller; never press PS by itself there (Issue #101)
+    if (mode == CONFIG_MODE_AUTO) return;
     if (!g_vpad_active || g_vpad_handle < 0 || !p_sceUserServiceGetLoginUserIdList) {
         return;
     }
@@ -763,17 +800,8 @@ void vpad_check_user_rebind(ConfigMode mode) {
             s_last_login_count = num_logged_in;
             for (int i = 0; i < VPAD_MAX_SLOTS; i++) {
                 if (g_slots[i].active && g_slots[i].handle >= 0) {
-                    if (g_daemon_config.mode != CONFIG_MODE_AUTO) {
-                        set_connection_if_alone(i, g_slots[i].handle, 1);
-                    }
-                    if (mode == CONFIG_MODE_AUTO) {
-                        if (num_logged_in == 0) {
-                            daemon_sys_usleep(100000);
-                            vpad_pulse_ps_button_slot(i);
-                        }
-                    } else {
-                        vpad_bind_user_slot(i, mode, NULL, NULL, 0);
-                    }
+                    set_connection_if_alone(i, g_slots[i].handle, 1);
+                    vpad_bind_user_slot(i, mode, NULL, NULL, 0);
                 }
             }
         }
@@ -906,6 +934,9 @@ int vpad_slot_open_dev(VPadSource source, uint64_t device_key, int *out_slot) {
         vpad_poweroff_physical_ds4();
     }
 
+    // Before the virtual pad exists: a connected controller is certainly not this one (Issue #157)
+    bool beside_other_pad = !any_prior_active && g_daemon_config.mode != CONFIG_MODE_MERGE && count_user_pads() > 0;
+
     ScePadVirtualDeviceParam param;
     memset(&param, 0, sizeof(param));
     param.size = sizeof(param);
@@ -932,6 +963,7 @@ int vpad_slot_open_dev(VPadSource source, uint64_t device_key, int *out_slot) {
     g_slots[slot].active = true;
     g_slots[slot].source = source;
     g_slots[slot].device_key = device_key;
+    g_slots[slot].beside_other_pad = beside_other_pad;
     g_slots[slot].assigned_slot = slot + 1;
     snprintf(g_slots[slot].assigned_username, sizeof(g_slots[slot].assigned_username), "User %d", slot + 1);
 

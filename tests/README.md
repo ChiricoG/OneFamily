@@ -40,7 +40,7 @@ gcc -std=gnu11 -O1 -g -w -ffunction-sections -fdata-sections -Wl,--gc-sections \
 
 It also runs the real link with the Companion App (`daemon/src/app_link.c`): the list of controllers, USB and Bluetooth together, "press the button you want" and the vibration of a single controller.
 
-It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder and the `multi_usb = 0` setting. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.
+It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder the `multi_usb = 0` setting, and that a DualShock 4 on the cable is left to the PS4 while its copies are used. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.
 
 ## bthid context and Extended (Experimental) host test
 
@@ -64,9 +64,13 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 ## DualSense connection host test (Issue #152)
 
-`bt_reconnect.c` runs the whole Bluetooth driver against a simulated `/dev/bt` with the events of Issue #152: a DualSense that sends two reports and then nothing (#120, #125), and its next connection. It checks that `/dev/bt` stays open, that the virtual pad is kept, that a second DualSense is not disturbed, and the event log. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It cannot tell whether a real console recovers. `VERBOSE=1` prints the log.
+`bt_reconnect.c` runs the whole Bluetooth driver against a simulated `/dev/bt` with the events of Issue #152: a DualSense that sends two reports and then nothing (#120, #125), and its next connection. It checks that `/dev/bt` stays open, that the virtual pad is kept, that a second DualSense is not disturbed, that a held button is released during the pause of the reconnection fix, and the event log. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It cannot tell whether a real console recovers. `VERBOSE=1` prints the log.
 
 `pairing_test.c` checks the pairing test of the same problem on a code image laid out like the FW 9.00 disassembly of Issue #154: only the four bytes of the jump change, they are restored, and any other code is refused. Build it like `bthid_context.c`, with `daemon/src/translator.c`.
+
+`reconnect_fix.c` checks the reconnection fix of Issue #120 in the same way: only the padding between functions and four places change, everything comes back, any other code is refused, and the crash guard stays until a DualSense has worked. It does not run the new code. Build it like `pairing_test.c`.
+
+`vpad_connection.c` checks the virtual pads next to other controllers (Issues #152 and #157): `scePadSetConnection` is used only for a lone pad. It includes `daemon/src/vpad.c` and needs no other file.
 
 ## Settings host tests
 

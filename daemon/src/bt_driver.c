@@ -113,6 +113,7 @@ typedef struct {
     bool     silence_probed;
     bool     link_logged;
     uint64_t diag_start_us;   // start of this connection
+    uint64_t pause_until_us;  // the reports may stop for a moment until this time (reconnection fix)
     uint64_t slot_retry_us;   // no virtual pad was available: next attempt
 } BtDevice;
 
@@ -133,11 +134,26 @@ static void pairing_test_event(uint8_t type, uint64_t address);
 static struct { // pairing fix and pairing test
     bool     active;      // the kernel jump is changed
     bool     again;       // the test was active before /dev/bt was opened again
-    bool     automatic;   // turned on by OneFamily (FW 9.00), not by the request file
+    bool     automatic;   // turned on by OneFamily, not by the request file
     bool     tried;       // automatic fix already tried since Bluetooth started
     uint64_t pending_us;  // PAIR_PENDING_FILE was written at this time, 0 = not there
     uint32_t jump, from, to;
 } s_refresh;
+static void reconnect_fix_poll(uint64_t now_us);
+static void reconnect_fix_restore(void);
+static bool reconnect_fix_automatic(void);
+static void reconnect_fix_connected(BtDevice *dev, uint64_t now_us);
+static bool reconnect_fix_pause(const BtDevice *dev, uint64_t now_us);
+static struct { // reconnection fix
+    bool     active;      // the kernel code is changed
+    bool     left;        // by a payload that did not stop cleanly: it stays until the console restarts
+    bool     again;       // the test was active before /dev/bt was opened again
+    bool     tried;       // already tried since Bluetooth started
+    bool     skip;        // the console stopped with it: off until the next start of OneFamily
+    bool     pending;     // RECON_PENDING_FILE is on disk
+    bool     first;       // a DualSense connected with it for the first time
+    uint64_t guard_us;    // the time without problems counts from here, 0 = no DualSense yet
+} s_recon;
 
 // Speaker test (Issue #154) in progress: address of the controller, 0 = none
 static uint64_t s_spk_address = 0;
@@ -1797,8 +1813,11 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
             }
             daemon_log(LOG_LEVEL_INFO, "controller_reconnected: DualSense BT 0x%llX (Slot %d, Player %d)",
                        (unsigned long long)dev->address, dev->vpad_slot, slot_num);
-            vpad_reactivate_slot(dev->vpad_slot);
+            // The virtual pad was fed all the time and is still connected: no other scePadSetConnection(handle, 1). With it the
+            // PS4 ignored the buttons in 5 reconnections out of 5, without it in none of 7, but later it did no harm in 9 more, so
+            // it is not the whole explanation (@ezecernadas, Issue #120)
             dev->last_calibration_attempt = daemon_sys_time_us();
+            reconnect_fix_connected(dev, dev->last_calibration_attempt);
             if (g_daemon_config.dualsense_bt_mode >= 1 && !dev->capacity_patched && !dev->capacity_unsupported) {
                 if (apply_controller_capacity(dev, 0) == -1) {
                     dev->capacity_unsupported = true;
@@ -1821,6 +1840,7 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
             dev->connected = true;
             dev->away_since = 0;
             dev->last_calibration_attempt = daemon_sys_time_us();
+            reconnect_fix_connected(dev, dev->last_calibration_attempt);
             int slot_num = vpad_get_assigned_slot_num(dev->vpad_slot);
             daemon_notify("OneFamily: DualSense Wireless (Player %d)", slot_num);
             daemon_log(LOG_LEVEL_INFO, "controller_connected: DualSense BT 0x%llX (Slot %d, Player %d)",
@@ -2194,8 +2214,10 @@ static uint64_t s_last_poll_step_us = 0;
 
 static void bt_driver_reinit(void) {
     bool pairing_test = s_refresh.active && !s_refresh.automatic;
+    bool reconnect_test = s_recon.active && !reconnect_fix_automatic();
     bt_driver_shutdown();
     s_refresh.again = pairing_test;
+    s_recon.again = reconnect_test;
     bt_driver_init();
 }
 
@@ -2245,6 +2267,7 @@ void bt_driver_poll_step(void) {
     dualsense_audio_poll(now_us);
     disconnect_test_poll(now_us);
     pairing_test_poll(now_us);
+    reconnect_fix_poll(now_us); // after the pairing fix, which knows the place of its jump
     for (int i = 0; i < BT_MAX_DEVICES; ++i) bt_check_silence(&s_devices[i], now_us);
 
     // Feature Report 0x05 request for factory IMU calibration and 0x01 -> 0x31 extended mode switch
@@ -2287,7 +2310,7 @@ void bt_driver_poll_step(void) {
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {
         BtDevice *dev = &s_devices[i];
         if (dev->vpad_slot >= 0 && (dev->connected || dev->away_since != 0)) {
-            if (!dev->connected || (now_us - dev->last_input_time > 500000ULL)) {
+            if (!dev->connected || reconnect_fix_pause(dev, now_us) || (now_us - dev->last_input_time > 500000ULL)) {
                 dev->last_pad_data.buttons = 0;
                 dev->last_pad_data.leftStick.x = 128;
                 dev->last_pad_data.leftStick.y = 128;
@@ -2677,6 +2700,7 @@ int bt_driver_init(void) {
 
 void bt_driver_shutdown(void) {
     s_bt_retries_left = 0;
+    reconnect_fix_restore();
     pairing_test_restore();
     dualsense_audio_shutdown();
     if (!s_bt_running && s_bt_fd < 0 && !s_bt_registered) return;
@@ -3811,7 +3835,7 @@ static void disconnect_test_poll(uint64_t now_us) {
 //   E8 rel32 E9 rel32  call ... / jmp exit
 //   target: 0F B6 F1 48 89 C7 31 D2 E8 rel32 E9 rel32   ; state machine, then jmp exit
 //
-// The target does nothing else. On FW 9.00 two people confirmed that it works, so it is on by default there
+// The target does nothing else. On FW 9.00, 12.50 and 14.02 people confirmed that it works, so it is on by default there
 // (dualsense_pairing_fix = 0 turns it off). On the other firmwares PAIR_REQUEST_FILE turns it on until the console
 // restarts or OneFamily stops.
 #define PAIR_REQUEST_FILE "/data/onefamily/pairing.test"
@@ -4001,7 +4025,7 @@ static void pairing_test_restore(void) {
 static void pairing_fix_poll(uint64_t now_us) {
     static bool s_checked = false, s_skip = false;
     if (s_refresh.pending_us && now_us - s_refresh.pending_us >= PAIR_GUARD_US) pairing_guard_done();
-    if (s_current_fw_bcd != 0x0900 && s_current_fw_bcd != 0x1402) return;
+    if (s_current_fw_bcd != 0x0900 && s_current_fw_bcd != 0x1250 && s_current_fw_bcd != 0x1402) return;
     if (!g_daemon_config.dualsense_pairing_fix) {
         if (s_refresh.active && s_refresh.automatic) pairing_test_restore();
         s_refresh.tried = false;
@@ -4042,6 +4066,479 @@ static void pairing_test_poll(uint64_t now_us) {
         return;
     }
     pairing_test_start(false);
+}
+
+// -------------------------------------------------------------
+// Reconnection fix (Issues #120, #152)
+// -------------------------------------------------------------
+// When a paired controller calls the console, the kernel accepts with "I become central": a role switch during the
+// connection. A DualSense CFI-ZCT2W often goes silent then. @ezecernadas measured on FW 12.50 that it reconnects 10
+// times out of 24 that way, and 20 out of 20 when the switch comes after the HID channels are open. So, only for the
+// DualSense (054C:0CE6):
+//
+//   accept   the DualSense stays central: role 1 in HCI Accept_Connection_Request, and the link is not marked as
+//            "waiting for the role switch" (0x200 at link + 0x18)
+//   sniff    HID is open, the kernel would send Sniff_Mode. If the link still waits in ctx + 0x4B9D0, start its
+//            own 100 ms timer instead, whose function sends Switch_Role
+//   event    Role_Change without error: send the Sniff_Mode left out before; the kernel then goes on as usual
+//   failed   Role_Change with an error: up to three more attempts, then Sniff_Mode with the roles as they are
+//
+// Every other controller takes the same path as before. The new code goes into the padding between two functions, and
+// each of the four places changes with one write. The function that handles the HCI events has the same layout on
+// 9.00, 12.50 and 14.02, so every place is at a known distance from the jump of the pairing fix; all of them are
+// compared with the expected code first. On by default where the change was measured or the kernel was read
+// (dualsense_reconnect_fix = 0 turns it off); on the other firmwares only with RECON_REQUEST_FILE.
+#define RECON_REQUEST_FILE "/data/onefamily/reconnect.test"
+// On disk from before the change until a DualSense has been connected for a while, because the new code only runs
+// then. RECON_OK_FILE remembers that it worked once: from then on a time without problems is enough.
+#define RECON_PENDING_FILE "/data/onefamily/reconnect.pending"
+#define RECON_OK_FILE      "/data/onefamily/reconnect.ok"
+#define RECON_GUARD_US     30000000ULL
+#define RECON_PAUSE_US     5000000ULL  // the switch happens within this time after the first report
+#define RECON_QUIET_US     150000ULL   // and stops the reports for about 0.6 s
+#define RECON_MAX_GAPS     64
+#define RECON_MIN_GAP      13          // the longest instruction (8) and a jump (5)
+#define RECON_SITES        4
+
+struct ReconRequest {
+    uint32_t fw_version;
+    uint32_t jump;         // Input: jump of the pairing fix if it is already known. Output: the one used
+    uint32_t detail;       // Output: first check that failed, 0 = all right
+    uint32_t sniffs;       // Output: places that send Sniff_Mode for a controller
+    uint32_t accept, sniff, event, failed; // Output: the four places
+    uint32_t hci, tpl, timer_set, timer_fn;
+    uint32_t gap_count;
+    struct { uint32_t at, size; } gaps[RECON_MAX_GAPS];
+};
+
+struct ReconPiece {
+    uint32_t at;
+    uint8_t  size;
+    uint8_t  before[15], after[15];
+};
+
+struct ReconWrite {
+    uint32_t count;
+    bool     code;         // the four places: one write each
+    struct ReconPiece piece[RECON_MAX_GAPS];
+};
+
+static bool code_is(const uint8_t *code, const char *expected, uint32_t size) {
+    for (uint32_t i = 0; i < size; ++i) {
+        if (code[i] != (uint8_t)expected[i]) return false;
+    }
+    return true;
+}
+#define CODE_IS(at, text) code_is(base + (at), text, sizeof(text) - 1)
+
+#define RECON_9(offset) (jump + (offset) - 0x5A2E81u) // place in the event function, by its address on FW 9.00
+
+static bool recon_sniff_at(const uint8_t *base, uint32_t a) {
+    return CODE_IS(a, "\x0F\xB7\x4B\x48\x48\x8B\x3B\x48\x8D\x15") &&                      // movzx ecx, [rbx+0x48] / mov rdi, [rbx] / lea rdx
+           CODE_IS(a + 14, "\xBE\x03\x08\x00\x00\x45\x89\xC1\x31\xC0\x6A\x00\x41\x57\xE8") && // Sniff_Mode, r15 = attempts
+           CODE_IS(a + 33, "\x48\x83\xC4\x10\x45\x84\xE4\x75\x27");
+}
+
+// Only reads. The gaps are the padding after "pop rbp; ret" and before the start of the next function
+static int find_reconnect_places(const uint8_t *base, struct ReconRequest *r) {
+    r->detail = r->sniffs = r->gap_count = 0;
+    if (!r->jump) {
+        struct RefreshRequest found;
+        found.fw_version = r->fw_version;
+        if (find_refresh_jump(base, &found) != 0) { r->detail = 1; return 2; }
+        r->jump = found.jump;
+    }
+    uint32_t jump = r->jump;
+    if (jump < AOB_SAFE_SCAN_START + 0x3000 || jump > AOB_SAFE_SCAN_END - 0x4000) { r->detail = 1; return 2; }
+
+    // Accept_Connection_Request: rbx = context, r14 = device
+    r->accept = RECON_9(0x5A525D);
+    if (!CODE_IS(RECON_9(0x5A44AC), "\x41\xF6\x46\x26\x44\x0F\x85") ||
+        !CODE_IS(RECON_9(0x5A5211), "\x80\x4B\x19\x02\x49\x89\x98\xD0\xB9\x04\x00") ||
+        !CODE_IS(RECON_9(0x5A5255), "\x48\x89\xDF\xBE\x09\x04\x00\x00")) { r->detail = 2; return 2; }
+    if (base[r->accept] == 0xE8 && base[r->accept + 5] == 0xE8) { r->detail = 8; return 2; } // left by a payload that did not stop cleanly
+    if (!CODE_IS(r->accept, "\x45\x31\xC0\x31\xC0\xE8")) { r->detail = 2; return 2; }
+    r->hci = code_dest(base, RECON_9(0x5A5263));
+
+    // Role_Change without error: r14 = link, eax = its flags before the event
+    r->event = RECON_9(0x5A354C);
+    if (!CODE_IS(RECON_9(0x5A3541), "\x81\xE1\xFF\xFD\xFF\xFF\xA9\x00\x40\x00\x00\x41\x89\x4E\x18\x74\x6F") ||
+        !CODE_IS(RECON_9(0x5A35C1), "\x48\x8B\xBD\x68\xFF\xFF\xFF\x48\x8D\x15") ||
+        !CODE_IS(RECON_9(0x5A35CF), "\x4C\x3B\xB7\xD0\xB9\x04\x00\x0F\x85") ||
+        !CODE_IS(RECON_9(0x5A35DC), "\x48\xC7\x87\xD0\xB9\x04\x00\x00\x00\x00\x00")) { r->detail = 3; return 2; }
+
+    // Role_Change with an error, and the attempts the kernel makes itself for other links
+    r->failed = RECON_9(0x5A288C);
+    if (!CODE_IS(RECON_9(0x5A287D), "\x81\xC9\x00\x02\x00\x00\xA9\x00\x40\x00\x00\x41\x89\x4E\x18\x0F\x84\x04\x2B\x00\x00") ||
+        !CODE_IS(RECON_9(0x5A2892), "\x41\x8B\x46\x24\xFF\xC0\x83\xF8\x09\x41\x89\x46\x24\x0F\x8F") ||
+        !CODE_IS(RECON_9(0x5A28A5), "\x4C\x89\xF7\x48\x8D\x35") ||
+        !CODE_IS(RECON_9(0x5A28AF), "\xB9\xA0\x86\x01\x00\x4C\x89\xF2\x48\x83\xC7\x28\xE8")) { r->detail = 4; return 2; }
+    r->timer_fn = code_dest(base, RECON_9(0x5A28AB));
+    r->timer_set = code_dest(base, RECON_9(0x5A28BC));
+
+    // The function of the timer sends Switch_Role to its link
+    if (!r->timer_fn || !r->timer_set || !r->hci || !CODE_IS(r->timer_fn, "\x55\x48\x89\xE5\x48\x85\xFF\x74") ||
+        !CODE_IS(r->timer_fn + 0x21, "\xBE\x0B\x08\x00\x00\x45\x31\xC0\x48\x8B\x07\x48\x8B\x4F\x30")) { r->detail = 5; return 2; }
+
+    for (uint32_t a = AOB_SAFE_SCAN_START + 0x200; a < AOB_SAFE_SCAN_END - 0x100; ++a) {
+        if (base[a] == 0x0F && base[a + 1] == 0xB7 && recon_sniff_at(base, a)) {
+            r->sniff = a;
+            r->sniffs++;
+        } else if (r->gap_count < RECON_MAX_GAPS && base[a] == 0x90 && base[a - 1] == 0xC3 && base[a - 2] == 0x5D) {
+            uint32_t size = 1;
+            while (size < 16 && base[a + size] == 0x90) ++size;
+            if (size >= RECON_MIN_GAP && size < 16 && ((a + size) & 15) == 0 && CODE_IS(a + size, "\x55\x48\x89\xE5")) {
+                r->gaps[r->gap_count].at = a;
+                r->gaps[r->gap_count++].size = size;
+            }
+        }
+    }
+    // The same function compares the IDs of the device with those of the DualShock 4
+    if (r->sniffs != 1 || code_dest(base, r->sniff + 29) != r->hci ||
+        !CODE_IS(r->sniff - 0x1A2, "\x0F\xB7\x48\x28\x81\xF9\x4C\x05\x00\x00\x0F\x85")) { r->detail = 6; return 2; }
+    int64_t tpl = (int64_t)r->sniff + 14 + (int32_t)code_u32(base + r->sniff + 10);
+    if (tpl < 0x500000 || tpl >= 0xCF0000 || !CODE_IS((uint32_t)tpl, "22222\0")) { r->detail = 7; return 2; }
+    r->tpl = (uint32_t)tpl;
+    return 0;
+}
+
+static int read_reconnect_places(void* thread, struct RefreshArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    return find_reconnect_places((const uint8_t*)base, args->request);
+}
+
+// The new code. "to" is a place in the kernel, or one of the labels below
+enum { RL_NONE, RL_ACCEPT, RL_OTHER, RL_SNIFF, RL_LATE, RL_EVENT, RL_SEND, RL_FAILED, RL_COUNT };
+struct ReconOp {
+    uint8_t     label;   // this instruction is a place others jump to
+    uint8_t     size;    // with the 4 bytes of the distance, if "to" is there
+    const char *bytes;
+    uint32_t    to;
+};
+
+static bool recon_ends(const struct ReconOp *op) {
+    return (uint8_t)op->bytes[0] == 0xE9 || (uint8_t)op->bytes[0] == 0xC3;
+}
+
+static void recon_distance(uint8_t *field, uint32_t field_at, uint32_t to) {
+    uint32_t d = to - (field_at + 4);
+    for (int i = 0; i < 4; ++i) field[i] = (uint8_t)(d >> (8 * i));
+}
+
+// Puts the instructions one after the other into the gaps, with a jump at the end of each. False if they do not fit
+static bool recon_build(const struct ReconRequest *r, struct ReconWrite *code, struct ReconWrite *sites) {
+    uint32_t jump = r->jump;
+    const uint32_t go_on = RECON_9(0x5A35C1), leave = RECON_9(0x5A5396), again = RECON_9(0x5A28A5);
+    const struct ReconOp ops[] = {
+        { RL_ACCEPT, 3, "\x45\x31\xC0", 0 },                      // xor r8d, r8d: role 0
+        { 0, 8, "\x41\x81\x7E\x28\x4C\x05\xE6\x0C", 0 },          // cmp dword [r14+0x28], 0x0CE6054C
+        { 0, 6, "\x0F\x85", RL_OTHER },                           // jne
+        { 0, 7, "\x48\x8B\x83\xD0\xB9\x04\x00", 0 },              // mov rax, [rbx+0x4B9D0]: the link
+        { 0, 4, "\x80\x60\x19\xFD", 0 },                          // and byte [rax+0x19], 0xFD
+        { 0, 3, "\x41\xFF\xC0", 0 },                              // inc r8d: role 1
+        { RL_OTHER, 2, "\x31\xC0", 0 },                           // xor eax, eax
+        { 0, 1, "\xC3", 0 },                                      // ret
+
+        { RL_SNIFF, 3, "\x48\x8B\x3B", 0 },                       // mov rdi, [rbx]
+        { 0, 7, "\x48\x39\x9F\xD0\xB9\x04\x00", 0 },              // cmp [rdi+0x4B9D0], rbx
+        { 0, 6, "\x0F\x84", RL_LATE },                            // je
+        { 0, 4, "\x0F\xB7\x4B\x48", 0 },                          // movzx ecx, word [rbx+0x48]
+        { 0, 5, "\xE9", r->sniff + 7 },                           // back to the kernel
+        { RL_LATE, 4, "\x48\x8D\x7B\x28", 0 },                    // lea rdi, [rbx+0x28]: the timer of the link
+        { 0, 7, "\x48\x8D\x35", r->timer_fn },                    // lea rsi
+        { 0, 5, "\xB9\xA0\x86\x01\x00", 0 },                      // mov ecx, 100000 us
+        { 0, 3, "\x48\x89\xDA", 0 },                              // mov rdx, rbx
+        { 0, 5, "\xE8", r->timer_set },
+        { 0, 5, "\xE9", r->sniff + 0x51 },                        // after the part that sends Sniff_Mode
+
+        { RL_EVENT, 4, "\x41\x89\x4E\x18", 0 },                   // mov [r14+0x18], ecx: the instruction replaced
+        { 0, 3, "\xF6\xC4\x02", 0 },                              // test ah, 2: a usual link was waiting for this
+        { 0, 6, "\x0F\x85", go_on },
+        { 0, 3, "\x49\x8B\x3E", 0 },                              // mov rdi, [r14]
+        { 0, 7, "\x4C\x39\xB7\xD0\xB9\x04\x00", 0 },              // cmp [rdi+0x4B9D0], r14
+        { 0, 6, "\x0F\x85", go_on },
+        { RL_SEND, 5, "\x41\x0F\xB7\x4E\x48", 0 },                // movzx ecx, word [r14+0x48]
+        { 0, 7, "\x48\x8D\x15", r->tpl },                         // lea rdx
+        { 0, 5, "\xBE\x03\x08\x00\x00", 0 },                      // mov esi, 0x803: Sniff_Mode
+        { 0, 6, "\x41\xB8\x12\x00\x00\x00", 0 },                  // mov r8d, 0x12
+        { 0, 6, "\x41\xB9\x12\x00\x00\x00", 0 },                  // mov r9d, 0x12
+        { 0, 2, "\x31\xC0", 0 },                                  // xor eax, eax
+        { 0, 2, "\x6A\x00", 0 },                                  // push 0
+        { 0, 2, "\x6A\x01", 0 },                                  // push 1
+        { 0, 5, "\xE8", r->hci },
+        { 0, 4, "\x48\x83\xC4\x10", 0 },                          // add rsp, 16
+        { 0, 5, "\xE9", go_on },
+
+        { RL_FAILED, 3, "\xF6\xC4\x02", 0 },                      // test ah, 2
+        { 0, 6, "\x0F\x85", leave },
+        { 0, 3, "\x49\x8B\x3E", 0 },                              // mov rdi, [r14]
+        { 0, 7, "\x4C\x39\xB7\xD0\xB9\x04\x00", 0 },              // cmp [rdi+0x4B9D0], r14
+        { 0, 6, "\x0F\x85", leave },
+        { 0, 5, "\x41\x80\x66\x19\xFD", 0 },                      // and byte [r14+0x19], 0xFD
+        { 0, 4, "\x41\xFF\x46\x24", 0 },                          // inc dword [r14+0x24]: attempts
+        { 0, 5, "\x41\x83\x7E\x24\x03", 0 },                      // cmp dword [r14+0x24], 3
+        { 0, 6, "\x0F\x8E", again },                              // jle: the kernel starts the timer
+        { 0, 5, "\xE9", RL_SEND },
+    };
+    enum { OPS = sizeof(ops) / sizeof(ops[0]) };
+    uint32_t at[OPS], place[RL_COUNT] = { 0 }, used = 0;
+    uint8_t in[OPS];
+    memset(code, 0, sizeof(*code));
+    memset(sites, 0, sizeof(*sites));
+    if (r->gap_count == 0) return false;
+
+    struct ReconPiece *p = &code->piece[0];
+    code->count = 1;
+    p->at = r->gaps[0].at;
+    p->size = (uint8_t)r->gaps[0].size;
+    memset(p->before, 0x90, sizeof(p->before));
+    memset(p->after, 0x90, sizeof(p->after));
+    for (uint32_t i = 0; i < OPS; ++i) {
+        if (used + ops[i].size + (recon_ends(&ops[i]) ? 0u : 5u) > p->size) {
+            if (code->count >= r->gap_count || code->count >= RECON_MAX_GAPS) return false;
+            struct ReconPiece *next = &code->piece[code->count];
+            next->at = r->gaps[code->count].at;
+            next->size = (uint8_t)r->gaps[code->count++].size;
+            memset(next->before, 0x90, sizeof(next->before));
+            memset(next->after, 0x90, sizeof(next->after));
+            if (i > 0 && !recon_ends(&ops[i - 1])) {
+                p->after[used] = 0xE9;
+                recon_distance(p->after + used + 1, p->at + used + 1, next->at);
+            }
+            p = next;
+            used = 0;
+        }
+        at[i] = p->at + used;
+        in[i] = (uint8_t)(code->count - 1);
+        if (ops[i].label) place[ops[i].label] = at[i];
+        memcpy(p->after + used, ops[i].bytes, ops[i].to ? ops[i].size - 4u : ops[i].size);
+        used += ops[i].size;
+    }
+    for (uint32_t i = 0; i < OPS; ++i) {
+        if (!ops[i].to) continue;
+        uint32_t field = at[i] + ops[i].size - 4;
+        recon_distance(code->piece[in[i]].after + (field - code->piece[in[i]].at), field, ops[i].to < RL_COUNT ? place[ops[i].to] : ops[i].to);
+    }
+
+    // The four places. "failed" and "event" first: nothing reaches their new code before "accept" is changed
+    static const struct { uint8_t size, old[6], start[2], start_size, label; } site[RECON_SITES] = {
+        { 6, { 0x0F, 0x84, 0x04, 0x2B, 0x00, 0x00 }, { 0x0F, 0x84 }, 2, RL_FAILED },
+        { 6, { 0x41, 0x89, 0x4E, 0x18, 0x74, 0x6F }, { 0x0F, 0x84 }, 2, RL_EVENT },
+        { 5, { 0x0F, 0xB7, 0x4B, 0x48, 0x48 },       { 0xE9 },       1, RL_SNIFF },
+        { 5, { 0x45, 0x31, 0xC0, 0x31, 0xC0 },       { 0xE8 },       1, RL_ACCEPT },
+    };
+    const uint32_t where[RECON_SITES] = { r->failed, r->event, r->sniff, r->accept };
+    sites->code = true;
+    sites->count = RECON_SITES;
+    for (int i = 0; i < RECON_SITES; ++i) {
+        struct ReconPiece *s = &sites->piece[i];
+        s->at = where[i];
+        s->size = site[i].size;
+        memcpy(s->before, site[i].old, site[i].size);
+        memcpy(s->after, site[i].start, site[i].start_size);
+        recon_distance(s->after + site[i].start_size, s->at + site[i].start_size, place[site[i].label]);
+    }
+    return true;
+}
+
+static void recon_swap(struct ReconWrite *w) { // to put everything back, in the opposite order
+    for (uint32_t i = 0, j = w->count; i < j; ++i) {
+        struct ReconPiece *p = &w->piece[i];
+        for (uint32_t k = 0; k < sizeof(p->before); ++k) {
+            uint8_t b = p->before[k];
+            p->before[k] = p->after[k];
+            p->after[k] = b;
+        }
+    }
+    for (uint32_t i = 0; i < w->count / 2; ++i) {
+        struct ReconPiece p = w->piece[i];
+        w->piece[i] = w->piece[w->count - 1 - i];
+        w->piece[w->count - 1 - i] = p;
+    }
+}
+
+static bool recon_write_allowed(const uint8_t *base, const struct ReconWrite *w) {
+    if (w->count == 0 || w->count > RECON_MAX_GAPS) return false;
+    for (uint32_t i = 0; i < w->count; ++i) {
+        const struct ReconPiece *p = &w->piece[i];
+        if (p->at < AOB_SAFE_SCAN_START || p->at > AOB_SAFE_SCAN_END - 16 || p->size == 0 || p->size > (w->code ? 8 : 15)) return false;
+        for (uint32_t k = 0; k < p->size; ++k) {
+            if (base[p->at + k] != p->before[k]) return false;
+        }
+    }
+    return true;
+}
+
+static void recon_apply(uint8_t *base, const struct ReconWrite *w) {
+    for (uint32_t i = 0; i < w->count; ++i) {
+        const struct ReconPiece *p = &w->piece[i];
+        volatile uint8_t *to = base + p->at;
+        if (w->code) { // the kernel may be running it: old or new, never a mix
+            uint64_t value = *(volatile uint64_t*)to;
+            for (uint32_t k = 0; k < p->size; ++k) {
+                value = (value & ~(0xFFULL << (8 * k))) | ((uint64_t)p->after[k] << (8 * k));
+            }
+            *(volatile uint64_t*)to = value;
+        } else {
+            for (uint32_t k = 0; k < p->size; ++k) to[k] = p->after[k];
+        }
+    }
+}
+
+static int write_reconnect_pieces(void* thread, struct RefreshArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct ReconWrite *w = args->request;
+    if (!recon_write_allowed((const uint8_t*)base, w)) return 2;
+
+    uint64_t flags, cr0;
+    __asm__ volatile("pushfq; popq %0; cli; mov %%cr0, %1" : "=r"(flags), "=r"(cr0) :: "memory");
+    uint64_t writable = cr0 & ~(1UL << 16);
+    __asm__ volatile("mov %0, %%cr0" :: "r"(writable) : "memory");
+    recon_apply((uint8_t*)base, w);
+    __asm__ volatile("mov %0, %%cr0; pushq %1; popfq" :: "r"(cr0), "r"(flags) : "memory", "cc");
+    return 0;
+}
+
+static struct ReconWrite s_recon_code, s_recon_sites;
+
+static void reconnect_fix_start(bool automatic) {
+    static struct ReconRequest req;
+    memset(&req, 0, sizeof(req));
+    req.fw_version = s_current_fw_bcd;
+    if (s_refresh.active) req.jump = s_refresh.jump;
+    long rc = daemon_syscall(SYS_KEXEC, (long)read_reconnect_places, (long)&req, 0);
+    daemon_log(LOG_LEVEL_INFO, "Reconnect fix: FW 0x%04X, rc=%ld, detail=%u, jump=0x%06X, accept=0x%06X, sniff=0x%06X (%u), event=0x%06X, failed=0x%06X, gaps=%u",
+               s_current_fw_bcd, rc, req.detail, req.jump, req.accept, req.sniff, req.sniffs, req.event, req.failed, req.gap_count);
+    if (rc != 0 && req.detail == 8) {
+        s_recon.active = s_recon.left = true;
+        daemon_log(LOG_LEVEL_INFO, "Reconnect fix: already on");
+        return;
+    }
+    if (rc != 0 || !recon_build(&req, &s_recon_code, &s_recon_sites)) {
+        daemon_log(LOG_LEVEL_WARN, "Reconnect fix not started: %s, nothing was changed", rc != 0 ? "kernel code not recognised" : "no room for the new code");
+        if (!automatic) daemon_notify("OneFamily: reconnect test not started, see the log");
+        return;
+    }
+    if (!ext_write_marker(RECON_PENDING_FILE)) {
+        daemon_sys_unlink(RECON_PENDING_FILE);
+        daemon_log(LOG_LEVEL_WARN, "Reconnect fix: crash guard not writable, nothing was changed");
+        return;
+    }
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops
+    rc = daemon_syscall(SYS_KEXEC, (long)write_reconnect_pieces, (long)&s_recon_code, 0);
+    if (rc == 0) {
+        rc = daemon_syscall(SYS_KEXEC, (long)write_reconnect_pieces, (long)&s_recon_sites, 0);
+        if (rc != 0) { // nothing uses the new code yet
+            recon_swap(&s_recon_code);
+            daemon_syscall(SYS_KEXEC, (long)write_reconnect_pieces, (long)&s_recon_code, 0);
+        }
+    }
+    if (rc == 0) {
+        s_recon.active = true;
+        s_recon.pending = true;
+        s_recon.guard_us = ext_marker_exists(RECON_OK_FILE) ? daemon_sys_time_us() : 0;
+    } else {
+        daemon_sys_unlink(RECON_PENDING_FILE);
+    }
+    daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "Reconnect fix: %s (rc=%ld, pieces=%u)", rc == 0 ? "on" : "FAILED", rc, s_recon_code.count);
+    if (!automatic) daemon_notify(rc == 0 ? "OneFamily: reconnect test on until the PS4 restarts" : "OneFamily: reconnect test failed");
+}
+
+static void reconnect_fix_restore(void) {
+    s_recon.tried = false; // it comes back when Bluetooth starts again
+    if (s_recon.active && !s_recon.left) {
+        recon_swap(&s_recon_sites);
+        long rc = daemon_syscall(SYS_KEXEC, (long)write_reconnect_pieces, (long)&s_recon_sites, 0);
+        if (rc == 0) {
+            daemon_sys_usleep(50000); // the kernel may still be inside the new code
+            recon_swap(&s_recon_code);
+            rc = daemon_syscall(SYS_KEXEC, (long)write_reconnect_pieces, (long)&s_recon_code, 0);
+        }
+        daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "Reconnect fix: off, kernel code restored (rc=%ld)", rc);
+    }
+    if (s_recon.pending) daemon_sys_unlink(RECON_PENDING_FILE);
+    s_recon.active = s_recon.left = s_recon.pending = s_recon.first = false;
+    s_recon.guard_us = 0;
+}
+
+// A DualSense sends its first report: for a few seconds the role switch can stop the reports
+static void reconnect_fix_connected(BtDevice *dev, uint64_t now_us) {
+    if (!s_recon.active) return;
+    dev->pause_until_us = now_us + RECON_PAUSE_US;
+    if (s_recon.pending && !s_recon.guard_us) {
+        s_recon.guard_us = now_us;
+        s_recon.first = true;
+    }
+}
+
+// Buttons and sticks must not stay as they were at the start of the pause
+static bool reconnect_fix_pause(const BtDevice *dev, uint64_t now_us) {
+    return now_us < dev->pause_until_us && now_us > dev->last_input_time && now_us - dev->last_input_time > RECON_QUIET_US;
+}
+
+// Where it was measured (12.50, 14.02) and where the kernel was read (9.00)
+static bool reconnect_fix_automatic(void) {
+    return s_current_fw_bcd == 0x0900 || s_current_fw_bcd == 0x1250 || s_current_fw_bcd == 0x1402;
+}
+
+static void reconnect_fix_poll(uint64_t now_us) {
+    static bool s_checked = false;
+    static uint64_t s_next_check_us = 0;
+    if (s_recon.pending && s_recon.guard_us && now_us - s_recon.guard_us >= RECON_GUARD_US) {
+        if (s_recon.first) ext_write_marker(RECON_OK_FILE);
+        daemon_sys_unlink(RECON_PENDING_FILE);
+        s_recon.pending = s_recon.first = false;
+        s_recon.guard_us = 0;
+    }
+    if (!s_checked) {
+        s_checked = true;
+        s_recon.skip = ext_marker_exists(RECON_PENDING_FILE);
+        if (s_recon.skip) {
+            daemon_sys_unlink(RECON_PENDING_FILE);
+            daemon_sys_unlink(RECON_OK_FILE);
+            daemon_log(LOG_LEVEL_WARN, "Reconnect fix: not confirmed before the console stopped, off until the next start");
+        }
+    }
+    if (reconnect_fix_automatic()) {
+        if (!g_daemon_config.dualsense_reconnect_fix) {
+            if (s_recon.active) reconnect_fix_restore();
+            s_recon.tried = false;
+        } else if (!s_recon.skip && !s_recon.active && !s_recon.tried) {
+            s_recon.tried = true;
+            reconnect_fix_start(true);
+        }
+        return;
+    }
+    if (s_recon.active) return;
+    if (s_recon.again) {
+        s_recon.again = false;
+        reconnect_fix_start(false);
+        return;
+    }
+    if (now_us < s_next_check_us) return;
+    s_next_check_us = now_us + 2000000ULL;
+    if (!ext_marker_exists(RECON_REQUEST_FILE)) return;
+    // Removed before anything else, so a crash can never repeat the test at the next start
+    daemon_sys_unlink(RECON_REQUEST_FILE);
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L);
+    if (ext_marker_exists(RECON_REQUEST_FILE)) {
+        s_next_check_us = ~0ULL;
+        daemon_log(LOG_LEVEL_WARN, "Reconnect test: cannot delete %s, not started", RECON_REQUEST_FILE);
+        return;
+    }
+    if (s_current_fw_bcd < 0x0900) {
+        daemon_log(LOG_LEVEL_WARN, "Reconnect test: only for FW 9.00 and later");
+        return;
+    }
+    reconnect_fix_start(false);
 }
 
 // Counts "controller ready" (0x1A) in each connection: one when it works, two when the controller goes silent

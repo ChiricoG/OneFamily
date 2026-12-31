@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.3.1-blueviolet?style=for-the-badge" alt="Version v1.3.1"/>
+  <img src="https://img.shields.io/badge/Version-v1.3.2-blueviolet?style=for-the-badge" alt="Version v1.3.2"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -121,7 +121,7 @@ It has two parts:
 | **PS2 adapter for two controllers** | USB | Yes | — | `0810:0001`, see below |
 | **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later |
 
-The original DualShock 4 is left to the PS4, which already supports it.
+The original DualShock 4 is left to the PS4, which already supports it. You can charge it from the PS4 while you play with another controller.
 
 **Not supported today**
 - DualSense over USB: the cable only charges it.
@@ -200,7 +200,8 @@ The app writes its settings to `/data/onefamily/onefamily.ini`. These are only i
 | `mode` | User of the controllers: `auto` (default), `merge` (always the first user), `secondary` (second user) |
 | `multi_usb` | `1` (default) for up to 4 USB controllers, `0` for one |
 | `disable_speaker` | `1` turns off the speaker of USB PS4 controllers. Default `0` |
-| `dualsense_pairing_fix` | `1` (default) for a DualSense that works right after pairing, on firmware 9.00 and 14.02. `0` turns the fix off |
+| `dualsense_pairing_fix` | `1` (default) for a DualSense that works right after pairing, on firmware 9.00, 12.50 and 14.02. `0` turns the fix off |
+| `dualsense_reconnect_fix` | `1` (default) for a paired DualSense that connects again without pairing, on firmware 9.00, 12.50 and 14.02. `0` turns the fix off |
 
 Every controller can also have its own file, `/data/onefamily/controllers/<VID>_<PID>.ini`. The Buttons page of the app writes it. For controllers that are not generic it has one line per changed button, for example `l3 = touchpad` or `share = none`.
 
@@ -221,10 +222,13 @@ Open the Companion App: if OneFamily is not running, it shows what is missing. T
 Sometimes the controller connects and then sends nothing ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#125](https://github.com/ChiricoG/OneFamily/issues/125)).
 
 **Right after pairing:**
-- **Firmware 9.00 and 14.02:** fixed since v1.3.1 (9.00 since v1.3.0), nothing to do.
+- **Firmware 9.00, 12.50 and 14.02:** fixed, nothing to do. 12.50 since v1.3.2, 14.02 since v1.3.1, 9.00 since v1.3.0.
 - **Other firmwares:** the fix is still a test. While OneFamily is running, create the empty file `/data/onefamily/pairing.test` by FTP and wait for the message, then remove the DualSense from the Bluetooth devices and pair it again. It lasts until the PS4 restarts. It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
 
-**When it reconnects:** this can be a separate problem, not solved yet. Hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.
+**When it reconnects:** this happens mostly with the newer model, CFI-ZCT2W (the number is on the back of the controller).
+- **Firmware 9.00, 12.50 and 14.02:** since v1.3.2 OneFamily changes the moment in which the PS4 takes control of the connection. In a test on 12.50 the controller then reconnected 20 times out of 20, before 10 out of 24 ([#120](https://github.com/ChiricoG/OneFamily/issues/120)). It is also confirmed on 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152)). Buttons can pause for about half a second right after it connects.
+- **Other firmwares:** the same change is still a test. While OneFamily is running, create the empty file `/data/onefamily/reconnect.test` by FTP and wait for the message, then turn the DualSense off and on. It lasts until the PS4 restarts. It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
+- **Without it:** hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.
 
 ### DualSense stays in Safe Mode even when Extended is saved
 
@@ -333,7 +337,7 @@ Donations are optional and go to the maintainer, [ChiricoG](https://github.com/C
 - **[Diram1x](https://github.com/Diramix)**: **Special thanks** for the pioneering research on PS4 Bluetooth allowlist patching and DualSense wireless HID communication, which inspired and served as the technical foundation for OneFamily's native Bluetooth DualSense integration.
 - **[pedrond654](https://github.com/pedrond654)**: PS2 adapter support for two controllers.
 - **[MaCHeaMaRoBi](https://github.com/MaCHeaMaRoBi)**: DualSense speaker audio, and the analysis of the pairing problem on firmware 9.00.
-- **[ezecernadas](https://github.com/ezecernadas)**: found where the pairing problem happens in the kernel.
+- **[ezecernadas](https://github.com/ezecernadas)**: found where the pairing problem happens in the kernel, and the cause and the solution of the reconnection problem.
 - **[GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK)** (MIT): used by the game audio plugin.
 - **[ItsJokerZz](https://github.com/ItsJokerZz)**: cause and first fix of the freeze under nexHEN.
 - **[IceBorz](https://github.com/IceBorz)** and **[olvlid007](https://github.com/olvlid007)**: many console tests of the DualSense connection.

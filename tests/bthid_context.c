@@ -50,7 +50,7 @@ int vpad_get_assigned_slot_num(int s) { return 1; }
 int32_t vpad_get_slot_user_id(int s) { (void)s; return -1; }
 int daemon_sys_load_prx(const char *n, int *h) { (void)n; (void)h; return -1; }
 int daemon_kernel_load_start_module(const char *p, int *h) { (void)p; (void)h; return -1; }
-void vpad_reactivate_slot(int s) {}
+int daemon_sys_usleep(uint32_t us) { return 0; }
 int vpad_slot_open_dev(VPadSource s, uint64_t k, int *slot) { return -1; }
 int vpad_send_data_slot(int s, const OrbisPadData *d) { return 0; }
 void vpad_slot_close(int s) {}

@@ -2,6 +2,24 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [v1.3.2] - Official Release (2026-12-31)
+
+> The DualSense reconnects without being paired again, and an original DualShock 4 is no longer disturbed. Only fixes: the new functions of the v1.4.0 betas are not included.
+>
+> Checked with simulated controllers. The reconnection was confirmed on a console with the same code in v1.4.0-beta2. The two DualShock 4 fixes are not confirmed on a console yet.
+
+### Fixed
+- **DualSense That Does Not Reconnect ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#152](https://github.com/ChiricoG/OneFamily/issues/152))**: When a paired DualSense connects, the PS4 takes control of the connection at once, and the model CFI-ZCT2W often goes silent. Now this happens after the controller is ready. @ezecernadas found the cause and the solution.
+  - **Where**: On by default on FW 9.00, 12.50 and 14.02. On 14.02 @IceBorz confirmed it, also after a restart of the PS4. On 12.50 @ezecernadas measured 20 reconnections out of 20 with the same solution, before 10 out of 24. On 9.00 it was only checked against the kernel code.
+  - **Other firmwares from 9.00 on**: Still a test. Create the empty file `/data/onefamily/reconnect.test` while OneFamily is running. It lasts until the PS4 restarts.
+  - **Only the DualSense**: Every other controller, also the original DualShock 4, connects as before.
+  - **Pause**: Reports can stop for about half a second right after the connection. OneFamily releases buttons and sticks in that time.
+  - **Safety**: The kernel is changed in memory only if every place is recognised, and put back when OneFamily closes. If the console stops before a DualSense has worked for 30 seconds, the next start goes without it. `dualsense_reconnect_fix = 0` in `/data/onefamily/onefamily.ini` turns it off.
+- **Buttons Ignored After a Reconnection ([#120](https://github.com/ChiricoG/OneFamily/issues/120))**: OneFamily announced the virtual controller a second time when the DualSense came back within 10 minutes, and the PS4 could ignore its buttons. This is no longer done. There may be another cause (thanks to @ezecernadas).
+- **DualSense Right After Pairing on FW 12.50 ([#120](https://github.com/ChiricoG/OneFamily/issues/120))**: The fix of v1.3.0 is now on by default there too. `dualsense_pairing_fix = 0` turns it off.
+- **DualShock 4 Taken While It Charges ([#157](https://github.com/ChiricoG/OneFamily/issues/157))**: OneFamily took some original DualShock 4 (`054C:05C4`, manufacturer "Sony Interactive Entertainment") for a copy when they were connected by USB. The controller left and came back about every 16 seconds, with a message each time. Now a controller with a Sony name and the audio interfaces of a DualShock 4 is always left to the PS4. Copies without these interfaces, or with another name, work as before (report and logs by @ItsJokerZz).
+- **DualShock 4 That Stops When a DualSense Joins ([#157](https://github.com/ChiricoG/OneFamily/issues/157))**: With an original DualShock 4 as player 1, another controller that connected could stop its input until it was turned off and on. OneFamily made a request to the PS4 that can act on the other controllers too. Now it leaves it out when another controller is connected, also an original one. The question "Who is using this controller?" can then appear only after a button is pressed (report by @ItsJokerZz).
+
 ## [v1.3.1] - Official Release (2026-12-30)
 
 > Fixes for the first reports on v1.3.0. Checked with simulated controllers only, not on a console.
