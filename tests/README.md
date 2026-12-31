@@ -95,6 +95,8 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 `reconnect_fix.c` checks the reconnection fix of Issue #120 in the same way: only the padding between functions and four places change, everything comes back, any other code is refused, and the crash guard stays until a DualSense has worked. It does not run the new code. Build it like `pairing_test.c`.
 
+`vpad_connection.c` checks the virtual pads next to other controllers (Issues #152 and #157): `scePadSetConnection` is used only for a lone pad. It includes `daemon/src/vpad.c` and needs no other file.
+
 ## Bluetooth Low Energy controllers host test (Issue #154)
 
 `ble_search.c` runs the search and the connection with a simulated `/dev/bt` that has the commands, events and errors of FW 9.00.

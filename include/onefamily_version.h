@@ -9,10 +9,10 @@
 #define ONEFAMILY_VERSION_MAJOR     1
 #define ONEFAMILY_VERSION_MINOR     4
 #define ONEFAMILY_VERSION_PATCH     0
-#define ONEFAMILY_VERSION_RAW       "1.4.0-beta1"
-#define ONEFAMILY_VERSION_STRING    "v1.4.0-beta1"
+#define ONEFAMILY_VERSION_RAW       "1.4.0-beta2"
+#define ONEFAMILY_VERSION_STRING    "v1.4.0-beta2"
 #define ONEFAMILY_VERSION_SFO       "01.40"
 #define ONEFAMILY_VERSION_TITLE     "Bluetooth Controllers, Mouse & Keyboard, Extra Buttons"
-#define ONEFAMILY_VERSION_FULL      "v1.4.0-beta1 (Bluetooth Controllers, Mouse & Keyboard, Extra Buttons)"
+#define ONEFAMILY_VERSION_FULL      "v1.4.0-beta2 (Bluetooth Controllers, Mouse & Keyboard, Extra Buttons)"
 
 #endif // ONEFAMILY_VERSION_H

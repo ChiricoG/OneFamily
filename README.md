@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.4.0--beta1-blueviolet?style=for-the-badge" alt="Version v1.4.0-beta1"/>
+  <img src="https://img.shields.io/badge/Version-v1.4.0--beta2-blueviolet?style=for-the-badge" alt="Version v1.4.0-beta2"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -60,7 +60,7 @@
 | <img src="assets/screenshots/10_controllers.jpg" alt="List of the connected controllers"/> | <img src="assets/screenshots/06_buttons.jpg" alt="Buttons of an Xbox controller"/> |
 
 > [!NOTE]
-> **This is v1.4.0-beta1, a test version.** The functions marked **New** are complete, but most of them were checked only with simulated controllers, not on a real PS4. If one does not work, please open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App. The latest stable version is on the [Releases](../../releases/latest) page.
+> **This is v1.4.0-beta2, a test version.** The functions marked **New** are complete, but most of them were checked only with simulated controllers, not on a real PS4. If one does not work, please open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App. The latest stable version is on the [Releases](../../releases/latest) page.
 
 ---
 
@@ -448,7 +448,7 @@ Sometimes the controller connects and then sends nothing ([#120](https://github.
 - **Other firmwares:** the fix is still a test. While OneFamily is running, create the empty file `/data/onefamily/pairing.test` by FTP and wait for the message, then remove the DualSense from the Bluetooth devices and pair it again. It lasts until the PS4 restarts. It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
 
 **When it reconnects:** this happens mostly with the newer model, CFI-ZCT2W (the number is on the back of the controller).
-- **Firmware 9.00 and 12.50:** the next version changes the moment in which the PS4 takes control of the connection. In a test on 12.50 the controller then reconnected 20 times out of 20, before 10 out of 24 ([#120](https://github.com/ChiricoG/OneFamily/issues/120)). Buttons can pause for about half a second right after it connects.
+- **Firmware 9.00 and 12.50:** since v1.4.0 OneFamily changes the moment in which the PS4 takes control of the connection. In a test on 12.50 the controller then reconnected 20 times out of 20, before 10 out of 24 ([#120](https://github.com/ChiricoG/OneFamily/issues/120)). Buttons can pause for about half a second right after it connects.
 - **Other firmwares:** the same change is still a test. While OneFamily is running, create the empty file `/data/onefamily/reconnect.test` by FTP and wait for the message, then turn the DualSense off and on. It lasts until the PS4 restarts. It changes the Bluetooth code of the kernel in memory and could freeze the PS4, so close your games first.
 - **Without it:** hold **PS** for about 10 seconds until the lightbar turns off, do not touch the controller for 6 minutes, then press **PS** once. In a test on firmware 14.02 this worked at the first attempt ([#152](https://github.com/ChiricoG/OneFamily/issues/152)), while quick retries failed for about five minutes. USB controllers are not affected.
 

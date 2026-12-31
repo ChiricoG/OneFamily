@@ -2,7 +2,11 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
-## [Unreleased]
+## [v1.4.0-beta2] - Pre-release (2026-12-31)
+
+> The DualSense reconnects without being paired again, a second controller does not stop an original DualShock 4, and Xbox controllers vibrate as they should.
+>
+> This is a beta: these changes were checked with simulated controllers and, for the reconnection, by running the kernel code of FW 9.00 in an emulator. They still need a test on a real console.
 
 ### Fixed
 - **DualSense That Does Not Reconnect ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#152](https://github.com/ChiricoG/OneFamily/issues/152))**: When a paired DualSense connects, the PS4 takes control of the connection at once, and the model CFI-ZCT2W often goes silent. Now this happens after the controller is ready. @ezecernadas found the cause and the solution: on FW 12.50 it reconnected 20 times out of 20, before 10 out of 24.
@@ -11,6 +15,7 @@ All notable changes to the OneFamily project are documented in this file.
   - **Pause**: Reports can stop for about half a second right after the connection. OneFamily releases buttons and sticks in that time.
   - **Safety**: The kernel is changed in memory only if every place is recognised, and put back when OneFamily closes. If the console stops before a DualSense has worked for 30 seconds, the next start goes without it. `dualsense_reconnect_fix = 0` in `onefamily.ini` turns it off.
 - **Buttons Ignored After a Reconnection ([#120](https://github.com/ChiricoG/OneFamily/issues/120))**: With one controller, off and on again within 10 minutes, the PS4 could ignore its buttons. OneFamily announced the virtual controller a second time; now it does not (thanks to @ezecernadas).
+- **DualShock 4 That Stops When a DualSense Joins ([#157](https://github.com/ChiricoG/OneFamily/issues/157))**: With an original DualShock 4 as player 1, connecting another controller could stop its input until it was turned off and on. OneFamily made a request to the PS4 that can act on the other controllers too. Now it leaves it out when another controller is connected, also an original one. The question "Who is using this controller?" can then appear only after a button is pressed (report by @ItsJokerZz).
 - **Vibration of Xbox Controllers by Bluetooth**: Xbox Series, Elite 2 and newer Xbox One controllers got the vibration values one byte too late, so it was wrong or missing. Buttons and sticks were not affected, and neither was the older Xbox One S. Found in the kernel of FW 9.00, not yet tried on a console.
 
 ### Changed
