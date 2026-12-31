@@ -13,6 +13,7 @@ All notable changes to the OneFamily project are documented in this file.
 - **Firmware Below 9.00**: OneFamily compares the Bluetooth code of the kernel with the one of the two fixes and writes the result in the log ("Fixes check"). It only reads, and changes nothing.
 
 ### Fixed
+- **Report**: The section "Crash guards" now lists every function that OneFamily turned off after a crash. Some were missing.
 - **Pairing Fix After Loading OneFamily Again**: On firmwares other than 9.00, 12.50 and 14.02, a fix left on by a payload that did not close cleanly is now recognised.
 
 ## [v1.3.2] - Official Release (2026-12-31)

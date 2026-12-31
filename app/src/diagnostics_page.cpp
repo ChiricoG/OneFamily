@@ -514,8 +514,12 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const Hea
         add_section(out, std::string("GoldHEN ") + GOLDHEN[i], text);
     }
 
-    static const char* const MARKERS[] = { "extended.off", "bt_edge.pending", "bt_edge.blocked", "pairing.pending", "reconnect.pending", "ble_search.pending",
-                                            "bt_nintendo.blocked", "bt_xbox.blocked", "bt_xbox_le.pending", "bt_xbox_le.blocked" };
+    static const char* const MARKERS[] = {
+        "bluetooth.pending", "bluetooth.retry", "bluetooth.blocked", "pairing.pending", "pairing.retry", "pairing.blocked",
+        "reconnect.pending", "reconnect.retry", "reconnect.blocked", "extended.pending", "extended.blocked", "extended.off",
+        "bt_edge.pending", "bt_edge.blocked", "bt_nintendo.pending", "bt_nintendo.blocked", "bt_xbox.pending", "bt_xbox.blocked",
+        "bt_xbox_le.pending", "bt_xbox_le.blocked", "ble_search.pending"
+    };
     std::string markers;
     for (size_t i = 0; i < sizeof(MARKERS) / sizeof(MARKERS[0]); i++) if (read_data(MARKERS[i], text, 1)) markers += std::string(MARKERS[i]) + "\n";
     if (!markers.empty()) add_section(out, "Crash guards", markers);
