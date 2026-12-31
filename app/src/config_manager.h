@@ -25,6 +25,8 @@ struct AppConfig {
     int dualsense_edge;    // 1 = the DualSense Edge can connect by Bluetooth
     int multi_usb;           // 1 = Up to 4 USB controllers, 0 = First one only (INI-only)
 
+    int language;            // index of I18n::LANGUAGES, 0 = the language of the PS4 (only for this app)
+
     // [DualSense]
     int ds_bt_mode;         // 0=Safe Mode (10-byte Report 0x01), 1=Extended Mode (78-byte Report 0x31)
     int ds_lightbar_mode;   // 0=Game Sync, 1=Static Color, 2=Battery, 3=Off
@@ -60,6 +62,7 @@ struct AppConfig {
         more_bluetooth = 0;    // Off
         dualsense_edge = 0;    // Off
         multi_usb = 1;           // Enabled
+        language = 0;
         ds_bt_mode = 1;          // Extended Mode (78-byte Report 0x31)
         ds_lightbar_mode = 0;
         ds_lightbar_color = 0;

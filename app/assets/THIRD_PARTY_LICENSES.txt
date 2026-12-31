@@ -50,7 +50,11 @@ Font (font_semibold.ttf): Montserrat SemiBold
 
 Copyright 2024 The Montserrat.Git Project Authors (https://github.com/JulietaUla/Montserrat.git)
 
-This Font Software is licensed under the SIL Open Font License, Version 1.1.
+Fonts (font_cjk.ttf, font_cjk_semibold.ttf): Noto Sans TC, only the characters that the app needs
+
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+
+These fonts are licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 https://openfontlicense.org
 

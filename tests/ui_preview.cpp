@@ -11,6 +11,7 @@
 #include "diagnostics_page.cpp"
 #include "connect_page.cpp"
 #undef private
+#include "i18n.h"
 #include "ui.h"
 
 std::string g_root;
@@ -26,6 +27,8 @@ std::string PkgUpdater::get_status_message() const { return m_statusMessage; }
 
 void ControllersPage::close_page() {}
 
+int32_t sceSystemServiceParamGetInt(int32_t, int32_t*) { return -1; }
+
 // The console around the Diagnostics page
 static long long s_uptime = -1;
 void HealthCheck::start() {}
@@ -39,13 +42,22 @@ bool Installer::isGamepadHelperOn() { return false; }
 uint32_t Installer::firmware() { return 0; }
 
 // Text boxes of the current screen, recorded through -Wl,--wrap of Scene2D::DrawText
-struct Box { std::string text; int x0, y0, x1, y1; };
+struct Box { std::string text; int x0, y0, x1, y1, size; };
 static std::vector<Box> s_boxes;
 extern "C" void __real__ZN7Scene2D8DrawTextEPcP11FT_FaceRec_ii5ColorS3_(Scene2D*, char*, FT_Face, int, int, Color, Color);
 extern "C" void __wrap__ZN7Scene2D8DrawTextEPcP11FT_FaceRec_ii5ColorS3_(Scene2D* s, char* txt, FT_Face face, int x, int y, Color bg, Color fg) {
     int size = face->size->metrics.y_ppem;
-    if (txt[0]) s_boxes.push_back(Box{ txt, x, y - size * 7 / 10, x + s->GetTextWidth(txt, face), y + size / 5 });
+    if (txt[0]) s_boxes.push_back(Box{ txt, x, y - size * 7 / 10, x + s->GetTextWidth(txt, face), y + size / 5, size });
     __real__ZN7Scene2D8DrawTextEPcP11FT_FaceRec_ii5ColorS3_(s, txt, face, x, y, bg, fg);
+}
+
+// The cards of the current screen, recorded in the same way
+struct Card { int x0, y0, x1, y1; };
+static std::vector<Card> s_cards;
+extern "C" void __real__ZN7Scene2D13DrawRectangleEiiii5Color(Scene2D*, int, int, int, int, Color);
+extern "C" void __wrap__ZN7Scene2D13DrawRectangleEiiii5Color(Scene2D* s, int x, int y, int w, int h, Color color) {
+    if (w > 200 && h > 100 && h < 900) s_cards.push_back(Card{ x, y, x + w, y + h });
+    __real__ZN7Scene2D13DrawRectangleEiiii5Color(s, x, y, w, h, color);
 }
 
 static int s_problems = 0;
@@ -54,13 +66,11 @@ static std::string s_out;
 static void finish(Scene2D* scene, const char* name) {
     // A dialog covers the page: only its own texts count, from the title on
     if (strncmp(name, "dialog_", 7) == 0) {
-        size_t title = 0;
-        while (title < s_boxes.size() && s_boxes[title].text.compare(0, 9, "Press the") != 0 && s_boxes[title].text.compare(0, 8, "Keep the") != 0 &&
-               s_boxes[title].text.compare(0, 8, "Turn on ") != 0 &&
-               s_boxes[title].text.compare(0, 9, "Which but") != 0 && s_boxes[title].text.compare(0, 9, "Push the ") != 0 &&
-               s_boxes[title].text.compare(0, 8, "Now push") != 0 && s_boxes[title].text.compare(0, 8, "Try the ") != 0) title++;
+        size_t title = 0; // the big text in the middle
+        while (title < s_boxes.size() && (s_boxes[title].size != 36 || s_boxes[title].y0 < 300)) title++;
         assert(title < s_boxes.size());
         s_boxes.erase(s_boxes.begin(), s_boxes.begin() + title);
+        if (!s_cards.empty()) s_cards.erase(s_cards.begin(), s_cards.end() - 1);
     }
     for (size_t i = 0; i < s_boxes.size(); i++) {
         const Box& a = s_boxes[i];
@@ -77,15 +87,22 @@ static void finish(Scene2D* scene, const char* name) {
             printf("%s: too many lines: \"%s\"\n", name, a.text.c_str());
             s_problems++;
         }
+        for (const Card& c : s_cards) {
+            if (a.x0 < c.x1 && c.x0 < a.x1 && a.y0 < c.y1 + 4 && c.y1 - 4 < a.y1) {
+                printf("%s: leaves its card: \"%s\"\n", name, a.text.c_str());
+                s_problems++;
+            }
+        }
         for (size_t j = i + 1; j < s_boxes.size(); j++) {
             const Box& b = s_boxes[j];
-            if (a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1) {
+            if (a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 + 4 && b.y0 < a.y1 + 4) {
                 printf("%s: overlap: \"%s\" / \"%s\"\n", name, a.text.c_str(), b.text.c_str());
                 s_problems++;
             }
         }
     }
     s_boxes.clear();
+    s_cards.clear();
     FILE* f = fopen((s_out + "/" + name + ".ppm").c_str(), "wb");
     assert(f);
     fprintf(f, "P6\n1920 1080\n255\n");
@@ -102,6 +119,8 @@ static HealthReport running() { HealthReport r; r.state = HEALTH_RUNNING; return
 
 int main(int argc, char** argv) {
     s_out = argc > 1 ? argv[1] : ".";
+    if (argc > 2) I18n::use(argv[2]); // "it", "de"...
+    assert(argc < 3 || I18n::current() == argv[2]);
     Scene2D* scene = new Scene2D(1920, 1080, 4);
     assert(scene->Init(0x2000000, 2));
     scene->SetActiveFrameBuffer(0);

@@ -1,0 +1,2795 @@
+# Traditional Chinese translation of the OneFamily Companion App.
+# msgid is the English text of the app: do not change it. msgstr is what the screen shows.
+# Keep %s, %d and the other values. If their order changes, write %1$s, %2$d... for all of them.
+# Short texts are best: tests/README.md tells how to see every page in this language.
+msgid ""
+msgstr ""
+"Language: zh_Hant\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Test mode is on"
+msgstr "測試模式已開啟"
+
+msgid "Test mode is off"
+msgstr "測試模式已關閉"
+
+msgid "Hold R3 for 1 second to leave"
+msgstr "按住 R3 1 秒即可離開"
+
+msgid "Settings"
+msgstr "設定"
+
+msgid "Input Tester"
+msgstr "輸入測試"
+
+msgid "Controllers"
+msgstr "控制器"
+
+msgid "Diagnostics"
+msgstr "診斷"
+
+msgid "Restart needed"
+msgstr "需要重新啟動"
+
+msgid "Not running"
+msgstr "未執行"
+
+msgid "See Diagnostics"
+msgstr "請看「診斷」"
+
+msgid "Update available"
+msgstr "有可用更新"
+
+msgid "Settings saved"
+msgstr "設定已儲存"
+
+msgid "For all controllers. Changes are saved and applied at once."
+msgstr "適用於所有控制器。變更會立即儲存並生效。"
+
+msgid "Stick Deadzone"
+msgstr "搖桿死區"
+
+msgid "Ignores small stick movements. Raise it if a stick drifts."
+msgstr "忽略搖桿的微小移動。搖桿會飄移時請調高。"
+
+msgid "Trigger Sensitivity"
+msgstr "扳機靈敏度"
+
+msgid "How far a trigger must be pulled to count as pressed."
+msgstr "扳機要按多深才算按下。"
+
+msgid "Swap Bumpers & Triggers"
+msgstr "互換肩鍵與扳機"
+
+msgid "LB and RB act as triggers, LT and RT as bumpers."
+msgstr "LB 和 RB 當作扳機，LT 和 RT 當作肩鍵。"
+
+msgid "Controller Vibration"
+msgstr "控制器震動"
+
+msgid "Rumble in games."
+msgstr "遊戲中的震動。"
+
+msgid "Switch Controller Layout"
+msgstr "Switch 控制器按鍵配置"
+
+msgid "By position (bottom button = Cross) or by letter (A = Circle, B = Cross)."
+msgstr "依位置（下方按鍵 = 叉）或依字母（A = 圈，B = 叉）。"
+
+msgid "More Bluetooth Controllers"
+msgstr "更多藍牙控制器"
+
+msgid "Xbox Series, Xbox One and Elite 2. The first time: Controllers > Connect by Bluetooth."
+msgstr "Xbox Series、Xbox One 和 Elite 2。第一次使用：控制器 > 用藍牙連接。"
+
+msgid "Xbox One S with older software. For newer ones choose Xbox Series."
+msgstr "使用舊版軟體的 Xbox One S。較新的請選 Xbox Series。"
+
+msgid "Buttons and sticks only. Choose it if a controller stops answering."
+msgstr "只有按鍵和搖桿。控制器沒有回應時請選這個。"
+
+msgid "Switch Pro and Joy-Con. Hold the sync button, then pair it in the PS4 settings."
+msgstr "Switch Pro 和 Joy-Con。按住同步鍵，再到 PS4 設定中配對。"
+
+msgid "One brand at a time, together with the DualSense."
+msgstr "一次只能用一個品牌，可與 DualSense 同時使用。"
+
+msgid "Pair it in the PS4 settings: Devices > Bluetooth Devices. It works like a DualSense."
+msgstr "在 PS4 設定中配對：周邊機器 > Bluetooth周邊機器。使用方式和 DualSense 相同。"
+
+msgid "Turn it on to connect this model by Bluetooth. Other controllers do not change."
+msgstr "開啟後可用藍牙連接這個型號。其他控制器不受影響。"
+
+msgid "System Notifications"
+msgstr "系統通知"
+
+msgid "Pop-up messages when a controller connects or disconnects."
+msgstr "控制器連接或中斷時顯示訊息。"
+
+msgid "Back / View Button"
+msgstr "Back / View 鍵"
+
+msgid "What the Xbox View / Back or the Switch Minus button does."
+msgstr "Xbox 的 View / Back 鍵或 Switch 減號鍵的功能。"
+
+msgid "Touchpad Combo Button"
+msgstr "觸控板組合鍵"
+
+msgid "Hold it with a direction for touchpad clicks. With Deferred, Share alone still works."
+msgstr "按住它再加方向，即可按觸控板。選擇延遲時，單獨按 Share 仍然有效。"
+
+msgid "Language"
+msgstr "語言"
+
+msgid "Language of this app. Automatic follows the PS4."
+msgstr "此應用程式的語言。「自動」會跟隨 PS4。"
+
+msgid "Tabs"
+msgstr "分頁"
+
+msgid "Change"
+msgstr "變更"
+
+msgid "Save"
+msgstr "儲存"
+
+msgid "Exit"
+msgstr "離開"
+
+msgid "Settings file"
+msgstr "設定檔"
+
+msgid "Pressed"
+msgstr "按下"
+
+msgid "Released"
+msgstr "放開"
+
+msgid "Stick"
+msgstr "搖桿"
+
+msgid "At rest"
+msgstr "靜止"
+
+msgid "Moving"
+msgstr "移動中"
+
+msgid "Deadzone"
+msgstr "死區"
+
+msgid "Press anything: no button controls the app now."
+msgstr "請隨意按：現在沒有按鍵會控制此應用程式。"
+
+msgid "Live sticks and triggers. Test mode is for the buttons."
+msgstr "即時顯示搖桿和扳機。測試模式用來測試按鍵。"
+
+msgid "Press R3 to test every button"
+msgstr "按 R3 測試每個按鍵"
+
+msgid "Player %d"
+msgstr "玩家 %d"
+
+msgid "Connected"
+msgstr "已連接"
+
+msgid "Empty"
+msgstr "空"
+
+msgid "No controller for Player %d"
+msgstr "玩家 %d 沒有控制器"
+
+msgid "Connect a controller by USB, or a DualSense over Bluetooth."
+msgstr "請用 USB 連接控制器，或用藍牙連接 DualSense。"
+
+msgid "Press Left or Right on the D-pad to switch to another connected player."
+msgstr "按方向鍵左或右，切換到其他已連接的玩家。"
+
+msgid "Hold to leave test mode"
+msgstr "按住即可離開測試模式"
+
+msgid "Waiting for the controller"
+msgstr "等待控制器"
+
+msgid "Player"
+msgstr "玩家"
+
+msgid "Waiting for a controller"
+msgstr "等待控制器"
+
+msgid "Left Stick"
+msgstr "左搖桿"
+
+msgid "Right Stick"
+msgstr "右搖桿"
+
+msgid "Buttons"
+msgstr "按鍵"
+
+msgid "Press R3 to test"
+msgstr "按 R3 測試"
+
+msgid "Left Trigger (LT / L2)"
+msgstr "左扳機（LT / L2）"
+
+msgid "Right Trigger (RT / R2)"
+msgstr "右扳機（RT / R2）"
+
+msgid "Vibration Test"
+msgstr "震動測試"
+
+msgid "Left motor (strong)"
+msgstr "左馬達（強）"
+
+msgid "Right motor (light)"
+msgstr "右馬達（弱）"
+
+msgid "Both motors"
+msgstr "兩個馬達"
+
+msgid "Try both motors for 3 seconds"
+msgstr "測試兩個馬達 3 秒"
+
+msgid "Not in test mode"
+msgstr "不在測試模式"
+
+msgid "Wait for the drift check"
+msgstr "請等待飄移檢查完成"
+
+msgid "Now: %s"
+msgstr "現在：%s"
+
+msgid "Left (strong), right (light), then both together."
+msgstr "先左（強），再右（弱），最後兩個一起。"
+
+msgid "Stick Drift Check"
+msgstr "搖桿飄移檢查"
+
+msgid "Do not touch the sticks. Drift so far: %d"
+msgstr "請勿觸碰搖桿。目前飄移：%d"
+
+msgid "Drift: %d. Suggested deadzone: %s"
+msgstr "飄移：%d。建議死區：%s"
+
+msgid "Leave the test mode to use it"
+msgstr "離開測試模式後即可套用"
+
+msgid "Use and save this deadzone"
+msgstr "使用並儲存這個死區"
+
+msgid "Measure the sticks at rest for 3 seconds"
+msgstr "測量靜止的搖桿 3 秒"
+
+msgid "Finds the smallest deadzone that hides the drift."
+msgstr "找出能隱藏飄移的最小死區。"
+
+msgid "Test mode: only PS and Share still open the PS4 menus"
+msgstr "測試模式：只有 PS 和 Share 仍會開啟 PS4 選單"
+
+msgid "Test mode"
+msgstr "測試模式"
+
+msgid "Vibration"
+msgstr "震動"
+
+msgid "Restart"
+msgstr "重新開始"
+
+msgid "Drift"
+msgstr "飄移"
+
+msgid "Apply"
+msgstr "套用"
+
+msgid "Live values from the PS4"
+msgstr "來自 PS4 的即時數值"
+
+msgid "Battery unknown"
+msgstr "電量不明"
+
+msgid "Battery %d%%, charging"
+msgstr "電量 %d%%，充電中"
+
+msgid "Battery %d%%"
+msgstr "電量 %d%%"
+
+msgid "No player yet"
+msgstr "尚無玩家"
+
+msgid "Default settings"
+msgstr "預設設定"
+
+msgid "Default buttons"
+msgstr "預設按鍵"
+
+msgid "%d change"
+msgstr "%d 項變更"
+
+msgid "%d changes"
+msgstr "%d 項變更"
+
+msgid "%d button changed"
+msgstr "已變更 %d 個按鍵"
+
+msgid "%d buttons changed"
+msgstr "已變更 %d 個按鍵"
+
+msgid "Default"
+msgstr "預設"
+
+msgid "1 changed"
+msgstr "已變更 1 個"
+
+msgid "%d changed"
+msgstr "已變更 %d 個"
+
+msgid "Choose a controller to change its buttons or settings."
+msgstr "選擇控制器，變更它的按鍵或設定。"
+
+msgid "Not free"
+msgstr "無法使用"
+
+msgid "Free"
+msgstr "可用"
+
+msgid "The mouse and the keyboard use this place."
+msgstr "滑鼠和鍵盤使用這個位置。"
+
+msgid "Connect a controller by USB, or a DualSense by Bluetooth."
+msgstr "請用 USB 連接控制器，或用藍牙連接 DualSense。"
+
+msgid "PS4 controller"
+msgstr "PS4 控制器"
+
+msgid "Working"
+msgstr "運作中"
+
+msgid "Your changes are on in games"
+msgstr "你的變更在遊戲中生效"
+
+msgid "Used by the PS4 without OneFamily"
+msgstr "由 PS4 使用，不經過 OneFamily"
+
+msgid "Connected, but it sends nothing"
+msgstr "已連接，但沒有傳送任何資料"
+
+msgid "Hold Cross on a pad to start"
+msgstr "按住控制器的叉鍵開始"
+
+msgid "Choose how to hold it"
+msgstr "選擇握持方式"
+
+msgid "Press a button to check it"
+msgstr "按任一按鍵檢查"
+
+msgid "Waiting for a free player"
+msgstr "等待可用的玩家位置"
+
+msgid "Working in Safe mode"
+msgstr "以安全模式運作中"
+
+msgid "Mouse and keyboard connected"
+msgstr "滑鼠和鍵盤已連接"
+
+msgid "Only a keyboard connected"
+msgstr "只連接了鍵盤"
+
+msgid "Only a mouse connected"
+msgstr "只連接了滑鼠"
+
+msgid "Not connected"
+msgstr "未連接"
+
+msgid "Connect by Bluetooth"
+msgstr "用藍牙連接"
+
+msgid "Xbox Series, Xbox One and Elite 2"
+msgstr "Xbox Series、Xbox One 和 Elite 2"
+
+msgid "Mouse and keyboard"
+msgstr "滑鼠和鍵盤"
+
+msgid "Off"
+msgstr "關閉"
+
+msgid "Paused"
+msgstr "已暫停"
+
+msgid "Press a key"
+msgstr "請按任一鍵"
+
+msgid "Not working"
+msgstr "無法運作"
+
+msgid "Starting"
+msgstr "啟動中"
+
+msgid "On"
+msgstr "開啟"
+
+msgid "Choose"
+msgstr "選擇"
+
+msgid "Xbox controllers"
+msgstr "Xbox 控制器"
+
+msgid "For Xbox Series, and for Xbox One and Elite 2 with current software. Next to the DualSense and to the controllers by USB."
+msgstr "適用於 Xbox Series，以及使用最新軟體的 Xbox One 和 Elite 2。可與 DualSense 和 USB 控制器同時使用。"
+
+msgid "Connect one"
+msgstr "連接控制器"
+
+msgid "Only the first time"
+msgstr "只需第一次"
+
+msgid "Other controllers"
+msgstr "其他控制器"
+
+msgid "In the PS4: Settings > Devices > Bluetooth Devices."
+msgstr "在 PS4 上：設定 > 周邊機器 > Bluetooth周邊機器。"
+
+msgid "Switch Pro, Joy-Con, first Xbox One S"
+msgstr "Switch Pro、Joy-Con、初代 Xbox One S"
+
+msgid "First choose the brand in Settings > More Bluetooth Controllers of this app, then connect it in the PS4 in the same way."
+msgstr "先在此應用程式的「設定 > 更多藍牙控制器」選擇品牌，再用同樣方式在 PS4 上連接。"
+
+msgid "Open"
+msgstr "開啟"
+
+msgid "Use as a controller"
+msgstr "當作控制器使用"
+
+msgid "None"
+msgstr "無"
+
+msgid "Keys"
+msgstr "按鍵"
+
+msgid "Mouse speed"
+msgstr "滑鼠速度"
+
+msgid "What you can do"
+msgstr "可以做的事"
+
+msgid "Open the settings"
+msgstr "開啟設定"
+
+msgid "Open and turn it on"
+msgstr "打開並啟用"
+
+msgid "Keys, mouse speed, try the aim"
+msgstr "按鍵、滑鼠速度、瞄準測試"
+
+msgid "Mouse and keyboard together are one player, as a DualShock 4, in games and in the PS4 menus."
+msgstr "滑鼠和鍵盤合起來是一位玩家，在遊戲和 PS4 選單中就像一個 DualShock 4。"
+
+msgid "By USB, also with one wireless receiver for both."
+msgstr "使用 USB，兩者共用一個無線接收器也可以。"
+
+msgid "No controller"
+msgstr "沒有控制器"
+
+msgid "The controllers that OneFamily uses are shown here as soon as you connect them."
+msgstr "OneFamily 使用的控制器連接後會立即顯示在這裡。"
+
+msgid "OneFamily is not running, so it cannot use any controller. The Info page says what to do."
+msgstr "OneFamily 未執行，所以無法使用任何控制器。「資訊」頁面會說明該怎麼做。"
+
+msgid "Changes in games"
+msgstr "遊戲中的變更"
+
+msgid "Buttons, all users"
+msgstr "按鍵，所有使用者"
+
+msgid "Users with own settings"
+msgstr "有個別設定的使用者"
+
+msgid "Change buttons"
+msgstr "變更按鍵"
+
+msgid "Move a button, or turn it off"
+msgstr "移動或關閉某個按鍵"
+
+msgid "DualShock 4 settings"
+msgstr "DualShock 4 設定"
+
+msgid "Deadzones and vibration"
+msgstr "死區和震動"
+
+msgid "Only for games. On the home screen and in the menus the controller stays as it is."
+msgstr "只適用於遊戲。在主畫面和選單中，控制器維持原樣。"
+
+msgid "Connection"
+msgstr "連接"
+
+msgid "Controller ID"
+msgstr "控制器 ID"
+
+msgid "If it has motors"
+msgstr "如果有馬達"
+
+msgid "Available"
+msgstr "可用"
+
+msgid "Not available"
+msgstr "無法使用"
+
+msgid "Motion"
+msgstr "動作感應"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "Extended"
+msgstr "擴充"
+
+msgid "Safe"
+msgstr "安全"
+
+msgid "Choose what every button does"
+msgstr "選擇每個按鍵的功能"
+
+msgid "Find controller"
+msgstr "尋找控制器"
+
+msgid "It vibrates for a moment"
+msgstr "它會震動一下"
+
+msgid "DualSense settings"
+msgstr "DualSense 設定"
+
+msgid "Lights, triggers, Bluetooth mode"
+msgstr "燈光、扳機、藍牙模式"
+
+msgid "Find"
+msgstr "尋找"
+
+msgid "No controller connected"
+msgstr "沒有連接控制器"
+
+msgid "%d controller connected"
+msgstr "已連接 %d 個控制器"
+
+msgid "%d controllers connected"
+msgstr "已連接 %d 個控制器"
+
+msgid "Up to 4 at the same time"
+msgstr "最多可同時使用 4 個"
+
+msgid "How do you hold it?"
+msgstr "你要怎麼握？"
+
+msgid "As on the Nintendo Switch, two buttons choose it:"
+msgstr "和 Nintendo Switch 一樣，用兩個按鍵選擇："
+
+msgid "Left and right Joy-Con together, as one controller."
+msgstr "左右 Joy-Con 一起，當作一個控制器。"
+
+msgid "One Joy-Con sideways, for one player."
+msgstr "一個 Joy-Con 橫握，給一位玩家用。"
+
+msgid "The PS4 asks who uses the controller only after this choice."
+msgstr "選擇之後，PS4 才會詢問誰要使用控制器。"
+
+msgid "It sends nothing"
+msgstr "沒有傳送任何資料"
+
+msgid "No buttons yet"
+msgstr "尚未收到按鍵"
+
+msgid "The PS4 and the DualSense are connected, but no buttons arrive."
+msgstr "PS4 和 DualSense 已連接，但沒有收到按鍵。"
+
+msgid "Press a button on the DualSense. If nothing changes here:"
+msgstr "請按 DualSense 上的任一按鍵。如果這裡沒有變化："
+
+msgid "Hold PS on the DualSense for 10 seconds, until its light turns off."
+msgstr "按住 DualSense 的 PS 鍵 10 秒，直到燈光熄滅。"
+
+msgid "Do not touch it for 6 minutes."
+msgstr "6 分鐘內不要碰它。"
+
+msgid "Press PS once."
+msgstr "按一下 PS 鍵。"
+
+msgid "Known problem, not solved yet. Your settings are not the cause."
+msgstr "這是已知問題，尚未解決。和你的設定無關。"
+
+msgid "For the original PS4 controllers, only in games."
+msgstr "適用於原廠 PS4 控制器，只在遊戲中有效。"
+
+msgid "For every controller of this model."
+msgstr "適用於此型號的所有控制器。"
+
+msgid "Press R3 to try the buttons"
+msgstr "按 R3 測試按鍵"
+
+msgid "Used by the PS4"
+msgstr "由 PS4 使用"
+
+msgid "Extra button"
+msgstr "額外按鍵"
+
+msgid "Extra buttons"
+msgstr "額外按鍵"
+
+msgid "They do this in addition to the buttons above."
+msgstr "除了上面的按鍵之外，它們還會做這些。"
+
+msgid "Sticks"
+msgstr "搖桿"
+
+msgid "For a stick that moves the wrong way."
+msgstr "用於移動方向錯誤的搖桿。"
+
+msgid "Changed"
+msgstr "已變更"
+
+msgid "Press the buttons of the controller to see what they do"
+msgstr "按控制器的按鍵，看看它們的功能"
+
+msgid "Assign"
+msgstr "指定"
+
+msgid "Defaults"
+msgstr "預設值"
+
+msgid "Undo"
+msgstr "復原"
+
+msgid "Save and go back"
+msgstr "儲存並返回"
+
+msgid "Back"
+msgstr "返回"
+
+msgid "Set the stick"
+msgstr "設定搖桿"
+
+msgid "Press Cross to set it"
+msgstr "按叉鍵進行設定"
+
+msgid "Then push the stick two times"
+msgstr "然後推搖桿兩次"
+
+msgid "Left and right to choose"
+msgstr "按左右選擇"
+
+msgid "Press Cross to assign"
+msgstr "按叉鍵指定"
+
+msgid "Or Cross, then the button to copy"
+msgstr "或按叉鍵，再按要複製的按鍵"
+
+msgid "Then press the button you want"
+msgstr "然後按你想要的按鍵"
+
+msgid "Try the left stick"
+msgstr "測試左搖桿"
+
+msgid "Try the right stick"
+msgstr "測試右搖桿"
+
+msgid "Now push it to the right"
+msgstr "現在向右推"
+
+msgid "Push the left stick up"
+msgstr "把左搖桿往上推"
+
+msgid "Push the right stick up"
+msgstr "把右搖桿往上推"
+
+msgid "The dot must follow your finger."
+msgstr "圓點必須跟著你的手指移動。"
+
+msgid "Step %d of 2. All the way, then let it go."
+msgstr "步驟 %d / 2。推到底，然後放開。"
+
+msgid "Old setting in %d second"
+msgstr "%d 秒後還原設定"
+
+msgid "Old setting in %d seconds"
+msgstr "%d 秒後還原設定"
+
+msgid "Closes in %d second, nothing changes"
+msgstr "%d 秒後關閉，不會有任何變更"
+
+msgid "Closes in %d seconds, nothing changes"
+msgstr "%d 秒後關閉，不會有任何變更"
+
+msgid "Keep"
+msgstr "保留"
+
+msgid "Old setting"
+msgstr "還原設定"
+
+msgid "Use the controller of Player %d. It does not control the app now."
+msgstr "請使用玩家 %d 的控制器。它現在不會控制此應用程式。"
+
+msgid "Press the key for %s"
+msgstr "請按要用於 %s 的鍵"
+
+msgid "A key, a mouse button or the wheel. It does not control the app."
+msgstr "鍵盤按鍵、滑鼠按鍵或滾輪皆可。不會控制此應用程式。"
+
+msgid "Cancel, on a controller"
+msgstr "取消（用控制器）"
+
+msgid "Turn on mouse and keyboard?"
+msgstr "要開啟滑鼠和鍵盤嗎？"
+
+msgid "They become a controller, and the PS4 cannot use them to type."
+msgstr "它們會變成控制器，PS4 就不能用它們打字。"
+
+msgid "To type again: turn this off, then plug them in again."
+msgstr "要再次打字：關閉此功能，然後重新插上。"
+
+msgid "Leave it off for games with their own mouse support."
+msgstr "本身支援滑鼠的遊戲，請保持關閉。"
+
+msgid "Turn on"
+msgstr "開啟"
+
+msgid "Not now"
+msgstr "現在不要"
+
+msgid "Which button should %s copy?"
+msgstr "%s 要複製哪個按鍵？"
+
+msgid "Press the button for %s"
+msgstr "請按要用於 %s 的按鍵"
+
+msgid "Only this press is read, it does not control the app."
+msgstr "只會讀取這一次按下，不會控制此應用程式。"
+
+msgid "Use the controller of Player %d. Only this press is read, it does not control the app."
+msgstr "請使用玩家 %d 的控制器。只會讀取這一次按下，不會控制此應用程式。"
+
+msgid "Turn on the changes in games?"
+msgstr "要開啟遊戲中的變更嗎？"
+
+msgid "OneFamily adds a small GoldHEN plugin that starts with every game."
+msgstr "OneFamily 會加入一個小型 GoldHEN 外掛，隨每個遊戲啟動。"
+
+msgid "Restart the game that is open now to use it."
+msgstr "請重新啟動目前開啟的遊戲，即可使用。"
+
+msgid "If a game does not start any more, turn it off here."
+msgstr "如果遊戲無法啟動，請在這裡關閉。"
+
+msgid "Keep the new buttons?"
+msgstr "要保留新的按鍵嗎？"
+
+msgid "They are already active. Without an answer the old ones come back,"
+msgstr "新按鍵已經生效。沒有回答就會恢復舊的，"
+
+msgid "so a wrong choice cannot lock you out."
+msgstr "所以選錯也不會讓你無法操作。"
+
+msgid "Old buttons in %d second"
+msgstr "%d 秒後恢復舊按鍵"
+
+msgid "Old buttons in %d seconds"
+msgstr "%d 秒後恢復舊按鍵"
+
+msgid "Old buttons"
+msgstr "恢復舊按鍵"
+
+msgid "As in the game"
+msgstr "與遊戲相同"
+
+msgid "Changes in Games"
+msgstr "遊戲中的變更"
+
+msgid "Restart the game after you change this."
+msgstr "變更後請重新啟動遊戲。"
+
+msgid "User"
+msgstr "使用者"
+
+msgid "Every PS4 user without own settings."
+msgstr "沒有個別設定的所有 PS4 使用者。"
+
+msgid "This user has own settings."
+msgstr "這位使用者有個別設定。"
+
+msgid "Same as All users until a change."
+msgstr "變更之前與「所有使用者」相同。"
+
+msgid "Move them, or turn off a broken one."
+msgstr "移動按鍵，或關閉故障的按鍵。"
+
+msgid "Left Stick Deadzone"
+msgstr "左搖桿死區"
+
+msgid "Raise it if the left stick drifts."
+msgstr "左搖桿會飄移時請調高。"
+
+msgid "Right Stick Deadzone"
+msgstr "右搖桿死區"
+
+msgid "Raise it if the right stick drifts."
+msgstr "右搖桿會飄移時請調高。"
+
+msgid "L2 Deadzone"
+msgstr "L2 死區"
+
+msgid "Ignores the first part of the trigger."
+msgstr "忽略扳機最前面的一段。"
+
+msgid "R2 Deadzone"
+msgstr "R2 死區"
+
+msgid "Raise it if R2 is pressed by itself."
+msgstr "R2 會自己按下時請調高。"
+
+msgid "Vibration Strength"
+msgstr "震動強度"
+
+msgid "Less vibration also saves battery."
+msgstr "震動越弱，電池越持久。"
+
+msgid "Weak"
+msgstr "弱"
+
+msgid "Medium"
+msgstr "中"
+
+msgid "Full"
+msgstr "最強"
+
+msgid "Where it works"
+msgstr "適用範圍"
+
+msgid "Games"
+msgstr "遊戲"
+
+msgid "All the settings of this page"
+msgstr "此頁面的所有設定"
+
+msgid "Home screen and menus"
+msgstr "主畫面和選單"
+
+msgid "The PS4 reads the controller there"
+msgstr "那裡由 PS4 讀取控制器"
+
+msgid "They have their own settings"
+msgstr "它們有自己的設定"
+
+msgid "Another plugin is on"
+msgstr "另一個外掛已開啟"
+
+msgid "gamepad_helper changes the same buttons. Use only one of the two."
+msgstr "gamepad_helper 會變更相同的按鍵。兩者只能用一個。"
+
+msgid "Remove its line from /data/GoldHEN/plugins.ini, or turn the changes off here."
+msgstr "請從 /data/GoldHEN/plugins.ini 刪除它那一行，或在這裡關閉變更。"
+
+msgid "New games use these settings. Restart a game that is already open."
+msgstr "新開的遊戲會使用這些設定。已開啟的遊戲請重新啟動。"
+
+msgid "Games read the controller directly. Turn it on to use your settings."
+msgstr "遊戲會直接讀取控制器。開啟後才會使用你的設定。"
+
+msgid "Plugins must be on in the GoldHEN settings. If a game does not start, turn this off."
+msgstr "必須在 GoldHEN 設定中開啟外掛。如果遊戲無法啟動，請關閉此功能。"
+
+msgid "Same as All users"
+msgstr "與所有使用者相同"
+
+msgid "On in games"
+msgstr "在遊戲中開啟"
+
+msgid "Settings follow the PS4 user, not the controller"
+msgstr "設定跟隨 PS4 使用者，而不是控制器"
+
+msgid "Low"
+msgstr "低"
+
+msgid "High"
+msgstr "高"
+
+msgid "Together they are one DualShock 4, in games and in menus."
+msgstr "合起來就是一個 DualShock 4，遊戲和選單皆可用。"
+
+msgid "Press R3 to try the aim"
+msgstr "按 R3 測試瞄準"
+
+msgid "Use as a Controller"
+msgstr "當作控制器使用"
+
+msgid "The PS4 stops using them to type."
+msgstr "PS4 不再用它們打字。"
+
+msgid "What every key and mouse button does."
+msgstr "每個鍵盤和滑鼠按鍵的功能。"
+
+msgid "Mouse Speed"
+msgstr "滑鼠速度"
+
+msgid "How far the camera turns."
+msgstr "鏡頭轉動的幅度。"
+
+msgid "Speed While Aiming"
+msgstr "瞄準時的速度"
+
+msgid "Used while L2 is pressed."
+msgstr "按住 L2 時使用。"
+
+msgid "Up and Down"
+msgstr "上下方向"
+
+msgid "Which way the mouse moves the camera."
+msgstr "滑鼠移動鏡頭的方向。"
+
+msgid "Inverted"
+msgstr "反轉"
+
+msgid "Normal"
+msgstr "一般"
+
+msgid "Deadzone of the Game"
+msgstr "遊戲的死區"
+
+msgid "Raise it if slow movements do nothing."
+msgstr "慢慢移動沒有反應時請調高。"
+
+msgid "Smoothing"
+msgstr "平滑化"
+
+msgid "Softer, but later. Low suits 30 fps."
+msgstr "更平順，但較慢。30 fps 適合選低。"
+
+msgid "Aim Key (L2)"
+msgstr "瞄準鍵（L2）"
+
+msgid "Hold it, or press it once."
+msgstr "按住，或按一下。"
+
+msgid "Press once"
+msgstr "按一下"
+
+msgid "Hold"
+msgstr "按住"
+
+msgid "Try the aim"
+msgstr "瞄準測試"
+
+msgid "%d hit"
+msgstr "命中 %d 次"
+
+msgid "%d hits"
+msgstr "命中 %d 次"
+
+msgid "Aim at the blue circle and press the key of R2."
+msgstr "瞄準藍色圓圈，按下 R2 對應的鍵。"
+
+msgid "Set the speed until this feels right."
+msgstr "調整速度，直到覺得順手。"
+
+msgid "Every game turns at its own speed."
+msgstr "每個遊戲的轉動速度都不同。"
+
+msgid "On, Player %d"
+msgstr "開啟，玩家 %d"
+
+msgid "Ready"
+msgstr "準備就緒"
+
+msgid "Waiting"
+msgstr "等待中"
+
+msgid "They are connected, but the PS4 uses them. Turn this on to play with them."
+msgstr "它們已連接，但由 PS4 使用。開啟此功能即可用來玩遊戲。"
+
+msgid "Connect a mouse and a keyboard by USB, then turn this on."
+msgstr "請用 USB 連接滑鼠和鍵盤，再開啟此功能。"
+
+msgid "Nothing they do reaches the game. Press %s to go on."
+msgstr "目前的操作不會傳到遊戲。按 %s 繼續。"
+
+msgid "Nothing they do reaches the game."
+msgstr "目前的操作不會傳到遊戲。"
+
+msgid "Press a key or click to join. The PS4 asks who uses this controller."
+msgstr "按任一鍵或點一下即可加入。PS4 會詢問誰要使用這個控制器。"
+
+msgid "The PS4 does not release them. Unplug them, then plug them in again."
+msgstr "PS4 沒有釋放它們。請拔下後重新插上。"
+
+msgid "This takes a few seconds."
+msgstr "這需要幾秒鐘。"
+
+msgid "Connect a mouse and a keyboard by USB."
+msgstr "請用 USB 連接滑鼠和鍵盤。"
+
+msgid "Driving mode: forward is R2, back is L2. %s leaves it."
+msgstr "駕駛模式：前進是 R2，後退是 L2。按 %s 離開。"
+
+msgid "Driving mode: forward is R2, back is L2."
+msgstr "駕駛模式：前進是 R2，後退是 L2。"
+
+msgid "Only the keyboard is connected."
+msgstr "只連接了鍵盤。"
+
+msgid "Only the mouse is connected."
+msgstr "只連接了滑鼠。"
+
+msgid "%s pauses them at any time."
+msgstr "按 %s 可隨時暫停。"
+
+msgid "Mouse and keyboard work."
+msgstr "滑鼠和鍵盤運作正常。"
+
+msgid "To type on the PS4 again: turn this off, then plug them in again."
+msgstr "要再次在 PS4 上打字：關閉此功能，然後重新插上。"
+
+msgid "Mouse, keyboard and controllers do not control the app"
+msgstr "滑鼠、鍵盤和控制器都不會控制此應用程式"
+
+msgid "Changes are saved at once"
+msgstr "變更會立即儲存"
+
+msgid "You do not need to restart the game"
+msgstr "不需要重新啟動遊戲"
+
+msgid "One key or mouse button for every action."
+msgstr "每個動作對應一個鍵盤或滑鼠按鍵。"
+
+msgid "Press R3 to try the keys"
+msgstr "按 R3 測試按鍵"
+
+msgid "Default keys"
+msgstr "預設按鍵"
+
+msgid "%d key changed"
+msgstr "已變更 %d 個按鍵"
+
+msgid "%d keys changed"
+msgstr "已變更 %d 個按鍵"
+
+msgid "The mouse moves the right stick. Side buttons and the wheel can be used too."
+msgstr "滑鼠控制右搖桿。側鍵和滾輪也可以使用。"
+
+msgid "Press the keys to see what they do"
+msgstr "按下按鍵，看看它們的功能"
+
+msgid "No key"
+msgstr "沒有按鍵"
+
+msgid "Then press the key you want"
+msgstr "然後按你想要的鍵"
+
+msgid "Changes are saved and sent to the controller at once."
+msgstr "變更會立即儲存並傳送到控制器。"
+
+msgid "Lightbar Mode"
+msgstr "燈條模式"
+
+msgid "What the lightbar shows while you play."
+msgstr "遊玩時燈條顯示的內容。"
+
+msgid "Lightbar Color"
+msgstr "燈條顏色"
+
+msgid "Used when the mode is Static Color."
+msgstr "模式為「固定顏色」時使用。"
+
+msgid "LED Brightness"
+msgstr "LED 亮度"
+
+msgid "Lightbar and player lights."
+msgstr "燈條和玩家指示燈。"
+
+msgid "Vibration is off in Settings."
+msgstr "震動已在「設定」中關閉。"
+
+msgid "Needs Extended mode."
+msgstr "需要擴充模式。"
+
+msgid "Lower it if it is too strong."
+msgstr "太強時請調低。"
+
+msgid "Strong"
+msgstr "強"
+
+msgid "Adaptive Triggers"
+msgstr "自適應扳機"
+
+msgid "Resistance or vibration of the triggers."
+msgstr "扳機的阻力或震動。"
+
+msgid "Trigger Effect Target"
+msgstr "扳機效果對象"
+
+msgid "Which triggers use the effect."
+msgstr "哪些扳機使用效果。"
+
+msgid "Player Lights"
+msgstr "玩家指示燈"
+
+msgid "White lights below the touchpad."
+msgstr "觸控板下方的白色燈。"
+
+msgid "Game Audio"
+msgstr "遊戲音效"
+
+msgid "Only on PS4 firmware 9.00."
+msgstr "只適用於 PS4 韌體 9.00。"
+
+msgid "Controller sounds of games. FW 9.00."
+msgstr "控制器播放的遊戲音效。韌體 9.00。"
+
+msgid "Speaker Volume"
+msgstr "喇叭音量"
+
+msgid "Volume of Game Audio."
+msgstr "遊戲音效的音量。"
+
+msgid "Used when Game Audio is on."
+msgstr "開啟遊戲音效時使用。"
+
+msgid "Muted"
+msgstr "靜音"
+
+msgid "Mute Button"
+msgstr "靜音鍵"
+
+msgid "Other actions are in Buttons."
+msgstr "其他動作在「按鍵」中。"
+
+msgid "Bluetooth Mode"
+msgstr "藍牙模式"
+
+msgid "With vibration, motion and triggers."
+msgstr "有震動、動作感應和扳機效果。"
+
+msgid "Buttons and sticks only."
+msgstr "只有按鍵和搖桿。"
+
+msgid "Extended mode"
+msgstr "擴充模式"
+
+msgid "Safe mode"
+msgstr "安全模式"
+
+msgid "Extended mode needs firmware 9.00 or later."
+msgstr "擴充模式需要韌體 9.00 或更新版本。"
+
+msgid "Off: no buttons arrived with Extended mode on this PS4."
+msgstr "關閉：在這台 PS4 上，擴充模式沒有收到按鍵。"
+
+msgid "The PS4 does not accept Extended mode for this controller."
+msgstr "PS4 不接受這個控制器使用擴充模式。"
+
+msgid "Extended mode is off, or the controller is still connecting."
+msgstr "擴充模式已關閉，或控制器仍在連接。"
+
+msgid "Bluetooth reports"
+msgstr "藍牙報告"
+
+msgid "Motion and touchpad"
+msgstr "動作感應和觸控板"
+
+msgid "Adaptive triggers"
+msgstr "自適應扳機"
+
+msgid "PS4 firmware"
+msgstr "PS4 韌體"
+
+msgid "Connection details"
+msgstr "連接詳細資料"
+
+msgid "Try"
+msgstr "測試"
+
+msgid "Mute"
+msgstr "靜音"
+
+msgid "%d DualSense connected"
+msgstr "已連接 %d 個 DualSense"
+
+msgid "DualSense connected"
+msgstr "DualSense 已連接"
+
+msgid "The settings apply to every DualSense"
+msgstr "設定適用於每一個 DualSense"
+
+msgid "What works, what does not, and a file for your bug report."
+msgstr "哪些正常、哪些不正常，以及用來回報問題的檔案。"
+
+msgid "What to do"
+msgstr "該怎麼做"
+
+msgid "Report ready, %d KB"
+msgstr "報告已完成，%d KB"
+
+msgid "Copy it to your PC by FTP and attach it to an issue on github.com/ChiricoG/OneFamily."
+msgstr "請用 FTP 複製到電腦，並附加到 github.com/ChiricoG/OneFamily 的 issue。"
+
+msgid "Add your GoldHEN version: the app cannot read it."
+msgstr "請註明你的 GoldHEN 版本：此應用程式無法讀取。"
+
+msgid "Report for a bug"
+msgstr "問題報告"
+
+msgid "One file with these checks, your settings, the buttons you changed and the logs."
+msgstr "一個檔案，包含這些檢查、你的設定、變更過的按鍵和記錄。"
+
+msgid "PS4 user names and Bluetooth addresses are hidden."
+msgstr "PS4 使用者名稱和藍牙位址會被隱藏。"
+
+msgid "Create the report"
+msgstr "建立報告"
+
+msgid "Report"
+msgstr "報告"
+
+msgid "Log"
+msgstr "記錄"
+
+msgid "Check again"
+msgstr "重新檢查"
+
+msgid "%d thing to look at"
+msgstr "有 %d 項需要注意"
+
+msgid "%d things to look at"
+msgstr "有 %d 項需要注意"
+
+msgid "No problems found"
+msgstr "沒有發現問題"
+
+msgid "Choose it to see what to do"
+msgstr "選擇它，看看該怎麼做"
+
+msgid "OneFamily works as it should"
+msgstr "OneFamily 運作正常"
+
+msgid "If it happens again, create a report with Square and open an issue on github.com/ChiricoG/OneFamily."
+msgstr "如果再次發生，請按方塊鍵建立報告，並到 github.com/ChiricoG/OneFamily 開 issue。"
+
+msgid "It stopped."
+msgstr "已停止。"
+
+msgid "OneFamily could not get this PS4 ready. If the PS4 stopped before, turn More Bluetooth Controllers off and on in Settings."
+msgstr "OneFamily 無法讓這台 PS4 準備就緒。如果 PS4 之前當機過，請在「設定」中把「更多藍牙控制器」關閉再開啟。"
+
+msgid "The Bluetooth of the PS4 was busy. Close the Bluetooth page of the PS4 settings, wait a moment and try again."
+msgstr "PS4 的藍牙正忙。請關閉 PS4 設定的藍牙頁面，稍等一下再試。"
+
+msgid "The controller did not answer. Hold the small button until the Xbox logo blinks fast, keep it near and try again."
+msgstr "控制器沒有回應。按住小按鈕直到 Xbox 標誌快速閃爍，放近一點再試。"
+
+msgid "The pairing did not work. Make the controller blink fast and try again."
+msgstr "配對失敗。請讓控制器快速閃爍，然後再試。"
+
+msgid "This PS4 did not accept the model."
+msgstr "這台 PS4 不接受這個型號。"
+
+msgid "Too many controllers. Turn one off, or remove old ones in the PS4: Settings > Devices > Bluetooth Devices."
+msgstr "控制器太多。請關閉一個，或在 PS4 上移除舊的：設定 > 周邊機器 > Bluetooth周邊機器。"
+
+msgid "It is connected, but no button arrived."
+msgstr "已連接，但沒有收到按鍵。"
+
+msgid "The connection ended. Make the controller blink fast and try again."
+msgstr "連接中斷。請讓控制器快速閃爍，然後再試。"
+
+msgid "It was stopped."
+msgstr "已被停止。"
+
+msgid "OneFamily did not answer. Open Diagnostics and press Square to check it."
+msgstr "OneFamily 沒有回應。請開啟「診斷」並按方塊鍵檢查。"
+
+msgid "Connect a Controller"
+msgstr "連接控制器"
+
+msgid "%s by Bluetooth"
+msgstr "%s 藍牙"
+
+msgid "The PS4 and the controller are paired"
+msgstr "PS4 和控制器進行配對"
+
+msgid "Paired, and the PS4 accepts the model"
+msgstr "已配對，且 PS4 接受此型號"
+
+msgid "Saved"
+msgstr "已儲存"
+
+msgid "To connect again without pairing"
+msgstr "以後連接不必再配對"
+
+msgid "Saving"
+msgstr "儲存中"
+
+msgid "The PS4 remembers it"
+msgstr "PS4 會記住它"
+
+msgid "The PS4 did not save it"
+msgstr "PS4 沒有儲存它"
+
+msgid "The first button arrives"
+msgstr "收到第一個按鍵"
+
+msgid "Press a button on the controller"
+msgstr "請按控制器上的任一按鍵"
+
+msgid "Buttons, sticks and triggers arrive"
+msgstr "按鍵、搖桿和扳機都收得到"
+
+msgid "No button arrived"
+msgstr "沒有收到按鍵"
+
+msgid "%d s"
+msgstr "%d 秒"
+
+msgid "Keep it near the PS4"
+msgstr "請放在 PS4 附近"
+
+msgid "Try it in the Input Tester"
+msgstr "到「輸入測試」試試看"
+
+msgid "Its logo must blink fast"
+msgstr "它的標誌必須快速閃爍"
+
+msgid "It works"
+msgstr "運作正常"
+
+msgid "Stopped at step %d"
+msgstr "停在步驟 %d"
+
+msgid "Connecting"
+msgstr "連接中"
+
+msgid "You can go back and play. The PS4 did not save it: after you turn it off, connect it again from here."
+msgstr "可以返回遊玩了。PS4 沒有儲存它：關閉控制器後，請再從這裡連接。"
+
+msgid "You can go back and play. Next time, press the Xbox button to turn it on."
+msgstr "可以返回遊玩了。下次按 Xbox 鍵即可開啟控制器。"
+
+msgid "Do not turn it off. This takes up to 30 seconds."
+msgstr "請勿關閉控制器。最多需要 30 秒。"
+
+msgid "Try again"
+msgstr "再試一次"
+
+msgid "Done"
+msgstr "完成"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Xbox Series, Xbox One and Elite 2 controllers."
+msgstr "Xbox Series、Xbox One 和 Elite 2 控制器。"
+
+msgid "Searching"
+msgstr "搜尋中"
+
+msgid "No controller found"
+msgstr "找不到控制器"
+
+msgid "Nothing searched yet"
+msgstr "尚未搜尋"
+
+msgid "Strong signal"
+msgstr "訊號強"
+
+msgid "Good signal"
+msgstr "訊號良好"
+
+msgid "Weak signal"
+msgstr "訊號弱"
+
+msgid "Before you start"
+msgstr "開始之前"
+
+msgid "An older controller needs an update: Xbox Accessories app on a PC."
+msgstr "較舊的控制器需要更新：使用電腦上的「Xbox 配件」應用程式。"
+
+msgid "Turn the controller on."
+msgstr "開啟控制器。"
+
+msgid "Hold the small button at the top until the Xbox logo blinks fast."
+msgstr "按住頂部的小按鈕，直到 Xbox 標誌快速閃爍。"
+
+msgid "Searching, %d seconds left"
+msgstr "搜尋中，剩下 %d 秒"
+
+msgid "The controller appears here as soon as the PS4 finds it. Keep it near."
+msgstr "PS4 找到控制器後會立即顯示在這裡。請放近一點。"
+
+msgid "You can connect it now. Save and close your game first."
+msgstr "現在可以連接。請先儲存並關閉遊戲。"
+
+msgid "You can connect it now. %s controllers by Bluetooth stop working then. Save and close your game first."
+msgstr "現在可以連接。之後 %s 的藍牙控制器會停止運作。請先儲存並關閉遊戲。"
+
+msgid "Connect it?"
+msgstr "要連接嗎？"
+
+msgid "Not supported"
+msgstr "不支援"
+
+msgid "Nothing found"
+msgstr "什麼都沒找到"
+
+msgid "Only Xbox controllers can be connected here. Try this one with a cable."
+msgstr "這裡只能連接 Xbox 控制器。這一個請改用連接線。"
+
+msgid "%s controllers by Bluetooth stop working: only one brand at a time can be used next to the DualSense."
+msgstr "%s 的藍牙控制器會停止運作：除了 DualSense，一次只能用一個品牌。"
+
+msgid "It works next to the DualSense and to the controllers by USB."
+msgstr "可與 DualSense 和 USB 控制器同時使用。"
+
+msgid "No controller answered. Make it blink fast, keep it near and try again."
+msgstr "沒有控制器回應。請讓它快速閃爍，放近一點再試。"
+
+msgid "Save and close your game first."
+msgstr "請先儲存並關閉遊戲。"
+
+msgid "%d other Bluetooth device nearby."
+msgstr "附近還有 %d 個藍牙裝置。"
+
+msgid "%d other Bluetooth devices nearby."
+msgstr "附近還有 %d 個藍牙裝置。"
+
+msgid "%d seconds"
+msgstr "%d 秒"
+
+msgid "The PS4 or OneFamily stopped during the last search. You can try again, but it may happen again."
+msgstr "上次搜尋時 PS4 或 OneFamily 停止了。你可以再試，但可能會再次發生。"
+
+msgid "OneFamily shows the controllers nearby, and you choose the one to connect."
+msgstr "OneFamily 會顯示附近的控制器，由你選擇要連接哪一個。"
+
+msgid "Connect"
+msgstr "連接"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Search again"
+msgstr "重新搜尋"
+
+msgid "Search"
+msgstr "搜尋"
+
+msgid "%d controller found"
+msgstr "找到 %d 個控制器"
+
+msgid "%d controllers found"
+msgstr "找到 %d 個控制器"
+
+msgid "Xbox by Bluetooth"
+msgstr "Xbox 藍牙連接"
+
+msgid "Choose one with the D-pad"
+msgstr "用方向鍵選擇"
+
+msgid "What OneFamily wrote, newest at the bottom. Yellow and red lines are problems."
+msgstr "OneFamily 寫下的內容，最新的在最下面。黃色和紅色的行是問題。"
+
+msgid "There is no log yet"
+msgstr "尚無記錄"
+
+msgid "No problems in this log"
+msgstr "這份記錄沒有問題"
+
+msgid "The log is empty"
+msgstr "記錄是空的"
+
+msgid "Scroll"
+msgstr "捲動"
+
+msgid "Page"
+msgstr "頁"
+
+msgid "All lines"
+msgstr "所有行"
+
+msgid "Only problems"
+msgstr "只看問題"
+
+msgid "%d problem"
+msgstr "%d 個問題"
+
+msgid "%d problems"
+msgstr "%d 個問題"
+
+msgid "Support the project"
+msgstr "支持這個專案"
+
+msgid "Scan to make a small donation"
+msgstr "掃描即可小額捐款"
+
+msgid "Optional: it stays free"
+msgstr "自由選擇：永遠免費"
+
+msgid "No more console war - we are a family!"
+msgstr "不再有主機大戰，我們是一家人！"
+
+msgid "Restart the PS4 to use this version"
+msgstr "請重新啟動 PS4 以使用此版本"
+
+msgid "OneFamily is not running"
+msgstr "OneFamily 未執行"
+
+msgid "Press Cross to see what was found and what to do."
+msgstr "按叉鍵查看檢查結果和該怎麼做。"
+
+msgid "Version %s"
+msgstr "版本 %s"
+
+msgid "Developed by ChiricoG and the OneFamily contributors"
+msgstr "由 ChiricoG 和 OneFamily 貢獻者開發"
+
+msgid "Update available: %s"
+msgstr "有可用更新：%s"
+
+msgid "Press Triangle to download it to /data/pkg/onefamily_companion.pkg"
+msgstr "按三角鍵下載到 /data/pkg/onefamily_companion.pkg"
+
+msgid "Then install it with the GoldHEN Package Installer."
+msgstr "然後用 GoldHEN 的 Package Installer 安裝。"
+
+msgid "Downloading the update"
+msgstr "正在下載更新"
+
+msgid "%d%%   (%.1f of %.1f MB)"
+msgstr "%d%%   （%.1f / %.1f MB）"
+
+msgid "Please keep the app open."
+msgstr "請保持此應用程式開啟。"
+
+msgid "Update downloaded"
+msgstr "更新已下載"
+
+msgid "Saved to /data/pkg/onefamily_companion.pkg"
+msgstr "已儲存到 /data/pkg/onefamily_companion.pkg"
+
+msgid "Open PS4 Settings > GoldHEN > Package Installer to install it."
+msgstr "開啟 PS4 設定 > GoldHEN > Package Installer 進行安裝。"
+
+msgid "OneFamily is up to date"
+msgstr "OneFamily 已是最新版本"
+
+msgid "Installed: %s"
+msgstr "已安裝：%s"
+
+msgid "Test versions (pre-releases) are only on github.com/ChiricoG/OneFamily/releases"
+msgstr "測試版（pre-release）只在 github.com/ChiricoG/OneFamily/releases 提供"
+
+msgid "Checking for updates"
+msgstr "正在檢查更新"
+
+msgid "Contacting GitHub"
+msgstr "正在連線到 GitHub"
+
+msgid "Updates"
+msgstr "更新"
+
+msgid "Offline (no internet connection)"
+msgstr "離線（沒有網際網路連線）"
+
+msgid "All versions: github.com/ChiricoG/OneFamily/releases"
+msgstr "所有版本：github.com/ChiricoG/OneFamily/releases"
+
+msgid "Supported controllers"
+msgstr "支援的控制器"
+
+msgid "USB: Xbox One, Series X|S and 360, Switch, PS3, Stadia and most generic gamepads"
+msgstr "USB：Xbox One、Series X|S 和 360、Switch、PS3、Stadia 以及大多數一般控制器"
+
+msgid "Bluetooth: DualSense, and Xbox, Switch Pro or Joy-Con. See the Controllers page"
+msgstr "藍牙：DualSense，以及 Xbox、Switch Pro 或 Joy-Con。請看「控制器」頁面"
+
+msgid "Shortcuts"
+msgstr "快捷操作"
+
+msgid "Share + Up / Left / Right"
+msgstr "Share + 上 / 左 / 右"
+
+msgid "Touchpad click in the middle, on the left or on the right"
+msgstr "按下觸控板的中間、左側或右側"
+
+msgid "Share + Right Stick"
+msgstr "Share + 右搖桿"
+
+msgid "Touchpad swipe"
+msgstr "滑動觸控板"
+
+msgid "Share + Down, or Guide"
+msgstr "Share + 下，或 Guide"
+
+msgid "PS button: tap for the home screen, hold for the quick menu"
+msgstr "PS 鍵：按一下回主畫面，按住開啟快速選單"
+
+msgid "Help"
+msgstr "說明"
+
+msgid "Download update"
+msgstr "下載更新"
+
+msgid "Reinstall payload"
+msgstr "重新安裝 payload"
+
+msgid "Information & help"
+msgstr "資訊與說明"
+
+msgid "Settings: /data/onefamily/onefamily.ini"
+msgstr "設定：/data/onefamily/onefamily.ini"
+
+msgid "Something went wrong"
+msgstr "發生錯誤"
+
+msgid "OneFamily is updated"
+msgstr "OneFamily 已更新"
+
+msgid "OneFamily is installed"
+msgstr "OneFamily 已安裝"
+
+msgid "The new version was not installed. The old one was not changed."
+msgstr "新版本沒有安裝。舊版本沒有變更。"
+
+msgid "OneFamily was not installed."
+msgstr "OneFamily 沒有安裝。"
+
+msgid "OneFamily was copied, but it cannot start by itself yet."
+msgstr "OneFamily 已複製，但還不能自動啟動。"
+
+msgid "Restart the PS4 to use the new version."
+msgstr "請重新啟動 PS4 以使用新版本。"
+
+msgid "Restart the PS4 to start using your controllers."
+msgstr "請重新啟動 PS4，開始使用你的控制器。"
+
+msgid "What was done"
+msgstr "已完成的事項"
+
+msgid "Payload"
+msgstr "Payload"
+
+msgid "Old version replaced with the new one (/data/payloads/onefamily.bin)"
+msgstr "舊版本已換成新版本（/data/payloads/onefamily.bin）"
+
+msgid "Copied to /data/payloads/onefamily.bin"
+msgstr "已複製到 /data/payloads/onefamily.bin"
+
+msgid "Could not be copied to /data/payloads/onefamily.bin"
+msgstr "無法複製到 /data/payloads/onefamily.bin"
+
+msgid "Your settings were kept (/data/onefamily/onefamily.ini)"
+msgstr "你的設定已保留（/data/onefamily/onefamily.ini）"
+
+msgid "Created in /data/onefamily/onefamily.ini"
+msgstr "已建立 /data/onefamily/onefamily.ini"
+
+msgid "The settings file could not be created"
+msgstr "無法建立設定檔"
+
+msgid "Automatic start"
+msgstr "自動啟動"
+
+msgid "Listed in /data/GoldHEN/payloads.ini"
+msgstr "已列在 /data/GoldHEN/payloads.ini"
+
+msgid "Added to /data/GoldHEN/payloads.ini"
+msgstr "已加入 /data/GoldHEN/payloads.ini"
+
+msgid "Could not be added to /data/GoldHEN/payloads.ini"
+msgstr "無法加入 /data/GoldHEN/payloads.ini"
+
+msgid "Game audio"
+msgstr "遊戲音效"
+
+msgid "Plugin copied to /data/GoldHEN/plugins/onefamily_audio_tap.prx"
+msgstr "外掛已複製到 /data/GoldHEN/plugins/onefamily_audio_tap.prx"
+
+msgid "The plugin could not be copied to /data/GoldHEN/plugins"
+msgstr "無法將外掛複製到 /data/GoldHEN/plugins"
+
+msgid "Plugin copied to /data/GoldHEN/plugins/onefamily_dualshock4.prx"
+msgstr "外掛已複製到 /data/GoldHEN/plugins/onefamily_dualshock4.prx"
+
+msgid "Skipped, nothing was changed"
+msgstr "已略過，沒有任何變更"
+
+msgid "Next steps"
+msgstr "後續步驟"
+
+msgid "How to fix it"
+msgstr "如何修正"
+
+msgid "Check that the PS4 has free space: Settings > Storage."
+msgstr "請確認 PS4 有可用空間：設定 > 儲存空間。"
+
+msgid "Close this page and open OneFamily again. It repeats the setup."
+msgstr "關閉此頁面並重新開啟 OneFamily。它會重新進行設定。"
+
+msgid "If it fails again, install the OneFamily PKG again."
+msgstr "如果再次失敗，請重新安裝 OneFamily PKG。"
+
+msgid "Still not working? Write to github.com/ChiricoG/OneFamily/issues"
+msgstr "還是不行？請到 github.com/ChiricoG/OneFamily/issues 留言"
+
+msgid "If it fails again, open /data/GoldHEN/payloads.ini with a file manager or by FTP."
+msgstr "如果再次失敗，請用檔案管理員或 FTP 開啟 /data/GoldHEN/payloads.ini。"
+
+msgid "Add this line below [AutoRun]:  /data/payloads/onefamily.bin = 1"
+msgstr "在 [AutoRun] 下方加入這一行：  /data/payloads/onefamily.bin = 1"
+
+msgid "Turn the PS4 off and on again, then start GoldHEN."
+msgstr "關閉 PS4 再開啟，然後啟動 GoldHEN。"
+
+msgid "Turn the PS4 off and on again."
+msgstr "關閉 PS4 再開啟。"
+
+msgid "Start GoldHEN 2.4b18.10 or newer. Settings > GoldHEN > PayLoader > Enable AutoRun must be on."
+msgstr "啟動 GoldHEN 2.4b18.10 或更新版本。必須開啟 Settings > GoldHEN > PayLoader > Enable AutoRun。"
+
+msgid "OneFamily starts by itself in the background."
+msgstr "OneFamily 會自動在背景啟動。"
+
+msgid "Open this app at any time to change the settings."
+msgstr "隨時可以開啟此應用程式變更設定。"
+
+msgid "Connect your controller by USB or with its wireless adapter, and play."
+msgstr "用 USB 或無線接收器連接控制器，就能開始玩。"
+
+msgid "Close"
+msgstr "關閉"
+
+msgid "Setup complete"
+msgstr "設定完成"
+
+msgid "Setup not complete"
+msgstr "設定未完成"
+
+msgid "One moment"
+msgstr "請稍候"
+
+msgid "Checking if OneFamily is running"
+msgstr "正在檢查 OneFamily 是否執行中"
+
+msgid "Installed (%s)"
+msgstr "已安裝（%s）"
+
+msgid "PS4 restart"
+msgstr "PS4 重新啟動"
+
+msgid "Done after the installation"
+msgstr "安裝後已完成"
+
+msgid "Switched off in /data/GoldHEN/payloads.ini"
+msgstr "在 /data/GoldHEN/payloads.ini 中已關閉"
+
+msgid "Use GoldHEN 2.4b18.10 or newer. Older versions cannot start payloads by themselves."
+msgstr "請使用 GoldHEN 2.4b18.10 或更新版本。較舊的版本無法自動啟動 payload。"
+
+msgid "Turn on Settings > GoldHEN > PayLoader > Enable AutoRun."
+msgstr "請開啟 Settings > GoldHEN > PayLoader > Enable AutoRun。"
+
+msgid "The message \"OneFamily Daemon Active\" shows that it works."
+msgstr "看到訊息 \"OneFamily Daemon Active\" 就表示正常運作。"
+
+msgid "Restart the PS4"
+msgstr "重新啟動 PS4"
+
+msgid "The old version is still running. The new one starts after a restart."
+msgstr "舊版本仍在執行。新版本會在重新啟動後開始。"
+
+msgid "OneFamily is installed. It starts after a restart."
+msgstr "OneFamily 已安裝。重新啟動後就會開始。"
+
+msgid "Waiting for a restart"
+msgstr "等待重新啟動"
+
+msgid "Not yet since the installation"
+msgstr "安裝後尚未重新啟動"
+
+msgid "Starts after the restart"
+msgstr "重新啟動後開始"
+
+msgid "The old version is still running"
+msgstr "舊版本仍在執行"
+
+msgid "%s is still running"
+msgstr "%s 仍在執行"
+
+msgid "OneFamily has stopped"
+msgstr "OneFamily 已停止"
+
+msgid "It started after the last restart, but it does not answer any more."
+msgstr "它在上次重新啟動後曾經啟動，但現在沒有回應。"
+
+msgid "Controllers do not work until it starts again"
+msgstr "在它重新啟動之前，控制器無法運作"
+
+msgid "OneFamily had started after it"
+msgstr "之後 OneFamily 曾經啟動"
+
+msgid "Started, then stopped"
+msgstr "啟動後又停止"
+
+msgid "Before a restart, copy /data/onefamily/onefamily.log to a PC or a USB drive."
+msgstr "重新啟動前，請將 /data/onefamily/onefamily.log 複製到電腦或 USB 隨身碟。"
+
+msgid "If it happens again, open a ticket on github.com/ChiricoG/OneFamily/issues"
+msgstr "如果再次發生，請到 github.com/ChiricoG/OneFamily/issues 開 issue"
+
+msgid "Attach the log and write your PS4 firmware and GoldHEN version."
+msgstr "請附上記錄，並寫明 PS4 韌體和 GoldHEN 版本。"
+
+msgid "GoldHEN did not start it after the last restart."
+msgstr "上次重新啟動後，GoldHEN 沒有啟動它。"
+
+msgid "It must be started by GoldHEN after each restart."
+msgstr "每次重新啟動後，都必須由 GoldHEN 啟動它。"
+
+msgid "Controllers do not work until it starts"
+msgstr "在它啟動之前，控制器無法運作"
+
+msgid "Not started by GoldHEN"
+msgstr "GoldHEN 沒有啟動它"
+
+msgid "Not known. If you have not restarted yet, do it first"
+msgstr "不明。如果還沒重新啟動，請先重新啟動"
+
+msgid "Does not answer"
+msgstr "沒有回應"
+
+msgid "In /data/GoldHEN/payloads.ini write this line below [AutoRun]:  /data/payloads/onefamily.bin = 1"
+msgstr "在 /data/GoldHEN/payloads.ini 的 [AutoRun] 下方寫入這一行：  /data/payloads/onefamily.bin = 1"
+
+msgid "Use GoldHEN 2.4b18.10 or newer, with Settings > GoldHEN > PayLoader > Enable AutoRun on."
+msgstr "請使用 GoldHEN 2.4b18.10 或更新版本，並開啟 Settings > GoldHEN > PayLoader > Enable AutoRun。"
+
+msgid "What was checked"
+msgstr "檢查結果"
+
+msgid "Open the app anyway"
+msgstr "仍要開啟應用程式"
+
+msgid "All users"
+msgstr "所有使用者"
+
+msgid "Settings saved to /data/onefamily/onefamily.ini"
+msgstr "設定已儲存到 /data/onefamily/onefamily.ini"
+
+msgid "Settings saved & active!"
+msgstr "設定已儲存並生效！"
+
+msgid "Turn on Controller Vibration in Settings first"
+msgstr "請先在「設定」中開啟「控制器震動」"
+
+msgid "Deadzone auto-calibrated & saved!"
+msgstr "死區已自動校正並儲存！"
+
+msgid "Download started: onefamily_companion.pkg -> /data/pkg/"
+msgstr "開始下載：onefamily_companion.pkg -> /data/pkg/"
+
+msgid "OneFamily reinstalled to /data/payloads/onefamily.bin"
+msgstr "OneFamily 已重新安裝到 /data/payloads/onefamily.bin"
+
+msgid "Reinstall failed: %s"
+msgstr "重新安裝失敗：%s"
+
+msgid "Update available: %s! Press L1/R1 to visit Info"
+msgstr "有可用更新：%s！按 L1/R1 前往「資訊」"
+
+msgid "Disabled"
+msgstr "已停用"
+
+msgid "Enabled"
+msgstr "已啟用"
+
+msgid "Positional"
+msgstr "依位置"
+
+msgid "By Letter"
+msgstr "依字母"
+
+msgid "Nintendo, Simple"
+msgstr "Nintendo，簡易"
+
+msgid "Touchpad Click"
+msgstr "按下觸控板"
+
+msgid "Share (Deferred)"
+msgstr "Share（延遲）"
+
+msgid "L3 Click"
+msgstr "按下 L3"
+
+msgid "Safe Mode (10-Byte)"
+msgstr "安全（10 位元組）"
+
+msgid "Extended (78-Byte)"
+msgstr "擴充（78 位元組）"
+
+msgid "Game Sync"
+msgstr "與遊戲同步"
+
+msgid "Static Color"
+msgstr "固定顏色"
+
+msgid "Battery Status"
+msgstr "電池狀態"
+
+msgid "PlayStation Blue"
+msgstr "PlayStation 藍"
+
+msgid "Red"
+msgstr "紅色"
+
+msgid "Green"
+msgstr "綠色"
+
+msgid "Purple"
+msgstr "紫色"
+
+msgid "Cyan"
+msgstr "青色"
+
+msgid "White"
+msgstr "白色"
+
+msgid "Standard / Off"
+msgstr "標準 / 關閉"
+
+msgid "Hair Trigger (Click)"
+msgstr "短行程（按下）"
+
+msgid "Continuous Resistance"
+msgstr "持續阻力"
+
+msgid "Vibration / Bow"
+msgstr "震動 / 弓弦"
+
+msgid "End-Stop Resistance"
+msgstr "末端阻力"
+
+msgid "Both (L2 + R2)"
+msgstr "兩者（L2 + R2）"
+
+msgid "R2 Only"
+msgstr "只有 R2"
+
+msgid "L2 Only"
+msgstr "只有 L2"
+
+msgid "Player Slot"
+msgstr "玩家編號"
+
+msgid "All On"
+msgstr "全部開啟"
+
+msgid "Controller disconnected, the old buttons are back"
+msgstr "控制器已中斷，恢復舊按鍵"
+
+msgid "Controller disconnected, the old setting is back"
+msgstr "控制器已中斷，恢復舊設定"
+
+msgid "Controller disconnected, changes not saved"
+msgstr "控制器已中斷，變更未儲存"
+
+msgid "Controller disconnected"
+msgstr "控制器已中斷"
+
+msgid "First choose how to hold it: L + R, or SL + SR"
+msgstr "請先選擇握持方式：L + R，或 SL + SR"
+
+msgid "This controller cannot vibrate now"
+msgstr "這個控制器現在無法震動"
+
+msgid "Save first: go back with Circle, then try the buttons"
+msgstr "請先儲存：按圈鍵返回，再測試按鍵"
+
+msgid "The buttons could not be saved"
+msgstr "無法儲存按鍵"
+
+msgid "This controller is not used by a player yet"
+msgstr "還沒有玩家使用這個控制器"
+
+msgid "Default buttons and sticks. Go back to save them"
+msgstr "已恢復預設按鍵和搖桿。請返回以儲存"
+
+msgid "Default buttons. Go back to save them"
+msgstr "已恢復預設按鍵。請返回以儲存"
+
+msgid "Changes undone"
+msgstr "已復原變更"
+
+msgid "No button was pressed, nothing changed"
+msgstr "沒有按下按鍵，沒有任何變更"
+
+msgid "This button cannot be changed"
+msgstr "這個按鍵無法變更"
+
+msgid "Press one of the normal buttons"
+msgstr "請按一般按鍵"
+
+msgid "New buttons saved"
+msgstr "新按鍵已儲存"
+
+msgid "The old buttons are back"
+msgstr "已恢復舊按鍵"
+
+msgid "Save first: go back with Circle, then set the stick"
+msgstr "請先儲存：按圈鍵返回，再設定搖桿"
+
+msgid "The stick was not moved, nothing changed"
+msgstr "搖桿沒有移動，沒有任何變更"
+
+msgid "This stick is already set like that"
+msgstr "這個搖桿已經是這樣設定"
+
+msgid "The setting could not be saved"
+msgstr "無法儲存設定"
+
+msgid "Stick saved"
+msgstr "搖桿已儲存"
+
+msgid "The old setting is back"
+msgstr "已恢復舊設定"
+
+msgid "First turn on Controller Vibration in Settings"
+msgstr "請先在「設定」中開啟「控制器震動」"
+
+msgid "The vibration of the DualSense is off"
+msgstr "DualSense 的震動已關閉"
+
+msgid "Game Audio works only on PS4 firmware 9.00"
+msgstr "遊戲音效只適用於 PS4 韌體 9.00"
+
+msgid "The game audio plugin could not be installed"
+msgstr "無法安裝遊戲音效外掛"
+
+msgid "On. Restart the game. Plugins must be on in the GoldHEN settings"
+msgstr "已開啟。請重新啟動遊戲。必須在 GoldHEN 設定中開啟外掛"
+
+msgid "Game Audio is off"
+msgstr "遊戲音效已關閉"
+
+msgid "User %d"
+msgstr "使用者 %d"
+
+msgid "Saved. Restart the game to use the new buttons"
+msgstr "已儲存。重新啟動遊戲以使用新按鍵"
+
+msgid "Saved. They work when the changes in games are on"
+msgstr "已儲存。開啟遊戲中的變更後就會生效"
+
+msgid "The plugin could not be installed"
+msgstr "無法安裝外掛"
+
+msgid "The settings could not be saved"
+msgstr "無法儲存設定"
+
+msgid "%s uses the settings of All users again"
+msgstr "%s 恢復使用「所有使用者」的設定"
+
+msgid "Take gamepad_helper out of plugins.ini first"
+msgstr "請先從 plugins.ini 移除 gamepad_helper"
+
+msgid "Off. Restart the game"
+msgstr "已關閉。請重新啟動遊戲"
+
+msgid "Older Xbox One"
+msgstr "較舊的 Xbox One"
+
+msgid "The Info page says what to do."
+msgstr "「資訊」頁面會說明該怎麼做。"
+
+msgid "Not on this PS4"
+msgstr "這台 PS4 不支援"
+
+msgid "These controllers need firmware 9.00 or later. This PS4 has %s. Use a cable."
+msgstr "這些控制器需要韌體 9.00 或更新版本。這台 PS4 是 %s。請使用連接線。"
+
+msgid "The old version of OneFamily is still running. The new one starts after a restart."
+msgstr "舊版本的 OneFamily 仍在執行。新版本會在重新啟動後開始。"
+
+msgid "Unknown controller"
+msgstr "不明的控制器"
+
+msgid "Ready to connect"
+msgstr "可以連接"
+
+msgid "Cannot be connected by Bluetooth"
+msgstr "無法用藍牙連接"
+
+msgid "These controllers need firmware 9.00 or later. Use a cable."
+msgstr "這些控制器需要韌體 9.00 或更新版本。請使用連接線。"
+
+msgid "The Bluetooth chip of this PS4 has no Low Energy, so it cannot find these controllers. Use a cable."
+msgstr "這台 PS4 的藍牙晶片沒有 Low Energy，所以找不到這些控制器。請使用連接線。"
+
+msgid "OneFamily did not find what it needs in the system of this PS4. Nothing was changed. Use a cable."
+msgstr "OneFamily 在這台 PS4 的系統中找不到所需的內容。沒有任何變更。請使用連接線。"
+
+msgid "It did not start"
+msgstr "沒有啟動"
+
+msgid "Restart the PS4 and try again."
+msgstr "請重新啟動 PS4 再試一次。"
+
+msgid "No answer"
+msgstr "沒有回應"
+
+msgid "Press a key: mouse and keyboard join as a player"
+msgstr "按任一鍵：滑鼠和鍵盤會以玩家身分加入"
+
+msgid "Mouse and keyboard are not in use: a controller works here too"
+msgstr "滑鼠和鍵盤未使用：這裡也可以用控制器"
+
+msgid "Off. To type on the PS4, plug mouse and keyboard in again"
+msgstr "已關閉。要在 PS4 上打字，請重新插上滑鼠和鍵盤"
+
+msgid "Connect the keyboard or the mouse first"
+msgstr "請先連接鍵盤或滑鼠"
+
+msgid "Turn on mouse and keyboard first"
+msgstr "請先開啟滑鼠和鍵盤"
+
+msgid "On. Press a key or click to join"
+msgstr "已開啟。按任一鍵或點一下即可加入"
+
+msgid "Nothing changed"
+msgstr "沒有任何變更"
+
+msgid "No key was pressed, nothing changed"
+msgstr "沒有按下任何鍵，沒有任何變更"
+
+msgid "This key cannot be used"
+msgstr "這個鍵無法使用"
+
+msgid "Not known"
+msgstr "不明"
+
+msgid "a DualSense was connected, but no buttons arrived."
+msgstr "DualSense 已連接，但沒有收到按鍵。"
+
+msgid "the console stopped with the pairing fix. It is off until the next restart."
+msgstr "主機在使用配對修正時當機。在下次重新啟動前會保持關閉。"
+
+msgid "the pairing fix could not be turned on."
+msgstr "無法開啟配對修正。"
+
+msgid "no buttons arrived in Extended mode. The DualSense uses Safe Mode."
+msgstr "擴充模式沒有收到按鍵。DualSense 使用安全模式。"
+
+msgid "the PS4 did not accept Extended mode. The DualSense uses Safe Mode."
+msgstr "PS4 不接受擴充模式。DualSense 使用安全模式。"
+
+msgid "a USB controller stopped answering for a moment."
+msgstr "有一個 USB 控制器暫時沒有回應。"
+
+msgid "a USB controller had many errors and was left alone for 15 seconds."
+msgstr "有一個 USB 控制器錯誤過多，已暫停 15 秒。"
+
+msgid "a USB device without buttons was ignored."
+msgstr "已忽略一個沒有按鍵的 USB 裝置。"
+
+msgid "a USB controller did not describe its buttons."
+msgstr "有一個 USB 控制器沒有說明它的按鍵。"
+
+msgid "a USB controller was found, but it could not be started."
+msgstr "找到一個 USB 控制器，但無法啟動。"
+
+msgid "a USB controller was unplugged while it was starting."
+msgstr "有一個 USB 控制器在啟動時被拔除。"
+
+msgid "there was no free place for one more controller."
+msgstr "沒有空位可再加入控制器。"
+
+msgid "the USB part did not start."
+msgstr "USB 部分沒有啟動。"
+
+msgid "the PS4 or OneFamily stopped during the search for newer Xbox controllers."
+msgstr "搜尋較新的 Xbox 控制器時，PS4 或 OneFamily 停止了。"
+
+msgid "the search for newer Xbox controllers had a problem."
+msgstr "搜尋較新的 Xbox 控制器時發生問題。"
+
+msgid "the DualSense Edge could not be turned on. The DualSense works as before."
+msgstr "無法開啟 DualSense Edge。DualSense 和以前一樣運作。"
+
+msgid "the Bluetooth part had to stop or to start again."
+msgstr "藍牙部分必須停止或重新啟動。"
+
+msgid "a DualSense cannot connect on this firmware."
+msgstr "DualSense 無法在此韌體上連接。"
+
+msgid "Bluetooth is off for the DualSense on this firmware. See PS4 firmware on this page."
+msgstr "此韌體已關閉 DualSense 的藍牙。請看此頁面的「PS4 韌體」。"
+
+msgid "More Bluetooth Controllers is off, because the PS4 stopped with it."
+msgstr "「更多藍牙控制器」已關閉，因為 PS4 使用它時當機。"
+
+msgid "a Nintendo controller by Bluetooth has no motion sensors and vibration."
+msgstr "Nintendo 控制器使用藍牙時沒有動作感應和震動。"
+
+msgid "More Bluetooth Controllers had a problem."
+msgstr "「更多藍牙控制器」發生問題。"
+
+msgid "Game Audio had a problem."
+msgstr "遊戲音效發生問題。"
+
+msgid "The last one: %s"
+msgstr "最近一次：%s"
+
+msgid "The last one, less than a minute ago: %s"
+msgstr "最近一次，不到一分鐘前：%s"
+
+msgid "The last one, %d minute ago: %s"
+msgstr "最近一次，%d 分鐘前：%s"
+
+msgid "The last one, %d minutes ago: %s"
+msgstr "最近一次，%d 分鐘前：%s"
+
+msgid "The last one, %d hour ago: %s"
+msgstr "最近一次，%d 小時前：%s"
+
+msgid "The last one, %d hours ago: %s"
+msgstr "最近一次，%d 小時前：%s"
+
+msgid "Checking"
+msgstr "檢查中"
+
+msgid "Waiting for the answer of the payload."
+msgstr "等待 payload 回應。"
+
+msgid "Running, %s"
+msgstr "執行中，%s"
+
+msgid "The payload answers, and it has the same version as this app."
+msgstr "Payload 有回應，且版本與此應用程式相同。"
+
+msgid "An older version is still running. %s starts after a restart."
+msgstr "較舊的版本仍在執行。%s 會在重新啟動後開始。"
+
+msgid "%s is still running. %s starts after a restart."
+msgstr "%s 仍在執行。%s 會在重新啟動後開始。"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Create a report now: a restart begins a new log. Then turn the PS4 off and on again."
+msgstr "請現在建立報告：重新啟動會開始新的記錄。然後關閉 PS4 再開啟。"
+
+msgid "The PS4 was restarted, but GoldHEN did not start OneFamily."
+msgstr "PS4 已重新啟動，但 GoldHEN 沒有啟動 OneFamily。"
+
+msgid "Use GoldHEN 2.4b18.10 or newer, turn on Settings > GoldHEN > PayLoader > Enable AutoRun, then restart the PS4."
+msgstr "請使用 GoldHEN 2.4b18.10 或更新版本，開啟 Settings > GoldHEN > PayLoader > Enable AutoRun，然後重新啟動 PS4。"
+
+msgid "The PS4 did not tell its firmware."
+msgstr "PS4 沒有回報韌體版本。"
+
+msgid "OneFamily must run to tell what works on this firmware."
+msgstr "OneFamily 必須執行，才能得知此韌體支援哪些功能。"
+
+msgid "%s, only USB"
+msgstr "%s，只有 USB"
+
+msgid "USB controllers work. A DualSense cannot connect: OneFamily did not find what it needs for Bluetooth."
+msgstr "USB 控制器可用。DualSense 無法連接：OneFamily 找不到藍牙所需的內容。"
+
+msgid "USB controllers work. The search for Bluetooth is off in onefamily.ini (dualsense_search)."
+msgstr "USB 控制器可用。藍牙搜尋已在 onefamily.ini 中關閉（dualsense_search）。"
+
+msgid "Take the line dualsense_search out of onefamily.ini, then restart the PS4."
+msgstr "請從 onefamily.ini 刪除 dualsense_search 那一行，然後重新啟動 PS4。"
+
+msgid "USB controllers work. Bluetooth is off for the DualSense, because the PS4 stopped after the last try."
+msgstr "USB 控制器可用。DualSense 的藍牙已關閉，因為 PS4 在上次嘗試後當機。"
+
+msgid "Restart the PS4 to try once more. If it stops again, Bluetooth stays off. Please create a report."
+msgstr "重新啟動 PS4 可再試一次。如果再次當機，藍牙會保持關閉。請建立報告。"
+
+msgid "USB controllers work. OneFamily could not write a file it needs to try Bluetooth safely."
+msgstr "USB 控制器可用。OneFamily 無法寫入安全測試藍牙所需的檔案。"
+
+msgid "Free some space on the PS4, then restart it."
+msgstr "請在 PS4 上釋放一些空間，然後重新啟動。"
+
+msgid "%s, no Bluetooth"
+msgstr "%s，沒有藍牙"
+
+msgid "The Bluetooth part of OneFamily did not start, so a DualSense cannot connect. USB controllers are not affected."
+msgstr "OneFamily 的藍牙部分沒有啟動，所以 DualSense 無法連接。USB 控制器不受影響。"
+
+msgid "Restart the PS4. If it stays like this, create a report."
+msgstr "請重新啟動 PS4。如果還是一樣，請建立報告。"
+
+msgid "USB controllers work. A DualSense by Bluetooth is experimental below 9.00: buttons, sticks and triggers."
+msgstr "USB 控制器可用。在 9.00 以下，DualSense 藍牙為實驗性功能：按鍵、搖桿和扳機。"
+
+msgid "USB controllers work. By Bluetooth a DualSense uses Safe Mode, without vibration: no buttons arrived with Extended mode."
+msgstr "USB 控制器可用。DualSense 藍牙使用安全模式，沒有震動：擴充模式沒有收到按鍵。"
+
+msgid "USB controllers work. Extended mode works on this firmware: a DualSense by Bluetooth has vibration and motion sensors."
+msgstr "USB 控制器可用。擴充模式可在此韌體運作：DualSense 藍牙有震動和動作感應。"
+
+msgid "USB controllers work. Extended mode for a DualSense by Bluetooth is new on this firmware. If no buttons arrive, Safe Mode is used."
+msgstr "USB 控制器可用。DualSense 藍牙的擴充模式在此韌體上是新功能。如果沒有收到按鍵，會使用安全模式。"
+
+msgid "OneFamily must run to check it."
+msgstr "OneFamily 必須執行才能檢查。"
+
+msgid "The fix for a DualSense that sends nothing after pairing is on."
+msgstr "DualSense 配對後沒有傳送資料的修正已開啟。"
+
+msgid "The pairing fix is off in onefamily.ini (dualsense_pairing_fix)."
+msgstr "配對修正已在 onefamily.ini 中關閉（dualsense_pairing_fix）。"
+
+msgid "The pairing fix is off until the next restart: the console stopped while it was starting."
+msgstr "配對修正在下次重新啟動前保持關閉：主機在它啟動時當機。"
+
+msgid "The pairing fix could not be turned on."
+msgstr "無法開啟配對修正。"
+
+msgid "The pairing fix is off: the console stopped twice while it was starting."
+msgstr "配對修正已關閉：主機在它啟動時當機了兩次。"
+
+msgid "%d connected, no Edge"
+msgstr "已連接 %d 個，沒有 Edge"
+
+msgid "No Edge"
+msgstr "沒有 Edge"
+
+msgid "This PS4 does not have what the DualSense Edge needs for Bluetooth. Nothing was changed: the DualSense works as before."
+msgstr "這台 PS4 沒有 DualSense Edge 藍牙所需的內容。沒有任何變更：DualSense 和以前一樣運作。"
+
+msgid "Turn off DualSense Edge in Settings. Please create a report."
+msgstr "請在「設定」中關閉 DualSense Edge，並建立報告。"
+
+msgid "The DualSense Edge is off, because the PS4 stopped after the last try. The DualSense works as before."
+msgstr "DualSense Edge 已關閉，因為 PS4 在上次嘗試後當機。DualSense 和以前一樣運作。"
+
+msgid "Create a report. To try again, turn DualSense Edge off and on in Settings."
+msgstr "請建立報告。要再試一次，請在「設定」中把 DualSense Edge 關閉再開啟。"
+
+msgid "The DualSense Edge could not be turned on. The DualSense works as before."
+msgstr "無法開啟 DualSense Edge。DualSense 和以前一樣運作。"
+
+msgid "None by Bluetooth"
+msgstr "沒有藍牙連接"
+
+msgid "The DualSense Edge is ready to connect, and so is the DualSense."
+msgstr "DualSense Edge 可以連接，DualSense 也可以。"
+
+msgid "To pair it, hold Create and PS until the light blinks, then choose it in the PS4: Settings > Devices > Bluetooth Devices."
+msgstr "配對時，按住 Create 和 PS 直到燈光閃爍，再到 PS4 上選擇它：設定 > 周邊機器 > Bluetooth周邊機器。"
+
+msgid "A DualSense without a cable is checked here."
+msgstr "這裡檢查沒有接線的 DualSense。"
+
+msgid "%d connected, Safe Mode"
+msgstr "已連接 %d 個，安全模式"
+
+msgid "After pairing this is a known problem. Its fix is only for firmware 9.00 and later. Please create a report."
+msgstr "配對後出現這種情況是已知問題。修正只適用於韌體 9.00 和更新版本。請建立報告。"
+
+msgid "Take the line dualsense_pairing_fix out of onefamily.ini, then restart the PS4."
+msgstr "請從 onefamily.ini 刪除 dualsense_pairing_fix 那一行，然後重新啟動 PS4。"
+
+msgid "Restart the PS4: the pairing fix is tried again."
+msgstr "請重新啟動 PS4：會再次嘗試配對修正。"
+
+msgid "Please create a report. The pairing fix is tried again with the next version."
+msgstr "請建立報告。下一個版本會再次嘗試配對修正。"
+
+msgid "Hold PS for 10 seconds until its light turns off, do not touch it for 6 minutes, then press PS once."
+msgstr "按住 PS 鍵 10 秒直到燈光熄滅，6 分鐘內不要碰它，然後按一下 PS 鍵。"
+
+msgid "Connected, no buttons"
+msgstr "已連接，沒有按鍵"
+
+msgid "Press a button on it"
+msgstr "請按它的任一按鍵"
+
+msgid "Nothing arrived yet. Press a button on the DualSense: if this does not change, there is a problem."
+msgstr "尚未收到任何資料。請按 DualSense 上的任一按鍵：如果這裡沒有變化，就表示有問題。"
+
+msgid "%d connected, Extended"
+msgstr "已連接 %d 個，擴充模式"
+
+msgid "Vibration, motion sensors, touchpad, lights and triggers work."
+msgstr "震動、動作感應、觸控板、燈光和扳機都正常。"
+
+msgid "Safe Mode is chosen in its settings: no vibration, motion sensors or touchpad."
+msgstr "它的設定選擇了安全模式：沒有震動、動作感應或觸控板。"
+
+msgid "Buttons, sticks and triggers. Extended mode needs firmware 9.00 or later."
+msgstr "按鍵、搖桿和扳機。擴充模式需要韌體 9.00 或更新版本。"
+
+msgid "With Extended mode no buttons arrived on this PS4, so OneFamily uses Safe Mode."
+msgstr "擴充模式在這台 PS4 上沒有收到按鍵，所以 OneFamily 使用安全模式。"
+
+msgid "Create a report. To try again, choose Safe Mode and then Extended in the DualSense settings."
+msgstr "請建立報告。要再試一次，請在 DualSense 設定中先選安全模式，再選擴充模式。"
+
+msgid "The PS4 did not accept Extended mode for this controller: no vibration, motion sensors or touchpad."
+msgstr "PS4 不接受這個控制器使用擴充模式：沒有震動、動作感應或觸控板。"
+
+msgid "Turn the DualSense off and on again. If it stays like this, create a report."
+msgstr "請把 DualSense 關閉再開啟。如果還是一樣，請建立報告。"
+
+msgid "Extended mode did not start: no vibration, motion sensors or touchpad."
+msgstr "擴充模式沒有啟動：沒有震動、動作感應或觸控板。"
+
+msgid "Wait a few seconds after connecting. If it stays like this, create a report."
+msgstr "連接後請等幾秒鐘。如果還是一樣，請建立報告。"
+
+msgid "OneFamily must run to check them."
+msgstr "OneFamily 必須執行才能檢查它們。"
+
+msgid "DualShock 4 (without OneFamily)"
+msgstr "DualShock 4（不經過 OneFamily）"
+
+msgid "%s only by USB"
+msgstr "%s 只能用 USB"
+
+msgid "This PS4 does not have what %s controllers need for Bluetooth. Nothing was changed."
+msgstr "這台 PS4 沒有 %s 控制器藍牙所需的內容。沒有任何變更。"
+
+msgid "Turn off More Bluetooth Controllers in Settings, and use a cable. Please create a report."
+msgstr "請在「設定」中關閉「更多藍牙控制器」，並使用連接線。請建立報告。"
+
+msgid "%s by Bluetooth is off, because the PS4 stopped after the last try."
+msgstr "%s 藍牙已關閉，因為 PS4 在上次嘗試後當機。"
+
+msgid "Create a report. To try again, turn More Bluetooth Controllers off and on in Settings."
+msgstr "請建立報告。要再試一次，請在「設定」中把「更多藍牙控制器」關閉再開啟。"
+
+msgid "%s by Bluetooth could not be turned on."
+msgstr "無法開啟 %s 藍牙。"
+
+msgid "%s by Bluetooth is ready. A controller that was connected before needs only the Xbox button."
+msgstr "%s 藍牙已就緒。之前連接過的控制器只要按 Xbox 鍵即可。"
+
+msgid "The first time: Controllers > Connect by Bluetooth."
+msgstr "第一次使用：控制器 > 用藍牙連接。"
+
+msgid "%s by Bluetooth is ready."
+msgstr "%s 藍牙已就緒。"
+
+msgid "Hold the pairing button of the controller, then choose it in the PS4: Settings > Devices > Bluetooth Devices."
+msgstr "按住控制器的配對鍵，再到 PS4 上選擇它：設定 > 周邊機器 > Bluetooth周邊機器。"
+
+msgid "No controller was found."
+msgstr "找不到控制器。"
+
+msgid "Connect one by USB. If it does not appear, create a report: the log shows how it answers."
+msgstr "請用 USB 連接一個。如果沒有出現，請建立報告：記錄會顯示它的回應。"
+
+msgid "%d connected"
+msgstr "已連接 %d 個"
+
+msgid "%s. Press a button on each one to check it."
+msgstr "%s。請按每個控制器的任一按鍵檢查。"
+
+msgid "OneFamily is in the AutoRun list of GoldHEN. The app cannot read the switch of GoldHEN itself: Settings > GoldHEN > PayLoader > Enable AutoRun."
+msgstr "OneFamily 已在 GoldHEN 的 AutoRun 清單中。此應用程式無法讀取 GoldHEN 的開關：Settings > GoldHEN > PayLoader > Enable AutoRun。"
+
+msgid "The line of OneFamily is switched off in /data/GoldHEN/payloads.ini."
+msgstr "OneFamily 那一行在 /data/GoldHEN/payloads.ini 中已關閉。"
+
+msgid "Write this line below [AutoRun]: /data/payloads/onefamily.bin = 1"
+msgstr "在 [AutoRun] 下方寫入這一行：/data/payloads/onefamily.bin = 1"
+
+msgid "Game plugins"
+msgstr "遊戲外掛"
+
+msgid "gamepad_helper is on"
+msgstr "gamepad_helper 已開啟"
+
+msgid "The changes for the DualShock 4 are on, and gamepad_helper changes the same buttons."
+msgstr "DualShock 4 的變更已開啟，而 gamepad_helper 會變更相同的按鍵。"
+
+msgid "Use only one: turn off Changes in Games for the DualShock 4, or take gamepad_helper out of plugins.ini."
+msgstr "只能用一個：關閉 DualShock 4 的「遊戲中的變更」，或從 plugins.ini 移除 gamepad_helper。"
+
+msgid "Not installed"
+msgstr "未安裝"
+
+msgid "The changes for the DualShock 4 are on, but the plugin is missing or not in /data/GoldHEN/plugins.ini."
+msgstr "DualShock 4 的變更已開啟，但外掛不存在或不在 /data/GoldHEN/plugins.ini 中。"
+
+msgid "Game Audio is on, but the plugin is missing or not in /data/GoldHEN/plugins.ini."
+msgstr "遊戲音效已開啟，但外掛不存在或不在 /data/GoldHEN/plugins.ini 中。"
+
+msgid "Turn the setting off and on again, then restart the game."
+msgstr "請把設定關閉再開啟，然後重新啟動遊戲。"
+
+msgid "DualShock 4, Game Audio"
+msgstr "DualShock 4、遊戲音效"
+
+msgid "Installed. Plugins must be on in the GoldHEN settings."
+msgstr "已安裝。必須在 GoldHEN 設定中開啟外掛。"
+
+msgid "No game has loaded the DualShock 4 one yet: restart the game after you turn it on."
+msgstr "還沒有遊戲載入 DualShock 4 的外掛：開啟後請重新啟動遊戲。"
+
+msgid "Game Audio and the changes for the DualShock 4 are off. Controllers do not need them."
+msgstr "遊戲音效和 DualShock 4 的變更已關閉。控制器不需要它們。"
+
+msgid "Messages"
+msgstr "訊息"
+
+msgid "Reading the log"
+msgstr "正在讀取記錄"
+
+msgid "No log"
+msgstr "沒有記錄"
+
+msgid "OneFamily has not written its log yet."
+msgstr "OneFamily 尚未寫入記錄。"
+
+msgid "From an earlier start"
+msgstr "來自先前的啟動"
+
+msgid "OneFamily did not write a log this time. Triangle shows the last one."
+msgstr "OneFamily 這次沒有寫入記錄。按三角鍵查看上一份。"
+
+msgid "No problems in the log"
+msgstr "記錄中沒有問題"
+
+msgid "Nothing went wrong since OneFamily started."
+msgstr "OneFamily 啟動後沒有發生任何問題。"
+
+msgid "%d error"
+msgstr "%d 個錯誤"
+
+msgid "%d errors"
+msgstr "%d 個錯誤"
+
+msgid "%d warning"
+msgstr "%d 個警告"
+
+msgid "%d warnings"
+msgstr "%d 個警告"
+
+msgid "Press Triangle to read the log. If something does not work, create a report: the log is inside."
+msgstr "按三角鍵閱讀記錄。如果有東西無法運作，請建立報告：裡面包含記錄。"
+
+msgid "Report ready: %s"
+msgstr "報告已完成：%s"
+
+msgid "The report could not be saved in /data/onefamily"
+msgstr "無法將報告儲存到 /data/onefamily"
+
+msgid "Cross"
+msgstr "叉"
+
+msgid "Circle"
+msgstr "圈"
+
+msgid "Square"
+msgstr "方塊"
+
+msgid "Triangle"
+msgstr "三角"
+
+msgid "L1 Bumper"
+msgstr "L1 肩鍵"
+
+msgid "R1 Bumper"
+msgstr "R1 肩鍵"
+
+msgid "L2 Trigger"
+msgstr "L2 扳機"
+
+msgid "R2 Trigger"
+msgstr "R2 扳機"
+
+msgid "Share / Create"
+msgstr "Share / Create"
+
+msgid "PS Button"
+msgstr "PS 鍵"
+
+msgid "R3 Click"
+msgstr "按下 R3"
+
+msgid "Back left"
+msgstr "左背鍵"
+
+msgid "Back right"
+msgstr "右背鍵"
+
+msgid "Fn left"
+msgstr "左 Fn"
+
+msgid "Fn right"
+msgstr "右 Fn"
+
+msgid "Button %d"
+msgstr "按鍵 %d"
+
+msgid "Left stick"
+msgstr "左搖桿"
+
+msgid "Right stick"
+msgstr "右搖桿"
+
+msgid "Left"
+msgstr "左"
+
+msgid "Down"
+msgstr "下"
+
+msgid "Up"
+msgstr "上"
+
+msgid "Right"
+msgstr "右"
+
+msgid "Touchpad"
+msgstr "觸控板"
+
+msgid "Trigger"
+msgstr "扳機"
+
+msgid "D-pad up"
+msgstr "方向鍵上"
+
+msgid "D-pad down"
+msgstr "方向鍵下"
+
+msgid "D-pad left"
+msgstr "方向鍵左"
+
+msgid "D-pad right"
+msgstr "方向鍵右"
+
+msgid "Could not locate bundled onefamily.bin in /app0/assets/payload/"
+msgstr "在 /app0/assets/payload/ 找不到 onefamily.bin"
+
+msgid "Failed to write payload to /data/payloads/onefamily.bin"
+msgstr "無法將 payload 寫入 /data/payloads/onefamily.bin"
+
+msgid "Failed to configure /data/GoldHEN/payloads.ini"
+msgstr "無法設定 /data/GoldHEN/payloads.ini"
+
+msgid "Checking for updates online..."
+msgstr "正在線上檢查更新..."
+
+msgid "Offline (no network connection detected)"
+msgstr "離線（沒有網路連線）"
+
+msgid "Failed to query GitHub release"
+msgstr "無法讀取 GitHub 上的版本"
+
+msgid "Download failed. Please check network/storage."
+msgstr "下載失敗。請檢查網路和儲存空間。"
+
+msgid "Automatic"
+msgstr "自動"
+
+msgid "Move forward"
+msgstr "前進"
+
+msgid "Move back"
+msgstr "後退"
+
+msgid "Move left"
+msgstr "向左移動"
+
+msgid "Move right"
+msgstr "向右移動"
+
+msgid "Walk slowly"
+msgstr "慢慢走"
+
+msgid "Driving mode"
+msgstr "駕駛模式"
+
+msgid "Pause"
+msgstr "暫停"
+
+msgid "Backspace"
+msgstr "倒退鍵"
+
+msgid "Space"
+msgstr "空白鍵"
+
+msgid "Equals"
+msgstr "等號鍵"
+
+msgid "Key below Esc"
+msgstr "Esc 下方的鍵"
+
+msgid "Caps Lock"
+msgstr "Caps Lock"
+
+msgid "Print"
+msgstr "Print Screen"
+
+msgid "Insert"
+msgstr "Insert"
+
+msgid "Page Up"
+msgstr "Page Up"
+
+msgid "Delete"
+msgstr "Delete"
+
+msgid "End"
+msgstr "End"
+
+msgid "Page Down"
+msgstr "Page Down"
+
+msgid "Arrow right"
+msgstr "右方向鍵"
+
+msgid "Arrow left"
+msgstr "左方向鍵"
+
+msgid "Arrow down"
+msgstr "下方向鍵"
+
+msgid "Arrow up"
+msgstr "上方向鍵"
+
+msgid "Next to Shift"
+msgstr "Shift 旁的鍵"
+
+msgid "Left Ctrl"
+msgstr "左 Ctrl"
+
+msgid "Left Shift"
+msgstr "左 Shift"
+
+msgid "Left Alt"
+msgstr "左 Alt"
+
+msgid "Right Ctrl"
+msgstr "右 Ctrl"
+
+msgid "Right Shift"
+msgstr "右 Shift"
+
+msgid "Right Alt"
+msgstr "右 Alt"
+
+msgid "Mouse left"
+msgstr "滑鼠左鍵"
+
+msgid "Mouse right"
+msgstr "滑鼠右鍵"
+
+msgid "Mouse middle"
+msgstr "滑鼠中鍵"
+
+msgid "Mouse back"
+msgstr "滑鼠後退鍵"
+
+msgid "Mouse forward"
+msgstr "滑鼠前進鍵"
+
+msgid "Wheel up"
+msgstr "滾輪向上"
+
+msgid "Wheel down"
+msgstr "滾輪向下"
+
+msgid "Player %d (%s)"
+msgstr "玩家 %d（%s）"
+
+msgid "Lines %d to %d of %d"
+msgstr "第 %d 到 %d 行，共 %d 行"
+
+msgid "%s: %s"
+msgstr "%s：%s"
+
+msgid "%d connected, %s only by USB"
+msgstr "已連接 %d 個，%s 只能用 USB"
+
+msgid "Info"
+msgstr "資訊"

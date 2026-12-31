@@ -149,6 +149,7 @@ $srcFiles = @(
     "$APP_DIR/src/installer.cpp",
     "$APP_DIR/src/hid_profile.cpp",
     "$APP_DIR/src/controllers_page.cpp",
+    "$APP_DIR/src/i18n.cpp",
     "$APP_DIR/src/kbm_page.cpp",
     "$APP_DIR/src/connect_page.cpp",
     "$APP_DIR/src/diagnostics_page.cpp",

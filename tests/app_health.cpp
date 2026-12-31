@@ -96,6 +96,8 @@ static HealthReport check() {
 static void install() { InstallResult r = Installer::runInstallation(false); assert(r.payloadCopied && r.autobootConfigured); }
 static void clean() { delete_file("onefamily.started"); delete_file("onefamily.installed"); s_running = s_old_daemon = false; }
 
+int32_t sceSystemServiceParamGetInt(int32_t, int32_t*) { return -1; }
+
 int main() {
     char dir[] = "/tmp/onefamily-health-XXXXXX";
     assert(mkdtemp(dir)); g_root = dir;

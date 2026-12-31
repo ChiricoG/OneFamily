@@ -1,4 +1,5 @@
 #include "controllers_page.h"
+#include "i18n.h"
 #include "installer.h"
 #include "ds4_config.h"
 
@@ -460,7 +461,7 @@ void ControllersPage::load_ds4() {
         Ds4User user;
         char name[32] = { 0 };
         user.id = list.userId[i];
-        user.name = sceUserServiceGetUserName(user.id, name, sizeof(name) - 1) == 0 && name[0] ? std::string(name) : "User " + std::to_string(i + 1);
+        user.name = sceUserServiceGetUserName(user.id, name, sizeof(name) - 1) == 0 && name[0] ? std::string(name) : format("User %d", i + 1);
         if (user.id == selected) view.ds4User = (int)view.ds4Users.size();
         view.ds4Users.push_back(user);
     }
@@ -533,7 +534,7 @@ std::string ControllersPage::update_dualshock(uint32_t pressed) {
     OfDs4Config before = view.ds4;
     if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && view.ds4_own()) {
         of_ds4_remove(&view.ds4, view.ds4Users[view.ds4User].id);
-        if (save_ds4_config(view.ds4)) return view.ds4_user_name() + " uses the settings of All users again";
+        if (save_ds4_config(view.ds4)) return format("%s uses the settings of All users again", view.ds4_user_name().c_str());
         view.ds4 = before;
         return "The settings could not be saved";
     }

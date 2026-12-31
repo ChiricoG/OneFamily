@@ -12,6 +12,7 @@
 #include "common/log.h"
 #include "config_manager.h"
 #include "installer.h"
+#include "i18n.h"
 #include "ui.h"
 #include "hid_profile.h"
 #include "controllers_page.h"
@@ -159,6 +160,7 @@ int main() {
     // configMgr.load() automatically creates it with all default settings!
     ConfigManager configMgr;
     configMgr.load();
+    I18n::use(I18n::LANGUAGES[configMgr.getConfig().language].code);
 
     // Initialize UI
     UI* ui = new UI();
@@ -310,7 +312,7 @@ int main() {
         }
 
         if (currentTabId == TAB_SETTINGS) {
-            const int TOTAL_CARDS = 10;
+            const int TOTAL_CARDS = 11;
 
             // Navigate Cards in Settings
             if (justPressed & ORBIS_PAD_BUTTON_UP) {
@@ -343,8 +345,11 @@ int main() {
                     cfg.back_button_index ^= 1; changed = true;
                 } else if (selectedCard == 9) {
                     if (cfg.combo_modifier_index > 0) { cfg.combo_modifier_index--; changed = true; }
+                } else if (selectedCard == 10) {
+                    if (cfg.language > 0) { cfg.language--; changed = true; }
                 }
                 if (changed) {
+                    if (selectedCard == 10) I18n::use(I18n::LANGUAGES[cfg.language].code);
                     configMgr.save();
                     notify_daemon_reload();
                 }
@@ -381,8 +386,11 @@ int main() {
                     if (cfg.combo_modifier_index < (int)ConfigManager::COMBO_MODIFIER_OPTIONS.size() - 1) {
                         cfg.combo_modifier_index++; changed = true;
                     }
+                } else if (selectedCard == 10) {
+                    if (cfg.language < (int)I18n::LANGUAGES.size() - 1) { cfg.language++; changed = true; }
                 }
                 if (changed) {
+                    if (selectedCard == 10) I18n::use(I18n::LANGUAGES[cfg.language].code);
                     configMgr.save();
                     notify_daemon_reload();
                 }
@@ -551,7 +559,7 @@ int main() {
                 InstallResult reinstall = Installer::runInstallation();
                 bool reinstalled = reinstall.payloadCopied && reinstall.autobootConfigured;
                 toastText = reinstalled ? "OneFamily reinstalled to /data/payloads/onefamily.bin"
-                                        : "Reinstall failed: " + reinstall.detailMessage;
+                                        : format("Reinstall failed: %s", tr(reinstall.detailMessage.c_str()));
                 toastFrames = 180;
             }
 
@@ -569,7 +577,7 @@ int main() {
         // Auto-notify user as soon as an online update is detected
         UpdaterState curUpState = updater.get_state();
         if (lastUpdaterState != UPDATER_UPDATE_AVAILABLE && curUpState == UPDATER_UPDATE_AVAILABLE) {
-            toastText = "Update available: " + updater.get_latest_version() + "! Press L1/R1 to visit Info";
+            toastText = format("Update available: %s! Press L1/R1 to visit Info", updater.get_latest_version().c_str());
             toastFrames = 240; // ~4s notification toast
         }
         lastUpdaterState = curUpState;

@@ -50,5 +50,5 @@ private:
     void show_lines(int first);
     void update_log(uint32_t pressed, uint32_t held);
     void build(const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health);
-    bool write_report(const ControllersView& controllers, const HealthReport& health);
+    bool write_report(const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health);
 };

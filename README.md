@@ -417,11 +417,29 @@ Press **L1** and **R1** to change page.
 | **Setup** | **Info and updates** |
 | <img src="assets/screenshots/03_setup_guide.jpg" alt="Setup page"/> | <img src="assets/screenshots/07_info_tab.jpg" alt="Info page"/> |
 
-- **Settings:** deadzone, trigger sensitivity, vibration, button layout, notifications and Bluetooth controllers. Changes apply at once.
+- **Settings:** deadzone, trigger sensitivity, vibration, button layout, notifications, Bluetooth controllers and the [language](#languages) of the app. Changes apply at once.
 - **Input Tester:** sticks, triggers, all buttons, vibration and drift. Press **R3** for Test Mode, where no button controls the app. Hold **R3** for 1 second to leave.
 - **Controllers:** who is connected, with player and battery. From here you connect Xbox controllers by Bluetooth, change buttons and open the settings of the DualSense, the DualShock 4 and the mouse and keyboard.
 - **Diagnostics (New):** what works, what does not and what to do. It also creates one [report file](#reporting-bugs) for a bug report.
 - **Info:** finds new stable versions and downloads them to `/data/pkg/`. Install them with the GoldHEN Package Installer. Test versions are only on the [Releases](../../releases) page.
+
+### Languages
+
+The app follows the language of the PS4. You can choose another one in **Settings > Language**, the last row.
+
+| Language | Translation file |
+| :--- | :--- |
+| English | the texts of the app |
+| Italian | [`it.po`](app/assets/lang/it.po) |
+| Spanish | [`es.po`](app/assets/lang/es.po) |
+| Portuguese (Brazil) | [`pt.po`](app/assets/lang/pt.po) |
+| French | [`fr.po`](app/assets/lang/fr.po) |
+| German | [`de.po`](app/assets/lang/de.po) |
+| Chinese (Traditional) | [`zh_Hant.po`](app/assets/lang/zh_Hant.po) |
+
+A text without a translation appears in English. The pop-up messages of OneFamily in games, the report and the logs are always in English.
+
+**Did you find a mistake?** The translations still need a check by people who speak these languages. Open the file on GitHub, press the pencil and correct the line `msgstr` below the English text, or write the correction in an [issue](https://github.com/ChiricoG/OneFamily/issues). You do not need to know the code. For a new language, please open an issue first.
 
 ---
 
@@ -596,6 +614,7 @@ Donations are optional and go to the maintainer, [ChiricoG](https://github.com/C
 - **[z330](https://github.com/z330)** (AnyzBluetooth): results of the DualSense in Extended mode on a console with firmware 10.01.
 - **AnyPad-PS4** (Vld439 / elmonomalvad0): basis of the generic HID support.
 - **[Lucide](https://lucide.dev)**: icons of the Companion App.
+- **[Montserrat](https://github.com/JulietaUla/Montserrat)** and **[Noto Sans TC](https://fonts.google.com/noto/specimen/Noto+Sans+TC)** (SIL Open Font License): fonts of the Companion App.
 - Everyone who tests the pre-releases and sends logs in the issues.
 
 ---

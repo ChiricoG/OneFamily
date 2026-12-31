@@ -226,7 +226,7 @@ private:
         ICON_SETTINGS, ICON_TESTER, ICON_DUALSENSE, ICON_REMAP, ICON_INFO, ICON_DEADZONE, ICON_TRIGGER, ICON_SWAP,
         ICON_VIBRATION, ICON_LAYOUT, ICON_BELL, ICON_BACK, ICON_TOUCHPAD, ICON_LIGHTBAR, ICON_COLOR, ICON_BRIGHTNESS,
         ICON_EFFECT, ICON_TARGET, ICON_PLAYERS, ICON_SPEAKER, ICON_MUTE, ICON_BLUETOOTH, ICON_DOWNLOAD, ICON_OK,
-        ICON_FAIL, ICON_REFRESH, ICON_USB, ICON_BUTTONS, ICON_OFFLINE, ICON_PREV, ICON_NEXT, ICON_KEYBOARD, ICON_MOUSE, ICON_HEART, ICON_COUNT
+        ICON_FAIL, ICON_REFRESH, ICON_USB, ICON_BUTTONS, ICON_OFFLINE, ICON_PREV, ICON_NEXT, ICON_KEYBOARD, ICON_MOUSE, ICON_HEART, ICON_LANGUAGE, ICON_COUNT
     };
     // Controller buttons, in their own colors
     enum ButtonId {
@@ -248,6 +248,7 @@ private:
         bool canPrev, canNext;
         const Color* dot;   // color sample beside the value, or NULL
         int bar;            // 0..100 = level below the value, -1 = none
+        bool translated;    // the value already is in the language of the app
     };
     struct Hint {
         ButtonId button, button2;
@@ -268,6 +269,7 @@ private:
     void draw_bar(Scene2D* scene, int x, int y, int w, int h, int percent, Color color);
 
     // Texts are vertically centered on centerY and never wider than maxW
+    void draw_exact(Scene2D* scene, const std::string& text, FT_Face face, int x, int centerY, Color color);
     int  draw_text(Scene2D* scene, const std::string& text, FT_Face face, int x, int centerY, int maxW, Color color);
     void draw_text_centered(Scene2D* scene, const std::string& text, FT_Face face, int centerX, int centerY, int maxW, Color color);
     void draw_paragraph(Scene2D* scene, const std::string& text, FT_Face face, int x, int centerY, int maxW, int lineH, Color color);

@@ -93,6 +93,7 @@ public:
 	
 #ifdef GRAPHICS_USES_FONT
 	bool InitFont(FT_Face *face, const char *fontPath, int fontSize);
+	void SetFallbackFont(FT_Face face, FT_Face fallback);
 	void DrawText(char *txt, FT_Face face, int startX, int startY, Color bgColor, Color fgColor);
 	void DrawTextContainer(char *txt, FT_Face face, int startX, int startY, int maxW, int maxH, Color bgColor, Color fgColor);
 	int  GetTextWidth(const char *txt, FT_Face face);

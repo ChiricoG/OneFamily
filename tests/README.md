@@ -129,19 +129,20 @@ Build it like `bthid_context.c`, with `-fno-sanitize=alignment`, `daemon/src/tra
 `app_config.cpp` checks the settings and controller profiles written by the Companion App: swapped buttons, defaults, names of the buttons for every type of controller, axes of the sticks, lines that must stay in the file and the way back to the old buttons. It needs no SDK: `tests/host` replaces the console functions.
 
 ```sh
-g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src -Iinclude tests/app_config.cpp -o /tmp/onefamily-app
+g++ -std=c++14 -g -w -fsanitize=address,undefined -DAPP_ROOT='"app"' -Itests/host -Iapp/src -Iinclude \
+    tests/app_config.cpp app/src/i18n.cpp -o /tmp/onefamily-app
 /tmp/onefamily-app
 ```
 
 ## Companion App buttons
 
-`app_input.cpp` runs the real main loop of the app with simulated controllers. It checks that no button controls the app in Test Mode, that tests do not disturb each other and that pages do not change by themselves. It also goes through the Controllers and Buttons pages and the sticks of a generic gamepad, with a controller that disappears, a held button and no answer in every dialog. The Diagnostics page is tested with real files: the checks, a long log, a report that cannot be saved, and that no name of a PS4 user and no Bluetooth address gets into the report.
+`app_input.cpp` runs the real main loop of the app with simulated controllers. It checks that no button controls the app in Test Mode, that tests do not disturb each other and that pages do not change by themselves. It also goes through the Controllers and Buttons pages and the sticks of a generic gamepad, with a controller that disappears, a held button and no answer in every dialog. The Diagnostics page is tested with real files: the checks, a long log, a report that cannot be saved, that no name of a PS4 user and no Bluetooth address gets into the report, and that the report stays in English.
 
 On a console, check that Square makes the right controller vibrate with two controllers connected, that "press the button you want" does not open a PS4 menu with the PS button, and that the old buttons come back without an answer.
 
 ```sh
-g++ -std=c++14 -g -w -fsanitize=address,undefined -DGRAPHICS_USES_FONT -Itests/host -Iapp/src -Iapp/src/common -Iinclude \
-    $(pkg-config --cflags freetype2) tests/app_input.cpp app/src/config_manager.cpp app/src/hid_profile.cpp \
+g++ -std=c++14 -g -w -fsanitize=address,undefined -DGRAPHICS_USES_FONT -DAPP_ROOT='"app"' -Itests/host -Iapp/src -Iapp/src/common -Iinclude \
+    $(pkg-config --cflags freetype2) tests/app_input.cpp app/src/config_manager.cpp app/src/hid_profile.cpp app/src/i18n.cpp \
     app/src/controllers_page.cpp app/src/kbm_page.cpp app/src/connect_page.cpp app/src/diagnostics_page.cpp -o /tmp/onefamily-input
 ASAN_OPTIONS=detect_leaks=0 /tmp/onefamily-input
 ```
@@ -168,22 +169,43 @@ On a console, check with a DualShock 4 in a game that a button set to None does 
 gcc -std=gnu11 -g -w -fsanitize=address,undefined -Dmain=daemon_main -Idaemon/include -Iinclude \
     -idirafter "$OO_PS4_TOOLCHAIN/include" -idirafter "$OO_PS4_TOOLCHAIN/include/orbis/_types" -c daemon/src/main.c -o /tmp/onefamily-main.o
 g++ -std=c++14 -g -w -fsanitize=address,undefined -Itests/host -Iapp/src -Iinclude tests/app_health.cpp /tmp/onefamily-main.o \
-    app/src/config_manager.cpp -o /tmp/onefamily-health
+    app/src/config_manager.cpp app/src/i18n.cpp -o /tmp/onefamily-health
 ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0 /tmp/onefamily-health
 ```
 
 ## Companion App screens
 
-`ui_preview.cpp` draws every screen of the app with the real UI code, also with long names, errors and four controllers, and writes them as PPM images. It fails if texts overlap, are cut or leave the area that every TV shows. It needs FreeType (`libfreetype-dev`) and `stb_image.h` from the SDK.
+`ui_preview.cpp` draws every screen of the app with the real UI code, also with long names, errors and four controllers, and writes them as PPM images. It fails if texts overlap, are cut or leave the area that every TV shows, or if a text leaves its card. It needs FreeType (`libfreetype-dev`) and `stb_image.h` from the SDK.
 
 ```sh
 mkdir -p /tmp/onefamily-ui
 g++ -std=c++14 -O2 -w -DGRAPHICS_USES_FONT -DAPP_ROOT='"app"' -Itests/host -Iapp/src -Iapp/src/common -Iinclude \
     $(pkg-config --cflags freetype2) -idirafter "$OO_PS4_TOOLCHAIN/include" \
     tests/ui_preview.cpp app/src/ui.cpp app/src/ps_background.cpp app/src/config_manager.cpp \
-    app/src/hid_profile.cpp app/src/common/graphics.cpp \
-    -Wl,--wrap=_ZN7Scene2D8DrawTextEPcP11FT_FaceRec_ii5ColorS3_ -lfreetype -o /tmp/onefamily-preview
+    app/src/hid_profile.cpp app/src/common/graphics.cpp app/src/i18n.cpp \
+    -Wl,--wrap=_ZN7Scene2D8DrawTextEPcP11FT_FaceRec_ii5ColorS3_ -Wl,--wrap=_ZN7Scene2D13DrawRectangleEiiii5Color -lfreetype -o /tmp/onefamily-preview
 /tmp/onefamily-preview /tmp/onefamily-ui
 ```
+
+A language as second argument draws the screens in that language:
+
+```sh
+/tmp/onefamily-preview /tmp/onefamily-ui it
+```
+
+## Translations
+
+The texts of the app are written in English in the code. `app/assets/lang/*.po` has one file per language, with the English text as the key.
+
+- New and changed texts stay in English during development. They are translated in every language when a new version is prepared, beta or stable.
+- `lang_check.py` compares the files with the code. Wrong values (`%s`, `%d`), double entries and characters that the fonts do not have are errors. Missing and old translations are only counted; with `--release` they are errors too. The check of the characters needs `pip install fonttools`.
+
+```sh
+python3 tests/lang_check.py -v          # -v lists the missing texts
+python3 tests/lang_check.py --release   # before every new version, then ui_preview in every language
+python3 tests/lang_check.py --list      # empty file for a new language
+```
+
+A new language also needs a line in `I18n::LANGUAGES` and `console_language()` (`app/src/i18n.cpp`) and in `app/pkg.gp4`. The fonts have the Latin characters of Western Europe and 5,500 Chinese characters.
 
 `scripts/generate_icons.js` generates the icons in `app/assets/icons` from the npm package `lucide-static`.

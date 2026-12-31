@@ -47,6 +47,14 @@
 		<file targ_path="assets/icons/btn_dpad_left.png" orig_path="assets/icons/btn_dpad_left.png" />
 		<file targ_path="assets/icons/btn_dpad_right.png" orig_path="assets/icons/btn_dpad_right.png" />
 		<file targ_path="assets/fonts/font_semibold.ttf" orig_path="assets/fonts/font_semibold.ttf" />
+		<file targ_path="assets/fonts/font_cjk.ttf" orig_path="assets/fonts/font_cjk.ttf" />
+		<file targ_path="assets/fonts/font_cjk_semibold.ttf" orig_path="assets/fonts/font_cjk_semibold.ttf" />
+		<file targ_path="assets/lang/it.po" orig_path="assets/lang/it.po" />
+		<file targ_path="assets/lang/es.po" orig_path="assets/lang/es.po" />
+		<file targ_path="assets/lang/pt.po" orig_path="assets/lang/pt.po" />
+		<file targ_path="assets/lang/fr.po" orig_path="assets/lang/fr.po" />
+		<file targ_path="assets/lang/de.po" orig_path="assets/lang/de.po" />
+		<file targ_path="assets/lang/zh_Hant.po" orig_path="assets/lang/zh_Hant.po" />
 		<file targ_path="assets/THIRD_PARTY_LICENSES.txt" orig_path="assets/THIRD_PARTY_LICENSES.txt" />
 		<file targ_path="assets/icons/ui_back.png" orig_path="assets/icons/ui_back.png" />
 		<file targ_path="assets/icons/ui_bell.png" orig_path="assets/icons/ui_bell.png" />
@@ -60,6 +68,7 @@
 		<file targ_path="assets/icons/ui_effect.png" orig_path="assets/icons/ui_effect.png" />
 		<file targ_path="assets/icons/ui_fail.png" orig_path="assets/icons/ui_fail.png" />
 		<file targ_path="assets/icons/ui_info.png" orig_path="assets/icons/ui_info.png" />
+		<file targ_path="assets/icons/ui_language.png" orig_path="assets/icons/ui_language.png" />
 		<file targ_path="assets/icons/ui_layout.png" orig_path="assets/icons/ui_layout.png" />
 		<file targ_path="assets/icons/ui_lightbar.png" orig_path="assets/icons/ui_lightbar.png" />
 		<file targ_path="assets/icons/ui_mute.png" orig_path="assets/icons/ui_mute.png" />
@@ -95,6 +104,7 @@
 			<dir targ_name="fonts" />
 			<dir targ_name="images" />
 			<dir targ_name="icons" />
+			<dir targ_name="lang" />
 			<dir targ_name="payload" />
 		</dir>
 	</rootdir>

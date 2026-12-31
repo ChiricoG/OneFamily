@@ -1,0 +1,2795 @@
+# Italian translation of the OneFamily Companion App.
+# msgid is the English text of the app: do not change it. msgstr is what the screen shows.
+# Keep %s, %d and the other values. If their order changes, write %1$s, %2$d... for all of them.
+# Short texts are best: tests/README.md tells how to see every page in this language.
+msgid ""
+msgstr ""
+"Language: it\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Test mode is on"
+msgstr "Modalità test attiva"
+
+msgid "Test mode is off"
+msgstr "Modalità test spenta"
+
+msgid "Hold R3 for 1 second to leave"
+msgstr "Tieni R3 1 secondo per uscire"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Input Tester"
+msgstr "Prova comandi"
+
+msgid "Controllers"
+msgstr "Controller"
+
+msgid "Diagnostics"
+msgstr "Diagnostica"
+
+msgid "Restart needed"
+msgstr "Riavvio necessario"
+
+msgid "Not running"
+msgstr "Non in esecuzione"
+
+msgid "See Diagnostics"
+msgstr "Vedi Diagnostica"
+
+msgid "Update available"
+msgstr "Aggiornamento"
+
+msgid "Settings saved"
+msgstr "Impostazioni salvate"
+
+msgid "For all controllers. Changes are saved and applied at once."
+msgstr "Per tutti i controller. Le modifiche sono salvate e attive subito."
+
+msgid "Stick Deadzone"
+msgstr "Zona morta delle levette"
+
+msgid "Ignores small stick movements. Raise it if a stick drifts."
+msgstr "Ignora i piccoli movimenti. Aumentala se una levetta si muove da sola."
+
+msgid "Trigger Sensitivity"
+msgstr "Sensibilità dei grilletti"
+
+msgid "How far a trigger must be pulled to count as pressed."
+msgstr "Quanto va premuto un grilletto perché conti come premuto."
+
+msgid "Swap Bumpers & Triggers"
+msgstr "Scambia dorsali e grilletti"
+
+msgid "LB and RB act as triggers, LT and RT as bumpers."
+msgstr "LB e RB fanno da grilletti, LT e RT da dorsali."
+
+msgid "Controller Vibration"
+msgstr "Vibrazione del controller"
+
+msgid "Rumble in games."
+msgstr "Vibrazione nei giochi."
+
+msgid "Switch Controller Layout"
+msgstr "Disposizione tasti Switch"
+
+msgid "By position (bottom button = Cross) or by letter (A = Circle, B = Cross)."
+msgstr "Per posizione (tasto in basso = Croce) o per lettera (A = Cerchio, B = Croce)."
+
+msgid "More Bluetooth Controllers"
+msgstr "Altri controller Bluetooth"
+
+msgid "Xbox Series, Xbox One and Elite 2. The first time: Controllers > Connect by Bluetooth."
+msgstr "Xbox Series, Xbox One ed Elite 2. La prima volta: Controller > Collega via Bluetooth."
+
+msgid "Xbox One S with older software. For newer ones choose Xbox Series."
+msgstr "Xbox One S con software vecchio. Per i più recenti scegli Xbox Series."
+
+msgid "Buttons and sticks only. Choose it if a controller stops answering."
+msgstr "Solo tasti e levette. Sceglilo se un controller smette di rispondere."
+
+msgid "Switch Pro and Joy-Con. Hold the sync button, then pair it in the PS4 settings."
+msgstr "Switch Pro e Joy-Con. Tieni premuto il tasto di sincronizzazione, poi associalo dalla PS4."
+
+msgid "One brand at a time, together with the DualSense."
+msgstr "Una marca alla volta, insieme al DualSense."
+
+msgid "Pair it in the PS4 settings: Devices > Bluetooth Devices. It works like a DualSense."
+msgstr "Associalo nelle impostazioni PS4: Dispositivi > Dispositivi Bluetooth. Funziona come un DualSense."
+
+msgid "Turn it on to connect this model by Bluetooth. Other controllers do not change."
+msgstr "Attivalo per collegare questo modello via Bluetooth. Gli altri controller non cambiano."
+
+msgid "System Notifications"
+msgstr "Notifiche di sistema"
+
+msgid "Pop-up messages when a controller connects or disconnects."
+msgstr "Messaggi quando un controller si collega o si scollega."
+
+msgid "Back / View Button"
+msgstr "Tasto Back / View"
+
+msgid "What the Xbox View / Back or the Switch Minus button does."
+msgstr "Cosa fa il tasto View / Back di Xbox o il tasto Meno di Switch."
+
+msgid "Touchpad Combo Button"
+msgstr "Tasto per il touchpad"
+
+msgid "Hold it with a direction for touchpad clicks. With Deferred, Share alone still works."
+msgstr "Tienilo premuto con una direzione per il touchpad. Ritardato: Share funziona anche da solo."
+
+msgid "Language"
+msgstr "Lingua"
+
+msgid "Language of this app. Automatic follows the PS4."
+msgstr "Lingua di questa app. \"Automatica\" segue la PS4."
+
+msgid "Tabs"
+msgstr "Schede"
+
+msgid "Change"
+msgstr "Cambia"
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "Exit"
+msgstr "Esci"
+
+msgid "Settings file"
+msgstr "File delle impostazioni"
+
+msgid "Pressed"
+msgstr "Premuto"
+
+msgid "Released"
+msgstr "Rilasciato"
+
+msgid "Stick"
+msgstr "Levetta"
+
+msgid "At rest"
+msgstr "Ferma"
+
+msgid "Moving"
+msgstr "Si muove"
+
+msgid "Deadzone"
+msgstr "Zona morta"
+
+msgid "Press anything: no button controls the app now."
+msgstr "Premi quello che vuoi: ora nessun tasto comanda l'app."
+
+msgid "Live sticks and triggers. Test mode is for the buttons."
+msgstr "Levette e grilletti dal vivo. Per i tasti c'è la modalità test."
+
+msgid "Press R3 to test every button"
+msgstr "Premi R3 per provare i tasti"
+
+msgid "Player %d"
+msgstr "Giocatore %d"
+
+msgid "Connected"
+msgstr "Collegato"
+
+msgid "Empty"
+msgstr "Vuoto"
+
+msgid "No controller for Player %d"
+msgstr "Nessun controller per il Giocatore %d"
+
+msgid "Connect a controller by USB, or a DualSense over Bluetooth."
+msgstr "Collega un controller via USB, o un DualSense via Bluetooth."
+
+msgid "Press Left or Right on the D-pad to switch to another connected player."
+msgstr "Premi sinistra o destra sulla croce direzionale per passare a un altro giocatore collegato."
+
+msgid "Hold to leave test mode"
+msgstr "Tieni premuto per uscire dal test"
+
+msgid "Waiting for the controller"
+msgstr "In attesa del controller"
+
+msgid "Player"
+msgstr "Giocatore"
+
+msgid "Waiting for a controller"
+msgstr "In attesa di un controller"
+
+msgid "Left Stick"
+msgstr "Levetta sinistra"
+
+msgid "Right Stick"
+msgstr "Levetta destra"
+
+msgid "Buttons"
+msgstr "Tasti"
+
+msgid "Press R3 to test"
+msgstr "Premi R3 per provarli"
+
+msgid "Left Trigger (LT / L2)"
+msgstr "Grilletto sinistro (LT / L2)"
+
+msgid "Right Trigger (RT / R2)"
+msgstr "Grilletto destro (RT / R2)"
+
+msgid "Vibration Test"
+msgstr "Prova della vibrazione"
+
+msgid "Left motor (strong)"
+msgstr "Motore sinistro (forte)"
+
+msgid "Right motor (light)"
+msgstr "Motore destro (leggero)"
+
+msgid "Both motors"
+msgstr "Entrambi i motori"
+
+msgid "Try both motors for 3 seconds"
+msgstr "Prova i due motori per 3 secondi"
+
+msgid "Not in test mode"
+msgstr "Non in modalità test"
+
+msgid "Wait for the drift check"
+msgstr "Attendi la fine del controllo"
+
+msgid "Now: %s"
+msgstr "Ora: %s"
+
+msgid "Left (strong), right (light), then both together."
+msgstr "Sinistro (forte), destro (leggero), poi entrambi insieme."
+
+msgid "Stick Drift Check"
+msgstr "Controllo del drift"
+
+msgid "Do not touch the sticks. Drift so far: %d"
+msgstr "Non toccare le levette. Drift finora: %d"
+
+msgid "Drift: %d. Suggested deadzone: %s"
+msgstr "Drift: %d. Zona morta consigliata: %s"
+
+msgid "Leave the test mode to use it"
+msgstr "Esci dalla modalità test per usarla"
+
+msgid "Use and save this deadzone"
+msgstr "Usa e salva questa zona morta"
+
+msgid "Measure the sticks at rest for 3 seconds"
+msgstr "Misura le levette ferme per 3 secondi"
+
+msgid "Finds the smallest deadzone that hides the drift."
+msgstr "Trova la zona morta più piccola che nasconde il drift."
+
+msgid "Test mode: only PS and Share still open the PS4 menus"
+msgstr "Test: solo PS e Share aprono ancora i menu della PS4"
+
+msgid "Test mode"
+msgstr "Modalità test"
+
+msgid "Vibration"
+msgstr "Vibrazione"
+
+msgid "Restart"
+msgstr "Ricomincia"
+
+msgid "Drift"
+msgstr "Drift"
+
+msgid "Apply"
+msgstr "Applica"
+
+msgid "Live values from the PS4"
+msgstr "Valori dal vivo dalla PS4"
+
+msgid "Battery unknown"
+msgstr "Batteria sconosciuta"
+
+msgid "Battery %d%%, charging"
+msgstr "Batteria %d%%, in carica"
+
+msgid "Battery %d%%"
+msgstr "Batteria %d%%"
+
+msgid "No player yet"
+msgstr "Ancora nessun giocatore"
+
+msgid "Default settings"
+msgstr "Impostazioni predefinite"
+
+msgid "Default buttons"
+msgstr "Tasti predefiniti"
+
+msgid "%d change"
+msgstr "%d modifica"
+
+msgid "%d changes"
+msgstr "%d modifiche"
+
+msgid "%d button changed"
+msgstr "%d tasto modificato"
+
+msgid "%d buttons changed"
+msgstr "%d tasti modificati"
+
+msgid "Default"
+msgstr "Predefinito"
+
+msgid "1 changed"
+msgstr "1 modificato"
+
+msgid "%d changed"
+msgstr "%d modificati"
+
+msgid "Choose a controller to change its buttons or settings."
+msgstr "Scegli un controller per cambiarne i tasti o le impostazioni."
+
+msgid "Not free"
+msgstr "Non libero"
+
+msgid "Free"
+msgstr "Libero"
+
+msgid "The mouse and the keyboard use this place."
+msgstr "Mouse e tastiera usano questo posto."
+
+msgid "Connect a controller by USB, or a DualSense by Bluetooth."
+msgstr "Collega un controller via USB, o un DualSense via Bluetooth."
+
+msgid "PS4 controller"
+msgstr "Controller PS4"
+
+msgid "Working"
+msgstr "Funziona"
+
+msgid "Your changes are on in games"
+msgstr "Le tue modifiche sono attive nei giochi"
+
+msgid "Used by the PS4 without OneFamily"
+msgstr "Usato dalla PS4 senza OneFamily"
+
+msgid "Connected, but it sends nothing"
+msgstr "Collegato, ma non invia nulla"
+
+msgid "Hold Cross on a pad to start"
+msgstr "Tieni premuto Croce per iniziare"
+
+msgid "Choose how to hold it"
+msgstr "Scegli come tenerlo"
+
+msgid "Press a button to check it"
+msgstr "Premi un tasto per controllarlo"
+
+msgid "Waiting for a free player"
+msgstr "In attesa di un giocatore libero"
+
+msgid "Working in Safe mode"
+msgstr "Funziona in modalità sicura"
+
+msgid "Mouse and keyboard connected"
+msgstr "Mouse e tastiera collegati"
+
+msgid "Only a keyboard connected"
+msgstr "Solo una tastiera collegata"
+
+msgid "Only a mouse connected"
+msgstr "Solo un mouse collegato"
+
+msgid "Not connected"
+msgstr "Non collegato"
+
+msgid "Connect by Bluetooth"
+msgstr "Collega via Bluetooth"
+
+msgid "Xbox Series, Xbox One and Elite 2"
+msgstr "Xbox Series, Xbox One ed Elite 2"
+
+msgid "Mouse and keyboard"
+msgstr "Mouse e tastiera"
+
+msgid "Off"
+msgstr "Spento"
+
+msgid "Paused"
+msgstr "In pausa"
+
+msgid "Press a key"
+msgstr "Premi un tasto"
+
+msgid "Not working"
+msgstr "Non funziona"
+
+msgid "Starting"
+msgstr "In avvio"
+
+msgid "On"
+msgstr "Attivo"
+
+msgid "Choose"
+msgstr "Scegli"
+
+msgid "Xbox controllers"
+msgstr "Controller Xbox"
+
+msgid "For Xbox Series, and for Xbox One and Elite 2 with current software. Next to the DualSense and to the controllers by USB."
+msgstr "Per Xbox Series, e per Xbox One ed Elite 2 con software aggiornato. Insieme al DualSense e ai controller via USB."
+
+msgid "Connect one"
+msgstr "Collegane uno"
+
+msgid "Only the first time"
+msgstr "Solo la prima volta"
+
+msgid "Other controllers"
+msgstr "Altri controller"
+
+msgid "In the PS4: Settings > Devices > Bluetooth Devices."
+msgstr "Sulla PS4: Impostazioni > Dispositivi > Dispositivi Bluetooth."
+
+msgid "Switch Pro, Joy-Con, first Xbox One S"
+msgstr "Switch Pro, Joy-Con, prime Xbox One S"
+
+msgid "First choose the brand in Settings > More Bluetooth Controllers of this app, then connect it in the PS4 in the same way."
+msgstr "Prima scegli la marca in Impostazioni > Altri controller Bluetooth di questa app, poi collegalo dalla PS4 allo stesso modo."
+
+msgid "Open"
+msgstr "Apri"
+
+msgid "Use as a controller"
+msgstr "Usali come controller"
+
+msgid "None"
+msgstr "Nessuno"
+
+msgid "Keys"
+msgstr "Tasti da usare"
+
+msgid "Mouse speed"
+msgstr "Velocità del mouse"
+
+msgid "What you can do"
+msgstr "Cosa puoi fare"
+
+msgid "Open the settings"
+msgstr "Apri le impostazioni"
+
+msgid "Open and turn it on"
+msgstr "Apri e attivali"
+
+msgid "Keys, mouse speed, try the aim"
+msgstr "Tasti, velocità del mouse, prova la mira"
+
+msgid "Mouse and keyboard together are one player, as a DualShock 4, in games and in the PS4 menus."
+msgstr "Mouse e tastiera insieme sono un giocatore, come un DualShock 4, nei giochi e nei menu della PS4."
+
+msgid "By USB, also with one wireless receiver for both."
+msgstr "Via USB, anche con un solo ricevitore wireless."
+
+msgid "No controller"
+msgstr "Nessun controller"
+
+msgid "The controllers that OneFamily uses are shown here as soon as you connect them."
+msgstr "I controller usati da OneFamily compaiono qui appena li colleghi."
+
+msgid "OneFamily is not running, so it cannot use any controller. The Info page says what to do."
+msgstr "OneFamily non è in esecuzione, quindi non può usare nessun controller. La pagina Info dice cosa fare."
+
+msgid "Changes in games"
+msgstr "Modifiche nei giochi"
+
+msgid "Buttons, all users"
+msgstr "Tasti, tutti gli utenti"
+
+msgid "Users with own settings"
+msgstr "Utenti personalizzati"
+
+msgid "Change buttons"
+msgstr "Cambia i tasti"
+
+msgid "Move a button, or turn it off"
+msgstr "Sposta un tasto, o disattivalo"
+
+msgid "DualShock 4 settings"
+msgstr "Impostazioni DualShock 4"
+
+msgid "Deadzones and vibration"
+msgstr "Zone morte e vibrazione"
+
+msgid "Only for games. On the home screen and in the menus the controller stays as it is."
+msgstr "Solo per i giochi. Nella schermata Home e nei menu il controller resta com'è."
+
+msgid "Connection"
+msgstr "Collegamento"
+
+msgid "Controller ID"
+msgstr "ID del controller"
+
+msgid "If it has motors"
+msgstr "Se ha i motori"
+
+msgid "Available"
+msgstr "Disponibile"
+
+msgid "Not available"
+msgstr "Non disponibile"
+
+msgid "Motion"
+msgstr "Movimento"
+
+msgid "Mode"
+msgstr "Modalità"
+
+msgid "Extended"
+msgstr "Estesa"
+
+msgid "Safe"
+msgstr "Sicura"
+
+msgid "Choose what every button does"
+msgstr "Scegli cosa fa ogni tasto"
+
+msgid "Find controller"
+msgstr "Trova il controller"
+
+msgid "It vibrates for a moment"
+msgstr "Vibra per un momento"
+
+msgid "DualSense settings"
+msgstr "Impostazioni DualSense"
+
+msgid "Lights, triggers, Bluetooth mode"
+msgstr "Luci, grilletti, modalità Bluetooth"
+
+msgid "Find"
+msgstr "Trova"
+
+msgid "No controller connected"
+msgstr "Nessun controller collegato"
+
+msgid "%d controller connected"
+msgstr "%d controller collegato"
+
+msgid "%d controllers connected"
+msgstr "%d controller collegati"
+
+msgid "Up to 4 at the same time"
+msgstr "Fino a 4 insieme"
+
+msgid "How do you hold it?"
+msgstr "Come lo tieni?"
+
+msgid "As on the Nintendo Switch, two buttons choose it:"
+msgstr "Come su Nintendo Switch, lo scelgono due tasti:"
+
+msgid "Left and right Joy-Con together, as one controller."
+msgstr "Joy-Con sinistro e destro insieme, come un solo controller."
+
+msgid "One Joy-Con sideways, for one player."
+msgstr "Un Joy-Con in orizzontale, per un giocatore."
+
+msgid "The PS4 asks who uses the controller only after this choice."
+msgstr "La PS4 chiede chi usa il controller solo dopo questa scelta."
+
+msgid "It sends nothing"
+msgstr "Non invia nulla"
+
+msgid "No buttons yet"
+msgstr "Ancora nessun tasto"
+
+msgid "The PS4 and the DualSense are connected, but no buttons arrive."
+msgstr "La PS4 e il DualSense sono collegati, ma non arriva nessun tasto."
+
+msgid "Press a button on the DualSense. If nothing changes here:"
+msgstr "Premi un tasto sul DualSense. Se qui non cambia nulla:"
+
+msgid "Hold PS on the DualSense for 10 seconds, until its light turns off."
+msgstr "Tieni premuto PS sul DualSense per 10 secondi, finché la luce si spegne."
+
+msgid "Do not touch it for 6 minutes."
+msgstr "Non toccarlo per 6 minuti."
+
+msgid "Press PS once."
+msgstr "Premi PS una volta."
+
+msgid "Known problem, not solved yet. Your settings are not the cause."
+msgstr "Problema noto, non ancora risolto. Non dipende dalle tue impostazioni."
+
+msgid "For the original PS4 controllers, only in games."
+msgstr "Per i controller originali della PS4, solo nei giochi."
+
+msgid "For every controller of this model."
+msgstr "Per tutti i controller di questo modello."
+
+msgid "Press R3 to try the buttons"
+msgstr "Premi R3 per provare i tasti"
+
+msgid "Used by the PS4"
+msgstr "Usato dalla PS4"
+
+msgid "Extra button"
+msgstr "Tasto extra"
+
+msgid "Extra buttons"
+msgstr "Tasti extra"
+
+msgid "They do this in addition to the buttons above."
+msgstr "Fanno questo in aggiunta ai tasti qui sopra."
+
+msgid "Sticks"
+msgstr "Levette"
+
+msgid "For a stick that moves the wrong way."
+msgstr "Per una levetta che si muove al contrario."
+
+msgid "Changed"
+msgstr "Modificato"
+
+msgid "Press the buttons of the controller to see what they do"
+msgstr "Premi i tasti del controller per vedere cosa fanno"
+
+msgid "Assign"
+msgstr "Assegna"
+
+msgid "Defaults"
+msgstr "Predefiniti"
+
+msgid "Undo"
+msgstr "Annulla"
+
+msgid "Save and go back"
+msgstr "Salva e torna indietro"
+
+msgid "Back"
+msgstr "Indietro"
+
+msgid "Set the stick"
+msgstr "Imposta la levetta"
+
+msgid "Press Cross to set it"
+msgstr "Premi Croce per impostarla"
+
+msgid "Then push the stick two times"
+msgstr "Poi spingi la levetta due volte"
+
+msgid "Left and right to choose"
+msgstr "Sinistra e destra per scegliere"
+
+msgid "Press Cross to assign"
+msgstr "Premi Croce per assegnare"
+
+msgid "Or Cross, then the button to copy"
+msgstr "O Croce, poi il tasto da copiare"
+
+msgid "Then press the button you want"
+msgstr "Poi premi il tasto che vuoi"
+
+msgid "Try the left stick"
+msgstr "Prova la levetta sinistra"
+
+msgid "Try the right stick"
+msgstr "Prova la levetta destra"
+
+msgid "Now push it to the right"
+msgstr "Ora spingila a destra"
+
+msgid "Push the left stick up"
+msgstr "Spingi in su la levetta sinistra"
+
+msgid "Push the right stick up"
+msgstr "Spingi in su la levetta destra"
+
+msgid "The dot must follow your finger."
+msgstr "Il punto deve seguire il tuo dito."
+
+msgid "Step %d of 2. All the way, then let it go."
+msgstr "Passo %d di 2. Fino in fondo, poi lasciala andare."
+
+msgid "Old setting in %d second"
+msgstr "Impostazione precedente tra %d secondo"
+
+msgid "Old setting in %d seconds"
+msgstr "Impostazione precedente tra %d secondi"
+
+msgid "Closes in %d second, nothing changes"
+msgstr "Si chiude tra %d secondo, non cambia nulla"
+
+msgid "Closes in %d seconds, nothing changes"
+msgstr "Si chiude tra %d secondi, non cambia nulla"
+
+msgid "Keep"
+msgstr "Tieni"
+
+msgid "Old setting"
+msgstr "Annulla"
+
+msgid "Use the controller of Player %d. It does not control the app now."
+msgstr "Usa il controller del Giocatore %d. Ora non comanda l'app."
+
+msgid "Press the key for %s"
+msgstr "Premi il tasto per: %s"
+
+msgid "A key, a mouse button or the wheel. It does not control the app."
+msgstr "Un tasto, un pulsante del mouse o la rotella. Non comanda l'app."
+
+msgid "Cancel, on a controller"
+msgstr "Annulla, su un controller"
+
+msgid "Turn on mouse and keyboard?"
+msgstr "Attivare mouse e tastiera?"
+
+msgid "They become a controller, and the PS4 cannot use them to type."
+msgstr "Diventano un controller, e la PS4 non può usarli per scrivere."
+
+msgid "To type again: turn this off, then plug them in again."
+msgstr "Per scrivere di nuovo: spegni questa opzione, poi ricollegali."
+
+msgid "Leave it off for games with their own mouse support."
+msgstr "Lascia spento per i giochi che supportano già il mouse."
+
+msgid "Turn on"
+msgstr "Attiva"
+
+msgid "Not now"
+msgstr "Non ora"
+
+msgid "Which button should %s copy?"
+msgstr "Quale tasto deve copiare %s?"
+
+msgid "Press the button for %s"
+msgstr "Premi il tasto per: %s"
+
+msgid "Only this press is read, it does not control the app."
+msgstr "Questa pressione non comanda l'app."
+
+msgid "Use the controller of Player %d. Only this press is read, it does not control the app."
+msgstr "Usa il controller del Giocatore %d. Questa pressione non comanda l'app."
+
+msgid "Turn on the changes in games?"
+msgstr "Attivare le modifiche nei giochi?"
+
+msgid "OneFamily adds a small GoldHEN plugin that starts with every game."
+msgstr "OneFamily aggiunge un piccolo plugin GoldHEN che parte con ogni gioco."
+
+msgid "Restart the game that is open now to use it."
+msgstr "Riavvia il gioco aperto ora per usarlo."
+
+msgid "If a game does not start any more, turn it off here."
+msgstr "Se un gioco non si avvia più, disattivalo qui."
+
+msgid "Keep the new buttons?"
+msgstr "Tenere i nuovi tasti?"
+
+msgid "They are already active. Without an answer the old ones come back,"
+msgstr "Sono già attivi. Senza risposta tornano quelli di prima,"
+
+msgid "so a wrong choice cannot lock you out."
+msgstr "così una scelta sbagliata non può bloccarti."
+
+msgid "Old buttons in %d second"
+msgstr "Tasti precedenti tra %d secondo"
+
+msgid "Old buttons in %d seconds"
+msgstr "Tasti precedenti tra %d secondi"
+
+msgid "Old buttons"
+msgstr "Tasti precedenti"
+
+msgid "As in the game"
+msgstr "Come nel gioco"
+
+msgid "Changes in Games"
+msgstr "Modifiche nei giochi"
+
+msgid "Restart the game after you change this."
+msgstr "Riavvia il gioco dopo averlo cambiato."
+
+msgid "User"
+msgstr "Utente"
+
+msgid "Every PS4 user without own settings."
+msgstr "Utenti PS4 senza impostazioni proprie."
+
+msgid "This user has own settings."
+msgstr "Questo utente ha impostazioni proprie."
+
+msgid "Same as All users until a change."
+msgstr "Come tutti gli utenti, finché non cambi."
+
+msgid "Move them, or turn off a broken one."
+msgstr "Spostali, o disattivane uno rotto."
+
+msgid "Left Stick Deadzone"
+msgstr "Zona morta levetta sinistra"
+
+msgid "Raise it if the left stick drifts."
+msgstr "Aumentala se la sinistra si muove da sola."
+
+msgid "Right Stick Deadzone"
+msgstr "Zona morta levetta destra"
+
+msgid "Raise it if the right stick drifts."
+msgstr "Aumentala se la destra si muove da sola."
+
+msgid "L2 Deadzone"
+msgstr "Zona morta di L2"
+
+msgid "Ignores the first part of the trigger."
+msgstr "Ignora la prima parte del grilletto."
+
+msgid "R2 Deadzone"
+msgstr "Zona morta di R2"
+
+msgid "Raise it if R2 is pressed by itself."
+msgstr "Aumentala se R2 si preme da solo."
+
+msgid "Vibration Strength"
+msgstr "Forza della vibrazione"
+
+msgid "Less vibration also saves battery."
+msgstr "Meno vibrazione, più batteria."
+
+msgid "Weak"
+msgstr "Debole"
+
+msgid "Medium"
+msgstr "Media"
+
+msgid "Full"
+msgstr "Massima"
+
+msgid "Where it works"
+msgstr "Dove funziona"
+
+msgid "Games"
+msgstr "Giochi"
+
+msgid "All the settings of this page"
+msgstr "Tutte le impostazioni di questa pagina"
+
+msgid "Home screen and menus"
+msgstr "Schermata Home e menu"
+
+msgid "The PS4 reads the controller there"
+msgstr "Lì è la PS4 a leggere il controller"
+
+msgid "They have their own settings"
+msgstr "Hanno le loro impostazioni"
+
+msgid "Another plugin is on"
+msgstr "È attivo un altro plugin"
+
+msgid "gamepad_helper changes the same buttons. Use only one of the two."
+msgstr "gamepad_helper cambia gli stessi tasti. Usa solo uno dei due."
+
+msgid "Remove its line from /data/GoldHEN/plugins.ini, or turn the changes off here."
+msgstr "Togli la sua riga da /data/GoldHEN/plugins.ini, o disattiva qui le modifiche."
+
+msgid "New games use these settings. Restart a game that is already open."
+msgstr "I nuovi giochi usano queste impostazioni. Riavvia un gioco già aperto."
+
+msgid "Games read the controller directly. Turn it on to use your settings."
+msgstr "I giochi leggono direttamente il controller. Attiva le modifiche per usare le tue impostazioni."
+
+msgid "Plugins must be on in the GoldHEN settings. If a game does not start, turn this off."
+msgstr "I plugin devono essere attivi nelle impostazioni GoldHEN. Se un gioco non parte, disattiva questa opzione."
+
+msgid "Same as All users"
+msgstr "Come tutti gli utenti"
+
+msgid "On in games"
+msgstr "Attivo nei giochi"
+
+msgid "Settings follow the PS4 user, not the controller"
+msgstr "Le impostazioni seguono l'utente PS4, non il controller"
+
+msgid "Low"
+msgstr "Bassa"
+
+msgid "High"
+msgstr "Alta"
+
+msgid "Together they are one DualShock 4, in games and in menus."
+msgstr "Insieme sono un DualShock 4, nei giochi e nei menu."
+
+msgid "Press R3 to try the aim"
+msgstr "Premi R3 per provare la mira"
+
+msgid "Use as a Controller"
+msgstr "Usali come controller"
+
+msgid "The PS4 stops using them to type."
+msgstr "La PS4 smette di usarli per scrivere."
+
+msgid "What every key and mouse button does."
+msgstr "Cosa fa ogni tasto di tastiera e mouse."
+
+msgid "Mouse Speed"
+msgstr "Velocità del mouse"
+
+msgid "How far the camera turns."
+msgstr "Quanto gira la visuale."
+
+msgid "Speed While Aiming"
+msgstr "Velocità durante la mira"
+
+msgid "Used while L2 is pressed."
+msgstr "Usata mentre L2 è premuto."
+
+msgid "Up and Down"
+msgstr "Su e giù"
+
+msgid "Which way the mouse moves the camera."
+msgstr "In che verso il mouse muove la visuale."
+
+msgid "Inverted"
+msgstr "Invertito"
+
+msgid "Normal"
+msgstr "Normale"
+
+msgid "Deadzone of the Game"
+msgstr "Zona morta del gioco"
+
+msgid "Raise it if slow movements do nothing."
+msgstr "Aumentala se i gesti lenti non fanno nulla."
+
+msgid "Smoothing"
+msgstr "Fluidità"
+
+msgid "Softer, but later. Low suits 30 fps."
+msgstr "Più morbido, ma in ritardo."
+
+msgid "Aim Key (L2)"
+msgstr "Tasto per mirare (L2)"
+
+msgid "Hold it, or press it once."
+msgstr "Tienilo premuto, o premilo una volta."
+
+msgid "Press once"
+msgstr "Premi una volta"
+
+msgid "Hold"
+msgstr "Tieni premuto"
+
+msgid "Try the aim"
+msgstr "Prova la mira"
+
+msgid "%d hit"
+msgstr "%d colpo"
+
+msgid "%d hits"
+msgstr "%d colpi"
+
+msgid "Aim at the blue circle and press the key of R2."
+msgstr "Mira al cerchio blu e premi il tasto di R2."
+
+msgid "Set the speed until this feels right."
+msgstr "Regola la velocità finché ti trovi bene."
+
+msgid "Every game turns at its own speed."
+msgstr "Ogni gioco gira alla sua velocità."
+
+msgid "On, Player %d"
+msgstr "Attivo, Giocatore %d"
+
+msgid "Ready"
+msgstr "Pronto"
+
+msgid "Waiting"
+msgstr "In attesa"
+
+msgid "They are connected, but the PS4 uses them. Turn this on to play with them."
+msgstr "Sono collegati, ma li usa la PS4. Attiva questa opzione per giocarci."
+
+msgid "Connect a mouse and a keyboard by USB, then turn this on."
+msgstr "Collega mouse e tastiera via USB, poi attiva questa opzione."
+
+msgid "Nothing they do reaches the game. Press %s to go on."
+msgstr "Nulla di quello che fanno arriva al gioco. Premi %s per continuare."
+
+msgid "Nothing they do reaches the game."
+msgstr "Nulla di quello che fanno arriva al gioco."
+
+msgid "Press a key or click to join. The PS4 asks who uses this controller."
+msgstr "Premi un tasto o fai clic per entrare. La PS4 chiede chi usa questo controller."
+
+msgid "The PS4 does not release them. Unplug them, then plug them in again."
+msgstr "La PS4 non li rilascia. Scollegali, poi ricollegali."
+
+msgid "This takes a few seconds."
+msgstr "Ci vogliono alcuni secondi."
+
+msgid "Connect a mouse and a keyboard by USB."
+msgstr "Collega mouse e tastiera via USB."
+
+msgid "Driving mode: forward is R2, back is L2. %s leaves it."
+msgstr "Modalità guida: avanti è R2, indietro è L2. %s la chiude."
+
+msgid "Driving mode: forward is R2, back is L2."
+msgstr "Modalità guida: avanti è R2, indietro è L2."
+
+msgid "Only the keyboard is connected."
+msgstr "È collegata solo la tastiera."
+
+msgid "Only the mouse is connected."
+msgstr "È collegato solo il mouse."
+
+msgid "%s pauses them at any time."
+msgstr "%s li mette in pausa in qualsiasi momento."
+
+msgid "Mouse and keyboard work."
+msgstr "Mouse e tastiera funzionano."
+
+msgid "To type on the PS4 again: turn this off, then plug them in again."
+msgstr "Per scrivere di nuovo sulla PS4: spegni questa opzione, poi ricollegali."
+
+msgid "Mouse, keyboard and controllers do not control the app"
+msgstr "Mouse, tastiera e controller non comandano l'app"
+
+msgid "Changes are saved at once"
+msgstr "Le modifiche sono salvate subito"
+
+msgid "You do not need to restart the game"
+msgstr "Non serve riavviare il gioco"
+
+msgid "One key or mouse button for every action."
+msgstr "Un tasto della tastiera o del mouse per ogni azione."
+
+msgid "Press R3 to try the keys"
+msgstr "Premi R3 per provare i tasti"
+
+msgid "Default keys"
+msgstr "Tasti predefiniti"
+
+msgid "%d key changed"
+msgstr "%d tasto modificato"
+
+msgid "%d keys changed"
+msgstr "%d tasti modificati"
+
+msgid "The mouse moves the right stick. Side buttons and the wheel can be used too."
+msgstr "Il mouse muove la levetta destra. Puoi usare anche i pulsanti laterali e la rotella."
+
+msgid "Press the keys to see what they do"
+msgstr "Premi i tasti per vedere cosa fanno"
+
+msgid "No key"
+msgstr "Nessun tasto"
+
+msgid "Then press the key you want"
+msgstr "Poi premi il tasto che vuoi"
+
+msgid "Changes are saved and sent to the controller at once."
+msgstr "Le modifiche sono salvate e inviate subito al controller."
+
+msgid "Lightbar Mode"
+msgstr "Modalità barra luminosa"
+
+msgid "What the lightbar shows while you play."
+msgstr "Cosa mostra la barra mentre giochi."
+
+msgid "Lightbar Color"
+msgstr "Colore barra luminosa"
+
+msgid "Used when the mode is Static Color."
+msgstr "Usato quando la modalità è \"Colore fisso\"."
+
+msgid "LED Brightness"
+msgstr "Luminosità dei LED"
+
+msgid "Lightbar and player lights."
+msgstr "Barra luminosa e luci del giocatore."
+
+msgid "Vibration is off in Settings."
+msgstr "La vibrazione è spenta in Impostazioni."
+
+msgid "Needs Extended mode."
+msgstr "Richiede la modalità estesa."
+
+msgid "Lower it if it is too strong."
+msgstr "Abbassala se è troppo forte."
+
+msgid "Strong"
+msgstr "Forte"
+
+msgid "Adaptive Triggers"
+msgstr "Grilletti adattivi"
+
+msgid "Resistance or vibration of the triggers."
+msgstr "Resistenza o vibrazione dei grilletti."
+
+msgid "Trigger Effect Target"
+msgstr "Grilletti con l'effetto"
+
+msgid "Which triggers use the effect."
+msgstr "Quali grilletti usano l'effetto."
+
+msgid "Player Lights"
+msgstr "Luci del giocatore"
+
+msgid "White lights below the touchpad."
+msgstr "Luci bianche sotto il touchpad."
+
+msgid "Game Audio"
+msgstr "Audio di gioco"
+
+msgid "Only on PS4 firmware 9.00."
+msgstr "Solo su firmware PS4 9.00."
+
+msgid "Controller sounds of games. FW 9.00."
+msgstr "Suoni dei giochi sul controller. FW 9.00."
+
+msgid "Speaker Volume"
+msgstr "Volume dell'altoparlante"
+
+msgid "Volume of Game Audio."
+msgstr "Volume dell'audio di gioco."
+
+msgid "Used when Game Audio is on."
+msgstr "Usato quando l'audio di gioco è attivo."
+
+msgid "Muted"
+msgstr "Muto"
+
+msgid "Mute Button"
+msgstr "Tasto Mute"
+
+msgid "Other actions are in Buttons."
+msgstr "Le altre azioni sono in Tasti."
+
+msgid "Bluetooth Mode"
+msgstr "Modalità Bluetooth"
+
+msgid "With vibration, motion and triggers."
+msgstr "Con vibrazione, movimento e grilletti."
+
+msgid "Buttons and sticks only."
+msgstr "Solo tasti e levette."
+
+msgid "Extended mode"
+msgstr "Modalità estesa"
+
+msgid "Safe mode"
+msgstr "Modalità sicura"
+
+msgid "Extended mode needs firmware 9.00 or later."
+msgstr "La modalità estesa richiede il firmware 9.00 o successivo."
+
+msgid "Off: no buttons arrived with Extended mode on this PS4."
+msgstr "Spenta: con la modalità estesa non arrivavano tasti su questa PS4."
+
+msgid "The PS4 does not accept Extended mode for this controller."
+msgstr "La PS4 non accetta la modalità estesa per questo controller."
+
+msgid "Extended mode is off, or the controller is still connecting."
+msgstr "La modalità estesa è spenta, o il controller si sta ancora collegando."
+
+msgid "Bluetooth reports"
+msgstr "Report Bluetooth"
+
+msgid "Motion and touchpad"
+msgstr "Movimento e touchpad"
+
+msgid "Adaptive triggers"
+msgstr "Grilletti adattivi"
+
+msgid "PS4 firmware"
+msgstr "Firmware PS4"
+
+msgid "Connection details"
+msgstr "Dettagli del collegamento"
+
+msgid "Try"
+msgstr "Prova"
+
+msgid "Mute"
+msgstr "Muto"
+
+msgid "%d DualSense connected"
+msgstr "%d DualSense collegati"
+
+msgid "DualSense connected"
+msgstr "DualSense collegato"
+
+msgid "The settings apply to every DualSense"
+msgstr "Le impostazioni valgono per tutti i DualSense"
+
+msgid "What works, what does not, and a file for your bug report."
+msgstr "Cosa funziona, cosa no, e un file per segnalare un problema."
+
+msgid "What to do"
+msgstr "Cosa fare"
+
+msgid "Report ready, %d KB"
+msgstr "Rapporto pronto, %d KB"
+
+msgid "Copy it to your PC by FTP and attach it to an issue on github.com/ChiricoG/OneFamily."
+msgstr "Copialo sul PC via FTP e allegalo a una segnalazione su github.com/ChiricoG/OneFamily."
+
+msgid "Add your GoldHEN version: the app cannot read it."
+msgstr "Aggiungi la versione di GoldHEN: l'app non può leggerla."
+
+msgid "Report for a bug"
+msgstr "Rapporto per un problema"
+
+msgid "One file with these checks, your settings, the buttons you changed and the logs."
+msgstr "Un solo file con questi controlli, le tue impostazioni, i tasti modificati e i log."
+
+msgid "PS4 user names and Bluetooth addresses are hidden."
+msgstr "I nomi degli utenti PS4 e gli indirizzi Bluetooth sono nascosti."
+
+msgid "Create the report"
+msgstr "Crea il rapporto"
+
+msgid "Report"
+msgstr "Rapporto"
+
+msgid "Log"
+msgstr "Log"
+
+msgid "Check again"
+msgstr "Ricontrolla"
+
+msgid "%d thing to look at"
+msgstr "%d cosa da guardare"
+
+msgid "%d things to look at"
+msgstr "%d cose da guardare"
+
+msgid "No problems found"
+msgstr "Nessun problema trovato"
+
+msgid "Choose it to see what to do"
+msgstr "Sceglila per sapere cosa fare"
+
+msgid "OneFamily works as it should"
+msgstr "OneFamily funziona come deve"
+
+msgid "If it happens again, create a report with Square and open an issue on github.com/ChiricoG/OneFamily."
+msgstr "Se succede di nuovo, crea un rapporto con Quadrato e apri una segnalazione su github.com/ChiricoG/OneFamily."
+
+msgid "It stopped."
+msgstr "Si è fermato."
+
+msgid "OneFamily could not get this PS4 ready. If the PS4 stopped before, turn More Bluetooth Controllers off and on in Settings."
+msgstr "OneFamily non è riuscito a preparare questa PS4. Se prima la PS4 si era bloccata, spegni e riaccendi Altri controller Bluetooth in Impostazioni."
+
+msgid "The Bluetooth of the PS4 was busy. Close the Bluetooth page of the PS4 settings, wait a moment and try again."
+msgstr "Il Bluetooth della PS4 era occupato. Chiudi la pagina Bluetooth delle impostazioni PS4, aspetta un momento e riprova."
+
+msgid "The controller did not answer. Hold the small button until the Xbox logo blinks fast, keep it near and try again."
+msgstr "Il controller non ha risposto. Tieni premuto il tasto piccolo finché il logo Xbox lampeggia veloce, tienilo vicino e riprova."
+
+msgid "The pairing did not work. Make the controller blink fast and try again."
+msgstr "L'associazione non è riuscita. Fai lampeggiare veloce il controller e riprova."
+
+msgid "This PS4 did not accept the model."
+msgstr "Questa PS4 non ha accettato il modello."
+
+msgid "Too many controllers. Turn one off, or remove old ones in the PS4: Settings > Devices > Bluetooth Devices."
+msgstr "Troppi controller. Spegnine uno, o rimuovi i vecchi sulla PS4: Impostazioni > Dispositivi > Dispositivi Bluetooth."
+
+msgid "It is connected, but no button arrived."
+msgstr "È collegato, ma non è arrivato nessun tasto."
+
+msgid "The connection ended. Make the controller blink fast and try again."
+msgstr "Il collegamento è caduto. Fai lampeggiare veloce il controller e riprova."
+
+msgid "It was stopped."
+msgstr "È stato interrotto."
+
+msgid "OneFamily did not answer. Open Diagnostics and press Square to check it."
+msgstr "OneFamily non ha risposto. Apri Diagnostica e premi Quadrato per controllarlo."
+
+msgid "Connect a Controller"
+msgstr "Collega un controller"
+
+msgid "%s by Bluetooth"
+msgstr "%s via Bluetooth"
+
+msgid "The PS4 and the controller are paired"
+msgstr "La PS4 e il controller vengono associati"
+
+msgid "Paired, and the PS4 accepts the model"
+msgstr "Associato, e la PS4 accetta il modello"
+
+msgid "Saved"
+msgstr "Salvato"
+
+msgid "To connect again without pairing"
+msgstr "Per ricollegarlo senza associarlo di nuovo"
+
+msgid "Saving"
+msgstr "Salvataggio"
+
+msgid "The PS4 remembers it"
+msgstr "La PS4 se lo ricorda"
+
+msgid "The PS4 did not save it"
+msgstr "La PS4 non lo ha salvato"
+
+msgid "The first button arrives"
+msgstr "Arriva il primo tasto"
+
+msgid "Press a button on the controller"
+msgstr "Premi un tasto sul controller"
+
+msgid "Buttons, sticks and triggers arrive"
+msgstr "Arrivano tasti, levette e grilletti"
+
+msgid "No button arrived"
+msgstr "Non è arrivato nessun tasto"
+
+msgid "%d s"
+msgstr "%d s"
+
+msgid "Keep it near the PS4"
+msgstr "Tienilo vicino alla PS4"
+
+msgid "Try it in the Input Tester"
+msgstr "Provalo in Prova comandi"
+
+msgid "Its logo must blink fast"
+msgstr "Il suo logo deve lampeggiare veloce"
+
+msgid "It works"
+msgstr "Funziona"
+
+msgid "Stopped at step %d"
+msgstr "Fermo al passo %d"
+
+msgid "Connecting"
+msgstr "Collegamento in corso"
+
+msgid "You can go back and play. The PS4 did not save it: after you turn it off, connect it again from here."
+msgstr "Puoi tornare indietro e giocare. La PS4 non lo ha salvato: dopo averlo spento, ricollegalo da qui."
+
+msgid "You can go back and play. Next time, press the Xbox button to turn it on."
+msgstr "Puoi tornare indietro e giocare. La prossima volta premi il tasto Xbox per accenderlo."
+
+msgid "Do not turn it off. This takes up to 30 seconds."
+msgstr "Non spegnerlo. Ci vogliono fino a 30 secondi."
+
+msgid "Try again"
+msgstr "Riprova"
+
+msgid "Done"
+msgstr "Fatto"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Xbox Series, Xbox One and Elite 2 controllers."
+msgstr "Controller Xbox Series, Xbox One ed Elite 2."
+
+msgid "Searching"
+msgstr "Ricerca in corso"
+
+msgid "No controller found"
+msgstr "Nessun controller trovato"
+
+msgid "Nothing searched yet"
+msgstr "Ancora nessuna ricerca"
+
+msgid "Strong signal"
+msgstr "Segnale forte"
+
+msgid "Good signal"
+msgstr "Segnale buono"
+
+msgid "Weak signal"
+msgstr "Segnale debole"
+
+msgid "Before you start"
+msgstr "Prima di iniziare"
+
+msgid "An older controller needs an update: Xbox Accessories app on a PC."
+msgstr "Un controller meno recente va aggiornato: app Accessori Xbox su PC."
+
+msgid "Turn the controller on."
+msgstr "Accendi il controller."
+
+msgid "Hold the small button at the top until the Xbox logo blinks fast."
+msgstr "Tieni premuto il tasto piccolo in alto finché il logo Xbox lampeggia veloce."
+
+msgid "Searching, %d seconds left"
+msgstr "Ricerca, ancora %d secondi"
+
+msgid "The controller appears here as soon as the PS4 finds it. Keep it near."
+msgstr "Il controller compare qui appena la PS4 lo trova. Tienilo vicino."
+
+msgid "You can connect it now. Save and close your game first."
+msgstr "Ora puoi collegarlo. Prima salva e chiudi il gioco."
+
+msgid "You can connect it now. %s controllers by Bluetooth stop working then. Save and close your game first."
+msgstr "Ora puoi collegarlo. I controller %s via Bluetooth smetteranno di funzionare. Prima salva e chiudi il gioco."
+
+msgid "Connect it?"
+msgstr "Collegarlo?"
+
+msgid "Not supported"
+msgstr "Non supportato"
+
+msgid "Nothing found"
+msgstr "Non è stato trovato nulla"
+
+msgid "Only Xbox controllers can be connected here. Try this one with a cable."
+msgstr "Qui si possono collegare solo controller Xbox. Prova questo con un cavo."
+
+msgid "%s controllers by Bluetooth stop working: only one brand at a time can be used next to the DualSense."
+msgstr "I controller %s via Bluetooth smettono di funzionare: insieme al DualSense si può usare solo una marca alla volta."
+
+msgid "It works next to the DualSense and to the controllers by USB."
+msgstr "Funziona insieme al DualSense e ai controller via USB."
+
+msgid "No controller answered. Make it blink fast, keep it near and try again."
+msgstr "Nessun controller ha risposto. Fallo lampeggiare veloce, tienilo vicino e riprova."
+
+msgid "Save and close your game first."
+msgstr "Prima salva e chiudi il gioco."
+
+msgid "%d other Bluetooth device nearby."
+msgstr "%d altro dispositivo Bluetooth vicino."
+
+msgid "%d other Bluetooth devices nearby."
+msgstr "%d altri dispositivi Bluetooth vicini."
+
+msgid "%d seconds"
+msgstr "%d secondi"
+
+msgid "The PS4 or OneFamily stopped during the last search. You can try again, but it may happen again."
+msgstr "La PS4 o OneFamily si è bloccata durante l'ultima ricerca. Puoi riprovare, ma potrebbe succedere ancora."
+
+msgid "OneFamily shows the controllers nearby, and you choose the one to connect."
+msgstr "OneFamily mostra i controller vicini, e tu scegli quale collegare."
+
+msgid "Connect"
+msgstr "Collega"
+
+msgid "Stop"
+msgstr "Ferma"
+
+msgid "Search again"
+msgstr "Cerca ancora"
+
+msgid "Search"
+msgstr "Cerca"
+
+msgid "%d controller found"
+msgstr "%d controller trovato"
+
+msgid "%d controllers found"
+msgstr "%d controller trovati"
+
+msgid "Xbox by Bluetooth"
+msgstr "Xbox via Bluetooth"
+
+msgid "Choose one with the D-pad"
+msgstr "Scegline uno con la croce direzionale"
+
+msgid "What OneFamily wrote, newest at the bottom. Yellow and red lines are problems."
+msgstr "Cosa ha scritto OneFamily, il più recente in basso. Le righe gialle e rosse sono problemi."
+
+msgid "There is no log yet"
+msgstr "Non c'è ancora un log"
+
+msgid "No problems in this log"
+msgstr "Nessun problema in questo log"
+
+msgid "The log is empty"
+msgstr "Il log è vuoto"
+
+msgid "Scroll"
+msgstr "Scorri"
+
+msgid "Page"
+msgstr "Pagina"
+
+msgid "All lines"
+msgstr "Tutte le righe"
+
+msgid "Only problems"
+msgstr "Solo i problemi"
+
+msgid "%d problem"
+msgstr "%d problema"
+
+msgid "%d problems"
+msgstr "%d problemi"
+
+msgid "Support the project"
+msgstr "Sostieni il progetto"
+
+msgid "Scan to make a small donation"
+msgstr "Inquadra per fare una donazione"
+
+msgid "Optional: it stays free"
+msgstr "Facoltativa: resta gratuito"
+
+msgid "No more console war - we are a family!"
+msgstr "Basta console war: siamo una famiglia!"
+
+msgid "Restart the PS4 to use this version"
+msgstr "Riavvia la PS4 per usare questa versione"
+
+msgid "OneFamily is not running"
+msgstr "OneFamily non è in esecuzione"
+
+msgid "Press Cross to see what was found and what to do."
+msgstr "Premi Croce per vedere cosa è stato trovato e cosa fare."
+
+msgid "Version %s"
+msgstr "Versione %s"
+
+msgid "Developed by ChiricoG and the OneFamily contributors"
+msgstr "Sviluppato da ChiricoG e da chi contribuisce a OneFamily"
+
+msgid "Update available: %s"
+msgstr "Aggiornamento disponibile: %s"
+
+msgid "Press Triangle to download it to /data/pkg/onefamily_companion.pkg"
+msgstr "Premi Triangolo per scaricarlo in /data/pkg/onefamily_companion.pkg"
+
+msgid "Then install it with the GoldHEN Package Installer."
+msgstr "Poi installalo con il Package Installer di GoldHEN."
+
+msgid "Downloading the update"
+msgstr "Scaricamento dell'aggiornamento"
+
+msgid "%d%%   (%.1f of %.1f MB)"
+msgstr "%d%%   (%.1f di %.1f MB)"
+
+msgid "Please keep the app open."
+msgstr "Tieni aperta l'app."
+
+msgid "Update downloaded"
+msgstr "Aggiornamento scaricato"
+
+msgid "Saved to /data/pkg/onefamily_companion.pkg"
+msgstr "Salvato in /data/pkg/onefamily_companion.pkg"
+
+msgid "Open PS4 Settings > GoldHEN > Package Installer to install it."
+msgstr "Apri Impostazioni PS4 > GoldHEN > Package Installer per installarlo."
+
+msgid "OneFamily is up to date"
+msgstr "OneFamily è aggiornato"
+
+msgid "Installed: %s"
+msgstr "Installata: %s"
+
+msgid "Test versions (pre-releases) are only on github.com/ChiricoG/OneFamily/releases"
+msgstr "Le versioni di prova (pre-release) sono solo su github.com/ChiricoG/OneFamily/releases"
+
+msgid "Checking for updates"
+msgstr "Ricerca di aggiornamenti"
+
+msgid "Contacting GitHub"
+msgstr "Contatto GitHub"
+
+msgid "Updates"
+msgstr "Aggiornamenti"
+
+msgid "Offline (no internet connection)"
+msgstr "Offline (nessuna connessione a Internet)"
+
+msgid "All versions: github.com/ChiricoG/OneFamily/releases"
+msgstr "Tutte le versioni: github.com/ChiricoG/OneFamily/releases"
+
+msgid "Supported controllers"
+msgstr "Controller supportati"
+
+msgid "USB: Xbox One, Series X|S and 360, Switch, PS3, Stadia and most generic gamepads"
+msgstr "USB: Xbox One, Series X|S e 360, Switch, PS3, Stadia e quasi tutti i gamepad generici"
+
+msgid "Bluetooth: DualSense, and Xbox, Switch Pro or Joy-Con. See the Controllers page"
+msgstr "Bluetooth: DualSense, e Xbox, Switch Pro o Joy-Con. Vedi la pagina Controller"
+
+msgid "Shortcuts"
+msgstr "Scorciatoie"
+
+msgid "Share + Up / Left / Right"
+msgstr "Share + Su / Sinistra / Destra"
+
+msgid "Touchpad click in the middle, on the left or on the right"
+msgstr "Clic del touchpad al centro, a sinistra o a destra"
+
+msgid "Share + Right Stick"
+msgstr "Share + Levetta destra"
+
+msgid "Touchpad swipe"
+msgstr "Scorrimento sul touchpad"
+
+msgid "Share + Down, or Guide"
+msgstr "Share + Giù, o Guide"
+
+msgid "PS button: tap for the home screen, hold for the quick menu"
+msgstr "Tasto PS: tocco per la schermata Home, tieni premuto per il menu rapido"
+
+msgid "Help"
+msgstr "Aiuto"
+
+msgid "Download update"
+msgstr "Scarica aggiornamento"
+
+msgid "Reinstall payload"
+msgstr "Reinstalla il payload"
+
+msgid "Information & help"
+msgstr "Informazioni e aiuto"
+
+msgid "Settings: /data/onefamily/onefamily.ini"
+msgstr "Impostazioni: /data/onefamily/onefamily.ini"
+
+msgid "Something went wrong"
+msgstr "Qualcosa è andato storto"
+
+msgid "OneFamily is updated"
+msgstr "OneFamily è stato aggiornato"
+
+msgid "OneFamily is installed"
+msgstr "OneFamily è installato"
+
+msgid "The new version was not installed. The old one was not changed."
+msgstr "La nuova versione non è stata installata. Quella vecchia non è cambiata."
+
+msgid "OneFamily was not installed."
+msgstr "OneFamily non è stato installato."
+
+msgid "OneFamily was copied, but it cannot start by itself yet."
+msgstr "OneFamily è stato copiato, ma non può ancora avviarsi da solo."
+
+msgid "Restart the PS4 to use the new version."
+msgstr "Riavvia la PS4 per usare la nuova versione."
+
+msgid "Restart the PS4 to start using your controllers."
+msgstr "Riavvia la PS4 per iniziare a usare i tuoi controller."
+
+msgid "What was done"
+msgstr "Cosa è stato fatto"
+
+msgid "Payload"
+msgstr "Payload"
+
+msgid "Old version replaced with the new one (/data/payloads/onefamily.bin)"
+msgstr "Vecchia versione sostituita con quella nuova (/data/payloads/onefamily.bin)"
+
+msgid "Copied to /data/payloads/onefamily.bin"
+msgstr "Copiato in /data/payloads/onefamily.bin"
+
+msgid "Could not be copied to /data/payloads/onefamily.bin"
+msgstr "Impossibile copiarlo in /data/payloads/onefamily.bin"
+
+msgid "Your settings were kept (/data/onefamily/onefamily.ini)"
+msgstr "Le tue impostazioni sono state mantenute (/data/onefamily/onefamily.ini)"
+
+msgid "Created in /data/onefamily/onefamily.ini"
+msgstr "Create in /data/onefamily/onefamily.ini"
+
+msgid "The settings file could not be created"
+msgstr "Impossibile creare il file delle impostazioni"
+
+msgid "Automatic start"
+msgstr "Avvio automatico"
+
+msgid "Listed in /data/GoldHEN/payloads.ini"
+msgstr "Presente in /data/GoldHEN/payloads.ini"
+
+msgid "Added to /data/GoldHEN/payloads.ini"
+msgstr "Aggiunto a /data/GoldHEN/payloads.ini"
+
+msgid "Could not be added to /data/GoldHEN/payloads.ini"
+msgstr "Impossibile aggiungerlo a /data/GoldHEN/payloads.ini"
+
+msgid "Game audio"
+msgstr "Audio di gioco"
+
+msgid "Plugin copied to /data/GoldHEN/plugins/onefamily_audio_tap.prx"
+msgstr "Plugin copiato in /data/GoldHEN/plugins/onefamily_audio_tap.prx"
+
+msgid "The plugin could not be copied to /data/GoldHEN/plugins"
+msgstr "Impossibile copiare il plugin in /data/GoldHEN/plugins"
+
+msgid "Plugin copied to /data/GoldHEN/plugins/onefamily_dualshock4.prx"
+msgstr "Plugin copiato in /data/GoldHEN/plugins/onefamily_dualshock4.prx"
+
+msgid "Skipped, nothing was changed"
+msgstr "Saltato, non è cambiato nulla"
+
+msgid "Next steps"
+msgstr "Prossimi passi"
+
+msgid "How to fix it"
+msgstr "Come risolvere"
+
+msgid "Check that the PS4 has free space: Settings > Storage."
+msgstr "Controlla che la PS4 abbia spazio libero: Impostazioni > Memoria."
+
+msgid "Close this page and open OneFamily again. It repeats the setup."
+msgstr "Chiudi questa pagina e riapri OneFamily. L'installazione viene ripetuta."
+
+msgid "If it fails again, install the OneFamily PKG again."
+msgstr "Se non riesce di nuovo, reinstalla il PKG di OneFamily."
+
+msgid "Still not working? Write to github.com/ChiricoG/OneFamily/issues"
+msgstr "Ancora non funziona? Scrivi su github.com/ChiricoG/OneFamily/issues"
+
+msgid "If it fails again, open /data/GoldHEN/payloads.ini with a file manager or by FTP."
+msgstr "Se non riesce di nuovo, apri /data/GoldHEN/payloads.ini con un file manager o via FTP."
+
+msgid "Add this line below [AutoRun]:  /data/payloads/onefamily.bin = 1"
+msgstr "Aggiungi questa riga sotto [AutoRun]:  /data/payloads/onefamily.bin = 1"
+
+msgid "Turn the PS4 off and on again, then start GoldHEN."
+msgstr "Spegni e riaccendi la PS4, poi avvia GoldHEN."
+
+msgid "Turn the PS4 off and on again."
+msgstr "Spegni e riaccendi la PS4."
+
+msgid "Start GoldHEN 2.4b18.10 or newer. Settings > GoldHEN > PayLoader > Enable AutoRun must be on."
+msgstr "Avvia GoldHEN 2.4b18.10 o più recente. Deve essere attivo Settings > GoldHEN > PayLoader > Enable AutoRun."
+
+msgid "OneFamily starts by itself in the background."
+msgstr "OneFamily si avvia da solo in background."
+
+msgid "Open this app at any time to change the settings."
+msgstr "Apri questa app quando vuoi per cambiare le impostazioni."
+
+msgid "Connect your controller by USB or with its wireless adapter, and play."
+msgstr "Collega il controller via USB o con il suo adattatore wireless, e gioca."
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Setup complete"
+msgstr "Installazione completata"
+
+msgid "Setup not complete"
+msgstr "Installazione non completata"
+
+msgid "One moment"
+msgstr "Un momento"
+
+msgid "Checking if OneFamily is running"
+msgstr "Controllo se OneFamily è in esecuzione"
+
+msgid "Installed (%s)"
+msgstr "Installato (%s)"
+
+msgid "PS4 restart"
+msgstr "Riavvio della PS4"
+
+msgid "Done after the installation"
+msgstr "Fatto dopo l'installazione"
+
+msgid "Switched off in /data/GoldHEN/payloads.ini"
+msgstr "Disattivato in /data/GoldHEN/payloads.ini"
+
+msgid "Use GoldHEN 2.4b18.10 or newer. Older versions cannot start payloads by themselves."
+msgstr "Usa GoldHEN 2.4b18.10 o più recente. Le versioni precedenti non avviano i payload da sole."
+
+msgid "Turn on Settings > GoldHEN > PayLoader > Enable AutoRun."
+msgstr "Attiva Settings > GoldHEN > PayLoader > Enable AutoRun."
+
+msgid "The message \"OneFamily Daemon Active\" shows that it works."
+msgstr "Il messaggio \"OneFamily Daemon Active\" indica che funziona."
+
+msgid "Restart the PS4"
+msgstr "Riavvia la PS4"
+
+msgid "The old version is still running. The new one starts after a restart."
+msgstr "È ancora in esecuzione la vecchia versione. Quella nuova parte dopo un riavvio."
+
+msgid "OneFamily is installed. It starts after a restart."
+msgstr "OneFamily è installato. Parte dopo un riavvio."
+
+msgid "Waiting for a restart"
+msgstr "In attesa di un riavvio"
+
+msgid "Not yet since the installation"
+msgstr "Non ancora fatto dopo l'installazione"
+
+msgid "Starts after the restart"
+msgstr "Parte dopo il riavvio"
+
+msgid "The old version is still running"
+msgstr "È ancora in esecuzione la vecchia versione"
+
+msgid "%s is still running"
+msgstr "È ancora in esecuzione %s"
+
+msgid "OneFamily has stopped"
+msgstr "OneFamily si è fermato"
+
+msgid "It started after the last restart, but it does not answer any more."
+msgstr "Era partito dopo l'ultimo riavvio, ma non risponde più."
+
+msgid "Controllers do not work until it starts again"
+msgstr "I controller non funzionano finché non riparte"
+
+msgid "OneFamily had started after it"
+msgstr "Dopo il riavvio OneFamily era partito"
+
+msgid "Started, then stopped"
+msgstr "Partito, poi si è fermato"
+
+msgid "Before a restart, copy /data/onefamily/onefamily.log to a PC or a USB drive."
+msgstr "Prima di riavviare, copia /data/onefamily/onefamily.log su un PC o su una chiavetta USB."
+
+msgid "If it happens again, open a ticket on github.com/ChiricoG/OneFamily/issues"
+msgstr "Se succede di nuovo, apri una segnalazione su github.com/ChiricoG/OneFamily/issues"
+
+msgid "Attach the log and write your PS4 firmware and GoldHEN version."
+msgstr "Allega il log e scrivi il firmware della PS4 e la versione di GoldHEN."
+
+msgid "GoldHEN did not start it after the last restart."
+msgstr "GoldHEN non lo ha avviato dopo l'ultimo riavvio."
+
+msgid "It must be started by GoldHEN after each restart."
+msgstr "Deve essere avviato da GoldHEN dopo ogni riavvio."
+
+msgid "Controllers do not work until it starts"
+msgstr "I controller non funzionano finché non parte"
+
+msgid "Not started by GoldHEN"
+msgstr "Non avviato da GoldHEN"
+
+msgid "Not known. If you have not restarted yet, do it first"
+msgstr "Non si sa. Se non hai ancora riavviato, fallo per prima cosa"
+
+msgid "Does not answer"
+msgstr "Non risponde"
+
+msgid "In /data/GoldHEN/payloads.ini write this line below [AutoRun]:  /data/payloads/onefamily.bin = 1"
+msgstr "In /data/GoldHEN/payloads.ini scrivi questa riga sotto [AutoRun]:  /data/payloads/onefamily.bin = 1"
+
+msgid "Use GoldHEN 2.4b18.10 or newer, with Settings > GoldHEN > PayLoader > Enable AutoRun on."
+msgstr "Usa GoldHEN 2.4b18.10 o più recente, con Settings > GoldHEN > PayLoader > Enable AutoRun attivo."
+
+msgid "What was checked"
+msgstr "Cosa è stato controllato"
+
+msgid "Open the app anyway"
+msgstr "Apri comunque l'app"
+
+msgid "All users"
+msgstr "Tutti gli utenti"
+
+msgid "Settings saved to /data/onefamily/onefamily.ini"
+msgstr "Impostazioni salvate in /data/onefamily/onefamily.ini"
+
+msgid "Settings saved & active!"
+msgstr "Impostazioni salvate e attive!"
+
+msgid "Turn on Controller Vibration in Settings first"
+msgstr "Prima attiva Vibrazione del controller in Impostazioni"
+
+msgid "Deadzone auto-calibrated & saved!"
+msgstr "Zona morta calibrata e salvata!"
+
+msgid "Download started: onefamily_companion.pkg -> /data/pkg/"
+msgstr "Download avviato: onefamily_companion.pkg -> /data/pkg/"
+
+msgid "OneFamily reinstalled to /data/payloads/onefamily.bin"
+msgstr "OneFamily reinstallato in /data/payloads/onefamily.bin"
+
+msgid "Reinstall failed: %s"
+msgstr "Reinstallazione non riuscita: %s"
+
+msgid "Update available: %s! Press L1/R1 to visit Info"
+msgstr "Aggiornamento disponibile: %s! Premi L1/R1 per aprire Info"
+
+msgid "Disabled"
+msgstr "Disattivato"
+
+msgid "Enabled"
+msgstr "Attivato"
+
+msgid "Positional"
+msgstr "Per posizione"
+
+msgid "By Letter"
+msgstr "Per lettera"
+
+msgid "Nintendo, Simple"
+msgstr "Nintendo, semplice"
+
+msgid "Touchpad Click"
+msgstr "Clic del touchpad"
+
+msgid "Share (Deferred)"
+msgstr "Share (ritardato)"
+
+msgid "L3 Click"
+msgstr "Clic di L3"
+
+msgid "Safe Mode (10-Byte)"
+msgstr "Sicura (10 byte)"
+
+msgid "Extended (78-Byte)"
+msgstr "Estesa (78 byte)"
+
+msgid "Game Sync"
+msgstr "Segue il gioco"
+
+msgid "Static Color"
+msgstr "Colore fisso"
+
+msgid "Battery Status"
+msgstr "Stato della batteria"
+
+msgid "PlayStation Blue"
+msgstr "Blu PlayStation"
+
+msgid "Red"
+msgstr "Rosso"
+
+msgid "Green"
+msgstr "Verde"
+
+msgid "Purple"
+msgstr "Viola"
+
+msgid "Cyan"
+msgstr "Ciano"
+
+msgid "White"
+msgstr "Bianco"
+
+msgid "Standard / Off"
+msgstr "Standard / Spento"
+
+msgid "Hair Trigger (Click)"
+msgstr "Scatto (clic)"
+
+msgid "Continuous Resistance"
+msgstr "Resistenza continua"
+
+msgid "Vibration / Bow"
+msgstr "Vibrazione / Arco"
+
+msgid "End-Stop Resistance"
+msgstr "Resistenza a fine corsa"
+
+msgid "Both (L2 + R2)"
+msgstr "Entrambi (L2 + R2)"
+
+msgid "R2 Only"
+msgstr "Solo R2"
+
+msgid "L2 Only"
+msgstr "Solo L2"
+
+msgid "Player Slot"
+msgstr "Numero del giocatore"
+
+msgid "All On"
+msgstr "Tutte accese"
+
+msgid "Controller disconnected, the old buttons are back"
+msgstr "Controller scollegato, tornano i tasti precedenti"
+
+msgid "Controller disconnected, the old setting is back"
+msgstr "Controller scollegato, torna l'impostazione precedente"
+
+msgid "Controller disconnected, changes not saved"
+msgstr "Controller scollegato, modifiche non salvate"
+
+msgid "Controller disconnected"
+msgstr "Controller scollegato"
+
+msgid "First choose how to hold it: L + R, or SL + SR"
+msgstr "Prima scegli come tenerlo: L + R, o SL + SR"
+
+msgid "This controller cannot vibrate now"
+msgstr "Questo controller ora non può vibrare"
+
+msgid "Save first: go back with Circle, then try the buttons"
+msgstr "Prima salva: torna indietro con Cerchio, poi prova i tasti"
+
+msgid "The buttons could not be saved"
+msgstr "Impossibile salvare i tasti"
+
+msgid "This controller is not used by a player yet"
+msgstr "Nessun giocatore usa ancora questo controller"
+
+msgid "Default buttons and sticks. Go back to save them"
+msgstr "Tasti e levette predefiniti. Torna indietro per salvarli"
+
+msgid "Default buttons. Go back to save them"
+msgstr "Tasti predefiniti. Torna indietro per salvarli"
+
+msgid "Changes undone"
+msgstr "Modifiche annullate"
+
+msgid "No button was pressed, nothing changed"
+msgstr "Nessun tasto premuto, non è cambiato nulla"
+
+msgid "This button cannot be changed"
+msgstr "Questo tasto non si può cambiare"
+
+msgid "Press one of the normal buttons"
+msgstr "Premi uno dei tasti normali"
+
+msgid "New buttons saved"
+msgstr "Nuovi tasti salvati"
+
+msgid "The old buttons are back"
+msgstr "Sono tornati i tasti precedenti"
+
+msgid "Save first: go back with Circle, then set the stick"
+msgstr "Prima salva: torna indietro con Cerchio, poi imposta la levetta"
+
+msgid "The stick was not moved, nothing changed"
+msgstr "La levetta non è stata mossa, non è cambiato nulla"
+
+msgid "This stick is already set like that"
+msgstr "Questa levetta è già impostata così"
+
+msgid "The setting could not be saved"
+msgstr "Impossibile salvare l'impostazione"
+
+msgid "Stick saved"
+msgstr "Levetta salvata"
+
+msgid "The old setting is back"
+msgstr "È tornata l'impostazione precedente"
+
+msgid "First turn on Controller Vibration in Settings"
+msgstr "Prima attiva Vibrazione del controller in Impostazioni"
+
+msgid "The vibration of the DualSense is off"
+msgstr "La vibrazione del DualSense è spenta"
+
+msgid "Game Audio works only on PS4 firmware 9.00"
+msgstr "L'audio di gioco funziona solo su firmware PS4 9.00"
+
+msgid "The game audio plugin could not be installed"
+msgstr "Impossibile installare il plugin dell'audio di gioco"
+
+msgid "On. Restart the game. Plugins must be on in the GoldHEN settings"
+msgstr "Attivo. Riavvia il gioco. I plugin devono essere attivi nelle impostazioni GoldHEN"
+
+msgid "Game Audio is off"
+msgstr "L'audio di gioco è spento"
+
+msgid "User %d"
+msgstr "Utente %d"
+
+msgid "Saved. Restart the game to use the new buttons"
+msgstr "Salvato. Riavvia il gioco per usare i nuovi tasti"
+
+msgid "Saved. They work when the changes in games are on"
+msgstr "Salvato. Funzionano quando le modifiche nei giochi sono attive"
+
+msgid "The plugin could not be installed"
+msgstr "Impossibile installare il plugin"
+
+msgid "The settings could not be saved"
+msgstr "Impossibile salvare le impostazioni"
+
+msgid "%s uses the settings of All users again"
+msgstr "%s usa di nuovo le impostazioni di tutti gli utenti"
+
+msgid "Take gamepad_helper out of plugins.ini first"
+msgstr "Prima togli gamepad_helper da plugins.ini"
+
+msgid "Off. Restart the game"
+msgstr "Spento. Riavvia il gioco"
+
+msgid "Older Xbox One"
+msgstr "Xbox One meno recenti"
+
+msgid "The Info page says what to do."
+msgstr "La pagina Info dice cosa fare."
+
+msgid "Not on this PS4"
+msgstr "Non su questa PS4"
+
+msgid "These controllers need firmware 9.00 or later. This PS4 has %s. Use a cable."
+msgstr "Questi controller richiedono il firmware 9.00 o successivo. Questa PS4 ha %s. Usa un cavo."
+
+msgid "The old version of OneFamily is still running. The new one starts after a restart."
+msgstr "È ancora in esecuzione la vecchia versione di OneFamily. Quella nuova parte dopo un riavvio."
+
+msgid "Unknown controller"
+msgstr "Controller sconosciuto"
+
+msgid "Ready to connect"
+msgstr "Pronto per il collegamento"
+
+msgid "Cannot be connected by Bluetooth"
+msgstr "Non si può collegare via Bluetooth"
+
+msgid "These controllers need firmware 9.00 or later. Use a cable."
+msgstr "Questi controller richiedono il firmware 9.00 o successivo. Usa un cavo."
+
+msgid "The Bluetooth chip of this PS4 has no Low Energy, so it cannot find these controllers. Use a cable."
+msgstr "Il chip Bluetooth di questa PS4 non ha il Low Energy, quindi non può trovare questi controller. Usa un cavo."
+
+msgid "OneFamily did not find what it needs in the system of this PS4. Nothing was changed. Use a cable."
+msgstr "OneFamily non ha trovato ciò che gli serve nel sistema di questa PS4. Non è cambiato nulla. Usa un cavo."
+
+msgid "It did not start"
+msgstr "Non è partito"
+
+msgid "Restart the PS4 and try again."
+msgstr "Riavvia la PS4 e riprova."
+
+msgid "No answer"
+msgstr "Nessuna risposta"
+
+msgid "Press a key: mouse and keyboard join as a player"
+msgstr "Premi un tasto: mouse e tastiera entrano come giocatore"
+
+msgid "Mouse and keyboard are not in use: a controller works here too"
+msgstr "Mouse e tastiera non sono in uso: qui funziona anche un controller"
+
+msgid "Off. To type on the PS4, plug mouse and keyboard in again"
+msgstr "Spento. Per scrivere sulla PS4, ricollega mouse e tastiera"
+
+msgid "Connect the keyboard or the mouse first"
+msgstr "Prima collega la tastiera o il mouse"
+
+msgid "Turn on mouse and keyboard first"
+msgstr "Prima attiva mouse e tastiera"
+
+msgid "On. Press a key or click to join"
+msgstr "Attivo. Premi un tasto o fai clic per entrare"
+
+msgid "Nothing changed"
+msgstr "Non è cambiato nulla"
+
+msgid "No key was pressed, nothing changed"
+msgstr "Nessun tasto premuto, non è cambiato nulla"
+
+msgid "This key cannot be used"
+msgstr "Questo tasto non si può usare"
+
+msgid "Not known"
+msgstr "Non si sa"
+
+msgid "a DualSense was connected, but no buttons arrived."
+msgstr "un DualSense era collegato, ma non arrivavano tasti."
+
+msgid "the console stopped with the pairing fix. It is off until the next restart."
+msgstr "la console si è bloccata con la correzione dell'associazione. È spenta fino al prossimo riavvio."
+
+msgid "the pairing fix could not be turned on."
+msgstr "non è stato possibile attivare la correzione dell'associazione."
+
+msgid "no buttons arrived in Extended mode. The DualSense uses Safe Mode."
+msgstr "in modalità estesa non arrivavano tasti. Il DualSense usa la modalità sicura."
+
+msgid "the PS4 did not accept Extended mode. The DualSense uses Safe Mode."
+msgstr "la PS4 non ha accettato la modalità estesa. Il DualSense usa la modalità sicura."
+
+msgid "a USB controller stopped answering for a moment."
+msgstr "un controller USB non ha risposto per un momento."
+
+msgid "a USB controller had many errors and was left alone for 15 seconds."
+msgstr "un controller USB ha avuto molti errori ed è stato lasciato in pausa per 15 secondi."
+
+msgid "a USB device without buttons was ignored."
+msgstr "un dispositivo USB senza tasti è stato ignorato."
+
+msgid "a USB controller did not describe its buttons."
+msgstr "un controller USB non ha descritto i suoi tasti."
+
+msgid "a USB controller was found, but it could not be started."
+msgstr "un controller USB è stato trovato, ma non è stato possibile avviarlo."
+
+msgid "a USB controller was unplugged while it was starting."
+msgstr "un controller USB è stato scollegato durante l'avvio."
+
+msgid "there was no free place for one more controller."
+msgstr "non c'era posto per un altro controller."
+
+msgid "the USB part did not start."
+msgstr "la parte USB non è partita."
+
+msgid "the PS4 or OneFamily stopped during the search for newer Xbox controllers."
+msgstr "la PS4 o OneFamily si è bloccata durante la ricerca dei controller Xbox più recenti."
+
+msgid "the search for newer Xbox controllers had a problem."
+msgstr "la ricerca dei controller Xbox più recenti ha avuto un problema."
+
+msgid "the DualSense Edge could not be turned on. The DualSense works as before."
+msgstr "non è stato possibile attivare il DualSense Edge. Il DualSense funziona come prima."
+
+msgid "the Bluetooth part had to stop or to start again."
+msgstr "la parte Bluetooth si è dovuta fermare o riavviare."
+
+msgid "a DualSense cannot connect on this firmware."
+msgstr "un DualSense non si può collegare su questo firmware."
+
+msgid "Bluetooth is off for the DualSense on this firmware. See PS4 firmware on this page."
+msgstr "il Bluetooth è spento per il DualSense su questo firmware. Vedi Firmware PS4 in questa pagina."
+
+msgid "More Bluetooth Controllers is off, because the PS4 stopped with it."
+msgstr "Altri controller Bluetooth è spento, perché la PS4 si è bloccata."
+
+msgid "a Nintendo controller by Bluetooth has no motion sensors and vibration."
+msgstr "un controller Nintendo via Bluetooth è senza sensori di movimento e vibrazione."
+
+msgid "More Bluetooth Controllers had a problem."
+msgstr "Altri controller Bluetooth ha avuto un problema."
+
+msgid "Game Audio had a problem."
+msgstr "l'audio di gioco ha avuto un problema."
+
+msgid "The last one: %s"
+msgstr "L'ultimo: %s"
+
+msgid "The last one, less than a minute ago: %s"
+msgstr "L'ultimo, meno di un minuto fa: %s"
+
+msgid "The last one, %d minute ago: %s"
+msgstr "L'ultimo, %d minuto fa: %s"
+
+msgid "The last one, %d minutes ago: %s"
+msgstr "L'ultimo, %d minuti fa: %s"
+
+msgid "The last one, %d hour ago: %s"
+msgstr "L'ultimo, %d ora fa: %s"
+
+msgid "The last one, %d hours ago: %s"
+msgstr "L'ultimo, %d ore fa: %s"
+
+msgid "Checking"
+msgstr "Controllo"
+
+msgid "Waiting for the answer of the payload."
+msgstr "In attesa della risposta del payload."
+
+msgid "Running, %s"
+msgstr "In esecuzione, %s"
+
+msgid "The payload answers, and it has the same version as this app."
+msgstr "Il payload risponde, e ha la stessa versione di questa app."
+
+msgid "An older version is still running. %s starts after a restart."
+msgstr "È ancora in esecuzione una versione precedente. %s parte dopo un riavvio."
+
+msgid "%s is still running. %s starts after a restart."
+msgstr "È ancora in esecuzione %s. %s parte dopo un riavvio."
+
+msgid "Stopped"
+msgstr "Fermo"
+
+msgid "Create a report now: a restart begins a new log. Then turn the PS4 off and on again."
+msgstr "Crea ora un rapporto: un riavvio inizia un nuovo log. Poi spegni e riaccendi la PS4."
+
+msgid "The PS4 was restarted, but GoldHEN did not start OneFamily."
+msgstr "La PS4 è stata riavviata, ma GoldHEN non ha avviato OneFamily."
+
+msgid "Use GoldHEN 2.4b18.10 or newer, turn on Settings > GoldHEN > PayLoader > Enable AutoRun, then restart the PS4."
+msgstr "Usa GoldHEN 2.4b18.10 o più recente, attiva Settings > GoldHEN > PayLoader > Enable AutoRun, poi riavvia la PS4."
+
+msgid "The PS4 did not tell its firmware."
+msgstr "La PS4 non ha comunicato il suo firmware."
+
+msgid "OneFamily must run to tell what works on this firmware."
+msgstr "OneFamily deve essere in esecuzione per dire cosa funziona su questo firmware."
+
+msgid "%s, only USB"
+msgstr "%s, solo USB"
+
+msgid "USB controllers work. A DualSense cannot connect: OneFamily did not find what it needs for Bluetooth."
+msgstr "I controller USB funzionano. Un DualSense non si può collegare: OneFamily non ha trovato ciò che serve per il Bluetooth."
+
+msgid "USB controllers work. The search for Bluetooth is off in onefamily.ini (dualsense_search)."
+msgstr "I controller USB funzionano. La ricerca per il Bluetooth è spenta in onefamily.ini (dualsense_search)."
+
+msgid "Take the line dualsense_search out of onefamily.ini, then restart the PS4."
+msgstr "Togli la riga dualsense_search da onefamily.ini, poi riavvia la PS4."
+
+msgid "USB controllers work. Bluetooth is off for the DualSense, because the PS4 stopped after the last try."
+msgstr "I controller USB funzionano. Il Bluetooth è spento per il DualSense, perché la PS4 si è bloccata all'ultimo tentativo."
+
+msgid "Restart the PS4 to try once more. If it stops again, Bluetooth stays off. Please create a report."
+msgstr "Riavvia la PS4 per provare ancora una volta. Se si blocca di nuovo, il Bluetooth resta spento. Crea un rapporto."
+
+msgid "USB controllers work. OneFamily could not write a file it needs to try Bluetooth safely."
+msgstr "I controller USB funzionano. OneFamily non ha potuto scrivere un file che gli serve per provare il Bluetooth in sicurezza."
+
+msgid "Free some space on the PS4, then restart it."
+msgstr "Libera spazio sulla PS4, poi riavviala."
+
+msgid "%s, no Bluetooth"
+msgstr "%s, senza Bluetooth"
+
+msgid "The Bluetooth part of OneFamily did not start, so a DualSense cannot connect. USB controllers are not affected."
+msgstr "La parte Bluetooth di OneFamily non è partita, quindi un DualSense non si può collegare. I controller USB non ne risentono."
+
+msgid "Restart the PS4. If it stays like this, create a report."
+msgstr "Riavvia la PS4. Se resta così, crea un rapporto."
+
+msgid "USB controllers work. A DualSense by Bluetooth is experimental below 9.00: buttons, sticks and triggers."
+msgstr "I controller USB funzionano. Un DualSense via Bluetooth è sperimentale sotto il 9.00: tasti, levette e grilletti."
+
+msgid "USB controllers work. By Bluetooth a DualSense uses Safe Mode, without vibration: no buttons arrived with Extended mode."
+msgstr "I controller USB funzionano. Via Bluetooth un DualSense usa la modalità sicura, senza vibrazione: con quella estesa non arrivavano tasti."
+
+msgid "USB controllers work. Extended mode works on this firmware: a DualSense by Bluetooth has vibration and motion sensors."
+msgstr "I controller USB funzionano. La modalità estesa funziona su questo firmware: un DualSense via Bluetooth ha vibrazione e sensori di movimento."
+
+msgid "USB controllers work. Extended mode for a DualSense by Bluetooth is new on this firmware. If no buttons arrive, Safe Mode is used."
+msgstr "I controller USB funzionano. La modalità estesa per un DualSense via Bluetooth è nuova su questo firmware. Se non arrivano tasti, si usa quella sicura."
+
+msgid "OneFamily must run to check it."
+msgstr "OneFamily deve essere in esecuzione per controllarlo."
+
+msgid "The fix for a DualSense that sends nothing after pairing is on."
+msgstr "La correzione per un DualSense che non invia nulla dopo l'associazione è attiva."
+
+msgid "The pairing fix is off in onefamily.ini (dualsense_pairing_fix)."
+msgstr "La correzione dell'associazione è spenta in onefamily.ini (dualsense_pairing_fix)."
+
+msgid "The pairing fix is off until the next restart: the console stopped while it was starting."
+msgstr "La correzione dell'associazione è spenta fino al prossimo riavvio: la console si è bloccata mentre partiva."
+
+msgid "The pairing fix could not be turned on."
+msgstr "Non è stato possibile attivare la correzione dell'associazione."
+
+msgid "The pairing fix is off: the console stopped twice while it was starting."
+msgstr "La correzione dell'associazione è spenta: la console si è bloccata due volte mentre partiva."
+
+msgid "%d connected, no Edge"
+msgstr "%d collegati, senza Edge"
+
+msgid "No Edge"
+msgstr "Senza Edge"
+
+msgid "This PS4 does not have what the DualSense Edge needs for Bluetooth. Nothing was changed: the DualSense works as before."
+msgstr "Questa PS4 non ha ciò che serve al DualSense Edge per il Bluetooth. Non è cambiato nulla: il DualSense funziona come prima."
+
+msgid "Turn off DualSense Edge in Settings. Please create a report."
+msgstr "Spegni DualSense Edge in Impostazioni. Crea un rapporto."
+
+msgid "The DualSense Edge is off, because the PS4 stopped after the last try. The DualSense works as before."
+msgstr "Il DualSense Edge è spento, perché la PS4 si è bloccata all'ultimo tentativo. Il DualSense funziona come prima."
+
+msgid "Create a report. To try again, turn DualSense Edge off and on in Settings."
+msgstr "Crea un rapporto. Per riprovare, spegni e riaccendi DualSense Edge in Impostazioni."
+
+msgid "The DualSense Edge could not be turned on. The DualSense works as before."
+msgstr "Non è stato possibile attivare il DualSense Edge. Il DualSense funziona come prima."
+
+msgid "None by Bluetooth"
+msgstr "Nessuno via Bluetooth"
+
+msgid "The DualSense Edge is ready to connect, and so is the DualSense."
+msgstr "Il DualSense Edge è pronto per il collegamento, e anche il DualSense."
+
+msgid "To pair it, hold Create and PS until the light blinks, then choose it in the PS4: Settings > Devices > Bluetooth Devices."
+msgstr "Per associarlo, tieni premuti Create e PS finché la luce lampeggia, poi sceglilo sulla PS4: Impostazioni > Dispositivi > Dispositivi Bluetooth."
+
+msgid "A DualSense without a cable is checked here."
+msgstr "Qui si controlla un DualSense senza cavo."
+
+msgid "%d connected, Safe Mode"
+msgstr "%d collegati, sicura"
+
+msgid "After pairing this is a known problem. Its fix is only for firmware 9.00 and later. Please create a report."
+msgstr "Dopo l'associazione è un problema noto. La sua correzione è solo per il firmware 9.00 e successivi. Crea un rapporto."
+
+msgid "Take the line dualsense_pairing_fix out of onefamily.ini, then restart the PS4."
+msgstr "Togli la riga dualsense_pairing_fix da onefamily.ini, poi riavvia la PS4."
+
+msgid "Restart the PS4: the pairing fix is tried again."
+msgstr "Riavvia la PS4: la correzione dell'associazione viene ritentata."
+
+msgid "Please create a report. The pairing fix is tried again with the next version."
+msgstr "Crea un rapporto. La correzione dell'associazione viene ritentata con la prossima versione."
+
+msgid "Hold PS for 10 seconds until its light turns off, do not touch it for 6 minutes, then press PS once."
+msgstr "Tieni premuto PS per 10 secondi finché la luce si spegne, non toccarlo per 6 minuti, poi premi PS una volta."
+
+msgid "Connected, no buttons"
+msgstr "Collegato, nessun tasto"
+
+msgid "Press a button on it"
+msgstr "Premi un tasto"
+
+msgid "Nothing arrived yet. Press a button on the DualSense: if this does not change, there is a problem."
+msgstr "Non è ancora arrivato nulla. Premi un tasto sul DualSense: se qui non cambia, c'è un problema."
+
+msgid "%d connected, Extended"
+msgstr "%d collegati, estesa"
+
+msgid "Vibration, motion sensors, touchpad, lights and triggers work."
+msgstr "Vibrazione, sensori di movimento, touchpad, luci e grilletti funzionano."
+
+msgid "Safe Mode is chosen in its settings: no vibration, motion sensors or touchpad."
+msgstr "La modalità sicura è scelta nelle sue impostazioni: niente vibrazione, sensori di movimento o touchpad."
+
+msgid "Buttons, sticks and triggers. Extended mode needs firmware 9.00 or later."
+msgstr "Tasti, levette e grilletti. La modalità estesa richiede il firmware 9.00 o successivo."
+
+msgid "With Extended mode no buttons arrived on this PS4, so OneFamily uses Safe Mode."
+msgstr "Con la modalità estesa non arrivavano tasti su questa PS4, quindi OneFamily usa quella sicura."
+
+msgid "Create a report. To try again, choose Safe Mode and then Extended in the DualSense settings."
+msgstr "Crea un rapporto. Per riprovare, scegli la modalità sicura e poi quella estesa nelle impostazioni DualSense."
+
+msgid "The PS4 did not accept Extended mode for this controller: no vibration, motion sensors or touchpad."
+msgstr "La PS4 non ha accettato la modalità estesa per questo controller: niente vibrazione, sensori di movimento o touchpad."
+
+msgid "Turn the DualSense off and on again. If it stays like this, create a report."
+msgstr "Spegni e riaccendi il DualSense. Se resta così, crea un rapporto."
+
+msgid "Extended mode did not start: no vibration, motion sensors or touchpad."
+msgstr "La modalità estesa non è partita: niente vibrazione, sensori di movimento o touchpad."
+
+msgid "Wait a few seconds after connecting. If it stays like this, create a report."
+msgstr "Aspetta qualche secondo dopo il collegamento. Se resta così, crea un rapporto."
+
+msgid "OneFamily must run to check them."
+msgstr "OneFamily deve essere in esecuzione per controllarli."
+
+msgid "DualShock 4 (without OneFamily)"
+msgstr "DualShock 4 (senza OneFamily)"
+
+msgid "%s only by USB"
+msgstr "%s solo via USB"
+
+msgid "This PS4 does not have what %s controllers need for Bluetooth. Nothing was changed."
+msgstr "Questa PS4 non ha ciò che serve ai controller %s per il Bluetooth. Non è cambiato nulla."
+
+msgid "Turn off More Bluetooth Controllers in Settings, and use a cable. Please create a report."
+msgstr "Spegni Altri controller Bluetooth in Impostazioni, e usa un cavo. Crea un rapporto."
+
+msgid "%s by Bluetooth is off, because the PS4 stopped after the last try."
+msgstr "%s via Bluetooth è spento, perché la PS4 si è bloccata all'ultimo tentativo."
+
+msgid "Create a report. To try again, turn More Bluetooth Controllers off and on in Settings."
+msgstr "Crea un rapporto. Per riprovare, spegni e riaccendi Altri controller Bluetooth in Impostazioni."
+
+msgid "%s by Bluetooth could not be turned on."
+msgstr "Non è stato possibile attivare %s via Bluetooth."
+
+msgid "%s by Bluetooth is ready. A controller that was connected before needs only the Xbox button."
+msgstr "%s via Bluetooth è pronto. A un controller già collegato in passato basta il tasto Xbox."
+
+msgid "The first time: Controllers > Connect by Bluetooth."
+msgstr "La prima volta: Controller > Collega via Bluetooth."
+
+msgid "%s by Bluetooth is ready."
+msgstr "%s via Bluetooth è pronto."
+
+msgid "Hold the pairing button of the controller, then choose it in the PS4: Settings > Devices > Bluetooth Devices."
+msgstr "Tieni premuto il tasto di associazione del controller, poi sceglilo sulla PS4: Impostazioni > Dispositivi > Dispositivi Bluetooth."
+
+msgid "No controller was found."
+msgstr "Nessun controller trovato."
+
+msgid "Connect one by USB. If it does not appear, create a report: the log shows how it answers."
+msgstr "Collegane uno via USB. Se non compare, crea un rapporto: il log mostra come risponde."
+
+msgid "%d connected"
+msgstr "%d collegati"
+
+msgid "%s. Press a button on each one to check it."
+msgstr "%s. Premi un tasto su ognuno per controllarlo."
+
+msgid "OneFamily is in the AutoRun list of GoldHEN. The app cannot read the switch of GoldHEN itself: Settings > GoldHEN > PayLoader > Enable AutoRun."
+msgstr "OneFamily è nell'elenco AutoRun di GoldHEN. L'app non può leggere l'interruttore di GoldHEN: Settings > GoldHEN > PayLoader > Enable AutoRun."
+
+msgid "The line of OneFamily is switched off in /data/GoldHEN/payloads.ini."
+msgstr "La riga di OneFamily è disattivata in /data/GoldHEN/payloads.ini."
+
+msgid "Write this line below [AutoRun]: /data/payloads/onefamily.bin = 1"
+msgstr "Scrivi questa riga sotto [AutoRun]: /data/payloads/onefamily.bin = 1"
+
+msgid "Game plugins"
+msgstr "Plugin dei giochi"
+
+msgid "gamepad_helper is on"
+msgstr "gamepad_helper è attivo"
+
+msgid "The changes for the DualShock 4 are on, and gamepad_helper changes the same buttons."
+msgstr "Le modifiche per il DualShock 4 sono attive, e gamepad_helper cambia gli stessi tasti."
+
+msgid "Use only one: turn off Changes in Games for the DualShock 4, or take gamepad_helper out of plugins.ini."
+msgstr "Usane solo uno: spegni Modifiche nei giochi per il DualShock 4, o togli gamepad_helper da plugins.ini."
+
+msgid "Not installed"
+msgstr "Non installato"
+
+msgid "The changes for the DualShock 4 are on, but the plugin is missing or not in /data/GoldHEN/plugins.ini."
+msgstr "Le modifiche per il DualShock 4 sono attive, ma il plugin manca o non è in /data/GoldHEN/plugins.ini."
+
+msgid "Game Audio is on, but the plugin is missing or not in /data/GoldHEN/plugins.ini."
+msgstr "L'audio di gioco è attivo, ma il plugin manca o non è in /data/GoldHEN/plugins.ini."
+
+msgid "Turn the setting off and on again, then restart the game."
+msgstr "Spegni e riaccendi l'impostazione, poi riavvia il gioco."
+
+msgid "DualShock 4, Game Audio"
+msgstr "DualShock 4, audio di gioco"
+
+msgid "Installed. Plugins must be on in the GoldHEN settings."
+msgstr "Installati. I plugin devono essere attivi nelle impostazioni GoldHEN."
+
+msgid "No game has loaded the DualShock 4 one yet: restart the game after you turn it on."
+msgstr "Nessun gioco ha ancora caricato quello del DualShock 4: riavvia il gioco dopo averlo attivato."
+
+msgid "Game Audio and the changes for the DualShock 4 are off. Controllers do not need them."
+msgstr "L'audio di gioco e le modifiche per il DualShock 4 sono spenti. I controller non ne hanno bisogno."
+
+msgid "Messages"
+msgstr "Messaggi"
+
+msgid "Reading the log"
+msgstr "Lettura del log"
+
+msgid "No log"
+msgstr "Nessun log"
+
+msgid "OneFamily has not written its log yet."
+msgstr "OneFamily non ha ancora scritto il suo log."
+
+msgid "From an earlier start"
+msgstr "Di un avvio precedente"
+
+msgid "OneFamily did not write a log this time. Triangle shows the last one."
+msgstr "Questa volta OneFamily non ha scritto un log. Triangolo mostra l'ultimo."
+
+msgid "No problems in the log"
+msgstr "Nessun problema nel log"
+
+msgid "Nothing went wrong since OneFamily started."
+msgstr "Non è andato storto nulla da quando OneFamily è partito."
+
+msgid "%d error"
+msgstr "%d errore"
+
+msgid "%d errors"
+msgstr "%d errori"
+
+msgid "%d warning"
+msgstr "%d avviso"
+
+msgid "%d warnings"
+msgstr "%d avvisi"
+
+msgid "Press Triangle to read the log. If something does not work, create a report: the log is inside."
+msgstr "Premi Triangolo per leggere il log. Se qualcosa non funziona, crea un rapporto: il log è incluso."
+
+msgid "Report ready: %s"
+msgstr "Rapporto pronto: %s"
+
+msgid "The report could not be saved in /data/onefamily"
+msgstr "Impossibile salvare il rapporto in /data/onefamily"
+
+msgid "Cross"
+msgstr "Croce"
+
+msgid "Circle"
+msgstr "Cerchio"
+
+msgid "Square"
+msgstr "Quadrato"
+
+msgid "Triangle"
+msgstr "Triangolo"
+
+msgid "L1 Bumper"
+msgstr "Dorsale L1"
+
+msgid "R1 Bumper"
+msgstr "Dorsale R1"
+
+msgid "L2 Trigger"
+msgstr "Grilletto L2"
+
+msgid "R2 Trigger"
+msgstr "Grilletto R2"
+
+msgid "Share / Create"
+msgstr "Share / Create"
+
+msgid "PS Button"
+msgstr "Tasto PS"
+
+msgid "R3 Click"
+msgstr "Clic di R3"
+
+msgid "Back left"
+msgstr "Post. sin."
+
+msgid "Back right"
+msgstr "Post. des."
+
+msgid "Fn left"
+msgstr "Fn sinistro"
+
+msgid "Fn right"
+msgstr "Fn destro"
+
+msgid "Button %d"
+msgstr "Tasto %d"
+
+msgid "Left stick"
+msgstr "Levetta sinistra"
+
+msgid "Right stick"
+msgstr "Levetta destra"
+
+msgid "Left"
+msgstr "Sinistra"
+
+msgid "Down"
+msgstr "Giù"
+
+msgid "Up"
+msgstr "Su"
+
+msgid "Right"
+msgstr "Destra"
+
+msgid "Touchpad"
+msgstr "Touchpad"
+
+msgid "Trigger"
+msgstr "Grilletto"
+
+msgid "D-pad up"
+msgstr "Freccia su"
+
+msgid "D-pad down"
+msgstr "Freccia giù"
+
+msgid "D-pad left"
+msgstr "Frec. sinistra"
+
+msgid "D-pad right"
+msgstr "Frec. destra"
+
+msgid "Could not locate bundled onefamily.bin in /app0/assets/payload/"
+msgstr "onefamily.bin non trovato in /app0/assets/payload/"
+
+msgid "Failed to write payload to /data/payloads/onefamily.bin"
+msgstr "Impossibile scrivere il payload in /data/payloads/onefamily.bin"
+
+msgid "Failed to configure /data/GoldHEN/payloads.ini"
+msgstr "Impossibile configurare /data/GoldHEN/payloads.ini"
+
+msgid "Checking for updates online..."
+msgstr "Ricerca di aggiornamenti online..."
+
+msgid "Offline (no network connection detected)"
+msgstr "Offline (nessuna connessione di rete)"
+
+msgid "Failed to query GitHub release"
+msgstr "Impossibile leggere le release da GitHub"
+
+msgid "Download failed. Please check network/storage."
+msgstr "Scaricamento non riuscito. Controlla la rete e lo spazio."
+
+msgid "Automatic"
+msgstr "Automatica"
+
+msgid "Move forward"
+msgstr "Vai avanti"
+
+msgid "Move back"
+msgstr "Vai indietro"
+
+msgid "Move left"
+msgstr "Vai a sinistra"
+
+msgid "Move right"
+msgstr "Vai a destra"
+
+msgid "Walk slowly"
+msgstr "Cammina piano"
+
+msgid "Driving mode"
+msgstr "Modalità guida"
+
+msgid "Pause"
+msgstr "Pausa"
+
+msgid "Backspace"
+msgstr "Backspace"
+
+msgid "Space"
+msgstr "Spazio"
+
+msgid "Equals"
+msgstr "Uguale"
+
+msgid "Key below Esc"
+msgstr "Sotto Esc"
+
+msgid "Caps Lock"
+msgstr "Bloc Maiusc"
+
+msgid "Print"
+msgstr "Stamp"
+
+msgid "Insert"
+msgstr "Ins"
+
+msgid "Page Up"
+msgstr "Pag su"
+
+msgid "Delete"
+msgstr "Canc"
+
+msgid "End"
+msgstr "Fine"
+
+msgid "Page Down"
+msgstr "Pag giù"
+
+msgid "Arrow right"
+msgstr "Frec. destra"
+
+msgid "Arrow left"
+msgstr "Frec. sinistra"
+
+msgid "Arrow down"
+msgstr "Freccia giù"
+
+msgid "Arrow up"
+msgstr "Freccia su"
+
+msgid "Next to Shift"
+msgstr "Vicino a Maiusc"
+
+msgid "Left Ctrl"
+msgstr "Ctrl sinistro"
+
+msgid "Left Shift"
+msgstr "Maiusc sinistro"
+
+msgid "Left Alt"
+msgstr "Alt sinistro"
+
+msgid "Right Ctrl"
+msgstr "Ctrl destro"
+
+msgid "Right Shift"
+msgstr "Maiusc destro"
+
+msgid "Right Alt"
+msgstr "Alt destro"
+
+msgid "Mouse left"
+msgstr "Mouse sinistro"
+
+msgid "Mouse right"
+msgstr "Mouse destro"
+
+msgid "Mouse middle"
+msgstr "Mouse centrale"
+
+msgid "Mouse back"
+msgstr "Mouse indietro"
+
+msgid "Mouse forward"
+msgstr "Mouse avanti"
+
+msgid "Wheel up"
+msgstr "Rotella su"
+
+msgid "Wheel down"
+msgstr "Rotella giù"
+
+msgid "Player %d (%s)"
+msgstr "Giocatore %d (%s)"
+
+msgid "Lines %d to %d of %d"
+msgstr "Righe da %d a %d di %d"
+
+msgid "%s: %s"
+msgstr "%s: %s"
+
+msgid "%d connected, %s only by USB"
+msgstr "%d collegati, %s solo via USB"
+
+msgid "Info"
+msgstr "Info"

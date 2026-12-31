@@ -1,5 +1,6 @@
 #include "controllers_page.h"
 #include "file_util.h"
+#include "i18n.h"
 
 #include <math.h>
 #include <string.h>
@@ -128,13 +129,13 @@ std::string ControllersPage::update_kbm_dialog(uint32_t pressed) {
     char name[24];
     if (key <= OF_KEY_NONE || key >= OF_KEY_COUNT || !of_kbm_key_text(key, 1, name)) return "This key cannot be used";
     if (k.cfg.key[k.row] == key) return "";
-    std::string message = std::string(name) + " is " + OF_KBM_ACTIONS[k.row].title;
+    std::string message = format("%s: %s", tr(OF_KBM_ACTIONS[k.row].title), tr(name));
     for (int i = 0; i < KBM_ACTIONS; i++) {
         if (k.cfg.key[i] != key) continue;
         k.cfg.key[i] = k.cfg.key[k.row]; // a key does one thing: the other action gets the old one
         char old[24];
         of_kbm_key_text(k.cfg.key[i], 1, old);
-        message += std::string(", ") + OF_KBM_ACTIONS[i].title + (k.cfg.key[i] ? std::string(" is now ") + old : std::string(" has no key"));
+        message += "   " + format("%s: %s", tr(OF_KBM_ACTIONS[i].title), tr(old));
     }
     k.cfg.key[k.row] = (uint16_t)key;
     std::string error = save_kbm(before);

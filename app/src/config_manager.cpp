@@ -1,5 +1,6 @@
 #include "config_manager.h"
 #include "file_util.h"
+#include "i18n.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -228,6 +229,10 @@ bool ConfigManager::load() {
                     } else {
                         config.combo_modifier_index = 0;
                     }
+                } else if (strcasecmp(key.c_str(), "language") == 0) {
+                    for (size_t i = 0; i < I18n::LANGUAGES.size(); i++) {
+                        if (strcasecmp(val.c_str(), I18n::LANGUAGES[i].code) == 0) config.language = (int)i;
+                    }
                 } else if (strcasecmp(key.c_str(), "disable_speaker") == 0) {
                     config.disable_speaker = (atoi(val.c_str()) != 0) ? 1 : 0;
                 } else if (strcasecmp(key.c_str(), "multi_usb") == 0) {
@@ -319,6 +324,9 @@ bool ConfigManager::save() {
         "switch_positional_layout = %d\n"
         "touchpad_combo_modifier = %d\n"
         "\n"
+        "[App]\n"
+        "language = %s\n"
+        "\n"
         "[DualSense]\n"
         "dualsense_bt_mode = %d\n"
         "dualsense_lightbar_mode = %d\n"
@@ -344,6 +352,7 @@ bool ConfigManager::save() {
         swap_val,
         switch_val,
         config.combo_modifier_index,
+        I18n::LANGUAGES[config.language].code,
         config.ds_bt_mode,
         config.ds_lightbar_mode,
         config.ds_lightbar_color,

@@ -1,6 +1,7 @@
 #include "diagnostics_page.h"
 #include "ds4_config.h"
 #include "file_util.h"
+#include "i18n.h"
 #include "installer.h"
 #include "onefamily_version.h"
 
@@ -18,14 +19,10 @@ static std::string number(long long n) {
     return text;
 }
 
-static std::string count_of(int n, const char* one, const char* many) {
-    return number(n) + " " + (n == 1 ? one : many);
-}
-
 static std::string firmware_name(uint32_t bcd) {
     char text[16];
     snprintf(text, sizeof(text), "%X.%02X", (bcd >> 8) & 0xFF, bcd & 0xFF);
-    return bcd ? text : "Not known";
+    return bcd ? std::string(text) : tr(std::string("Not known"));
 }
 
 // From /data/onefamily, or from the place that the payload uses when it cannot write there
@@ -237,17 +234,19 @@ static std::string explain(const std::string& text) {
         { "DualSense audio", "Game Audio had a problem." }
     };
     for (size_t i = 0; i < sizeof(KNOWN) / sizeof(KNOWN[0]); i++) {
-        if (text.find(KNOWN[i].part) != std::string::npos) return KNOWN[i].meaning;
+        if (text.find(KNOWN[i].part) != std::string::npos) return tr(KNOWN[i].meaning);
     }
     size_t cut = text.size() > 110 ? text.rfind(' ', 107) : std::string::npos;
     return cut == std::string::npos ? text : text.substr(0, cut) + " (...)";
 }
 
-static std::string ago(long long seconds) {
-    if (seconds < 0) return "";
-    if (seconds < 60) return ", less than a minute ago";
-    if (seconds < 3600) return ", " + count_of((int)(seconds / 60), "minute", "minutes") + " ago";
-    return ", " + count_of((int)(seconds / 3600), "hour", "hours") + " ago";
+// "seconds" ago, -1 = not known
+static std::string last_message(long long seconds, const std::string& text) {
+    const int minutes = (int)(seconds / 60), hours = minutes / 60;
+    if (seconds < 0) return format("The last one: %s", text.c_str());
+    if (minutes < 1) return format("The last one, less than a minute ago: %s", text.c_str());
+    if (hours < 1) return format(minutes == 1 ? "The last one, %d minute ago: %s" : "The last one, %d minutes ago: %s", minutes, text.c_str());
+    return format(hours == 1 ? "The last one, %d hour ago: %s" : "The last one, %d hours ago: %s", hours, text.c_str());
 }
 
 static DiagItem item(const char* title, DiagState state, const std::string& value, const std::string& found, const std::string& todo = "") {
@@ -262,10 +261,11 @@ static DiagItem check_payload(const HealthReport& health, bool checking) {
     if (checking) return item(T, DIAG_OFF, "Checking", "Waiting for the answer of the payload.");
     switch (health.state) {
         case HEALTH_RUNNING:
-            return item(T, DIAG_OK, "Running, " ONEFAMILY_VERSION_STRING, "The payload answers, and it has the same version as this app.");
+            return item(T, DIAG_OK, format("Running, %s", ONEFAMILY_VERSION_STRING), "The payload answers, and it has the same version as this app.");
         case HEALTH_OLD_RUNNING:
-            return item(T, DIAG_NOTE, "Restart needed", (health.runningVersion.empty() ? std::string("An older version") : health.runningVersion) +
-                        " is still running. " ONEFAMILY_VERSION_STRING " starts after a restart.", RESTART);
+            return item(T, DIAG_NOTE, "Restart needed", health.runningVersion.empty() ?
+                        format("An older version is still running. %s starts after a restart.", ONEFAMILY_VERSION_STRING) :
+                        format("%s is still running. %s starts after a restart.", health.runningVersion.c_str(), ONEFAMILY_VERSION_STRING), RESTART);
         case HEALTH_RESTART:
             return item(T, DIAG_NOTE, "Restart needed", "OneFamily is installed. It starts after a restart.", RESTART);
         case HEALTH_STOPPED:
@@ -285,20 +285,20 @@ static DiagItem check_firmware(uint32_t fw, const HidStatus& st, bool running) {
     if (!running || st.bluetooth_ready < 0) return item(T, DIAG_OK, name, "OneFamily must run to tell what works on this firmware.");
     switch (st.bluetooth_ready ? 0 : st.bluetooth_search) {
         case 2: case 5:
-            return item(T, DIAG_OK, name + ", only USB", "USB controllers work. A DualSense cannot connect: OneFamily did not find what it needs for Bluetooth.");
+            return item(T, DIAG_OK, format("%s, only USB", name.c_str()), "USB controllers work. A DualSense cannot connect: OneFamily did not find what it needs for Bluetooth.");
         case 3:
-            return item(T, DIAG_NOTE, name + ", only USB", "USB controllers work. The search for Bluetooth is off in onefamily.ini (dualsense_search).",
+            return item(T, DIAG_NOTE, format("%s, only USB", name.c_str()), "USB controllers work. The search for Bluetooth is off in onefamily.ini (dualsense_search).",
                         "Take the line dualsense_search out of onefamily.ini, then restart the PS4.");
         case 4:
-            return item(T, DIAG_NOTE, name + ", only USB", "USB controllers work. Bluetooth is off for the DualSense, because the PS4 stopped after the last try.",
+            return item(T, DIAG_NOTE, format("%s, only USB", name.c_str()), "USB controllers work. Bluetooth is off for the DualSense, because the PS4 stopped after the last try.",
                         "Restart the PS4 to try once more. If it stops again, Bluetooth stays off. Please create a report.");
         case 6:
-            return item(T, DIAG_NOTE, name + ", only USB", "USB controllers work. OneFamily could not write a file it needs to try Bluetooth safely.",
+            return item(T, DIAG_NOTE, format("%s, only USB", name.c_str()), "USB controllers work. OneFamily could not write a file it needs to try Bluetooth safely.",
                         "Free some space on the PS4, then restart it.");
         default: break;
     }
     if (!st.bluetooth_ready) {
-        return item(T, DIAG_BAD, name + ", no Bluetooth", "The Bluetooth part of OneFamily did not start, so a DualSense cannot connect. USB controllers are not affected.",
+        return item(T, DIAG_BAD, format("%s, no Bluetooth", name.c_str()), "The Bluetooth part of OneFamily did not start, so a DualSense cannot connect. USB controllers are not affected.",
                     "Restart the PS4. If it stays like this, create a report.");
     }
     if (fw < 0x0900) return item(T, DIAG_OK, name, "USB controllers work. A DualSense by Bluetooth is experimental below 9.00: buttons, sticks and triggers.");
@@ -327,7 +327,7 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
                             st.pairing_fix == 5 ? "The pairing fix is off: the console stopped twice while it was starting." : "";
     // The Edge is off until the user turns it on: only then its state matters
     const int edgeState = edge && st.bluetooth_ready == 1 ? st.edge_state : -1;
-    const std::string noEdge = (count ? number(count) + " connected, " : std::string()) + "no Edge";
+    const std::string noEdge = count ? format("%d connected, no Edge", count) : tr(std::string("No Edge"));
     if (edgeState >= 0 && edgeState != 1 && !silent && !waiting) {
         if (edgeState == 2) return item(T, DIAG_NOTE, noEdge, "This PS4 does not have what the DualSense Edge needs for Bluetooth. Nothing was changed: the DualSense works as before.",
                                         "Turn off DualSense Edge in Settings. Please create a report.");
@@ -340,9 +340,9 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
                     "To pair it, hold Create and PS until the light blinks, then choose it in the PS4: Settings > Devices > Bluetooth Devices.");
     }
     if (count == 0) {
-        return item(T, DIAG_OFF, "None by Bluetooth", "A DualSense without a cable is checked here." + (fix.empty() ? fix : " " + fix));
+        return item(T, DIAG_OFF, "None by Bluetooth", sentences("A DualSense without a cable is checked here.", fix));
     }
-    const std::string connected = number(count) + " connected";
+    const std::string inSafeMode = format("%d connected, Safe Mode", count);
     if (silent || waiting) {
         const char* todo = st.pairing_fix == 0 ? "After pairing this is a known problem. Its fix is only for firmware 9.00 and later. Please create a report." :
                            st.pairing_fix == 2 ? "Take the line dualsense_pairing_fix out of onefamily.ini, then restart the PS4." :
@@ -352,18 +352,18 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
         return silent ? item(T, DIAG_BAD, "Connected, no buttons", "The PS4 and the DualSense are connected, but no buttons arrive.", todo)
                       : item(T, DIAG_NOTE, "Press a button on it", "Nothing arrived yet. Press a button on the DualSense: if this does not change, there is a problem.", todo);
     }
-    if (!safe) return item(T, DIAG_OK, connected + ", Extended", "Vibration, motion sensors, touchpad, lights and triggers work." + (fix.empty() ? fix : " " + fix));
-    if (mode == 0) return item(T, DIAG_OK, connected + ", Safe Mode", "Safe Mode is chosen in its settings: no vibration, motion sensors or touchpad.");
-    if (fw && fw < 0x0900) return item(T, DIAG_OK, connected + ", Safe Mode", "Buttons, sticks and triggers. Extended mode needs firmware 9.00 or later.");
+    if (!safe) return item(T, DIAG_OK, format("%d connected, Extended", count), sentences("Vibration, motion sensors, touchpad, lights and triggers work.", fix));
+    if (mode == 0) return item(T, DIAG_OK, inSafeMode, "Safe Mode is chosen in its settings: no vibration, motion sensors or touchpad.");
+    if (fw && fw < 0x0900) return item(T, DIAG_OK, inSafeMode, "Buttons, sticks and triggers. Extended mode needs firmware 9.00 or later.");
     if (st.extended_state == 2) {
-        return item(T, DIAG_NOTE, connected + ", Safe Mode", "With Extended mode no buttons arrived on this PS4, so OneFamily uses Safe Mode.",
+        return item(T, DIAG_NOTE, inSafeMode, "With Extended mode no buttons arrived on this PS4, so OneFamily uses Safe Mode.",
                     "Create a report. To try again, choose Safe Mode and then Extended in the DualSense settings.");
     }
     if (refused) {
-        return item(T, DIAG_NOTE, connected + ", Safe Mode", "The PS4 did not accept Extended mode for this controller: no vibration, motion sensors or touchpad.",
+        return item(T, DIAG_NOTE, inSafeMode, "The PS4 did not accept Extended mode for this controller: no vibration, motion sensors or touchpad.",
                     "Turn the DualSense off and on again. If it stays like this, create a report.");
     }
-    return item(T, DIAG_NOTE, connected + ", Safe Mode", "Extended mode did not start: no vibration, motion sensors or touchpad.",
+    return item(T, DIAG_NOTE, inSafeMode, "Extended mode did not start: no vibration, motion sensors or touchpad.",
                 "Wait a few seconds after connecting. If it stays like this, create a report.");
 }
 
@@ -375,28 +375,28 @@ static DiagItem check_controllers(const ControllersView& view, int moreBluetooth
     for (size_t i = 0; i < view.cards.size(); i++) {
         const PadCard& card = view.cards[i];
         if (!names.empty()) names += ", ";
-        names += card.native ? "DualShock 4 (without OneFamily)" : card.pad.name;
+        names += card.native ? tr("DualShock 4 (without OneFamily)") : card.pad.name;
         if (!card.native && !card.pad.bluetooth && card.pad.silent == 2) waiting = true;
     }
     // The other brands are off by Bluetooth until the user turns one on: only then the state matters
-    const std::string count = names.empty() ? "" : number((long long)view.cards.size()) + " connected, ";
-    const std::string brand = moreBluetooth == 4 ? "Xbox Series" : moreBluetooth == 3 ? "Xbox One" : "Nintendo", onlyUsb = count + brand + " only by USB";
+    const std::string brand = moreBluetooth == 4 ? "Xbox Series" : moreBluetooth == 3 ? "Xbox One" : "Nintendo";
+    const std::string onlyUsb = names.empty() ? format("%s only by USB", brand.c_str()) : format("%d connected, %s only by USB", (int)view.cards.size(), brand.c_str());
     switch (moreBluetooth ? view.status.more_bluetooth : -1) {
-        case 2: return item(T, DIAG_NOTE, onlyUsb, "This PS4 does not have what " + brand + " controllers need for Bluetooth. Nothing was changed.",
+        case 2: return item(T, DIAG_NOTE, onlyUsb, format("This PS4 does not have what %s controllers need for Bluetooth. Nothing was changed.", brand.c_str()),
                             "Turn off More Bluetooth Controllers in Settings, and use a cable. Please create a report.");
-        case 3: return item(T, DIAG_NOTE, onlyUsb, brand + " by Bluetooth is off, because the PS4 stopped after the last try.",
+        case 3: return item(T, DIAG_NOTE, onlyUsb, format("%s by Bluetooth is off, because the PS4 stopped after the last try.", brand.c_str()),
                             "Create a report. To try again, turn More Bluetooth Controllers off and on in Settings.");
-        case 0: case 4: return item(T, DIAG_NOTE, onlyUsb, brand + " by Bluetooth could not be turned on.", "Restart the PS4. If it stays like this, create a report.");
-        case 1: if (names.empty() && moreBluetooth == 4) return item(T, DIAG_OFF, "None", brand + " by Bluetooth is ready. A controller that was connected before needs only the Xbox button.",
+        case 0: case 4: return item(T, DIAG_NOTE, onlyUsb, format("%s by Bluetooth could not be turned on.", brand.c_str()), "Restart the PS4. If it stays like this, create a report.");
+        case 1: if (names.empty() && moreBluetooth == 4) return item(T, DIAG_OFF, "None", format("%s by Bluetooth is ready. A controller that was connected before needs only the Xbox button.", brand.c_str()),
                             "The first time: Controllers > Connect by Bluetooth.");
-                if (names.empty()) return item(T, DIAG_OFF, "None", brand + " by Bluetooth is ready.",
+                if (names.empty()) return item(T, DIAG_OFF, "None", format("%s by Bluetooth is ready.", brand.c_str()),
                             "Hold the pairing button of the controller, then choose it in the PS4: Settings > Devices > Bluetooth Devices.");
         default: break;
     }
     if (names.empty()) {
         return item(T, DIAG_OFF, "None", "No controller was found.", "Connect one by USB. If it does not appear, create a report: the log shows how it answers.");
     }
-    return item(T, DIAG_OK, number((long long)view.cards.size()) + " connected", names + "." + (waiting ? " Press a button on each one to check it." : ""));
+    return item(T, DIAG_OK, format("%d connected", (int)view.cards.size()), waiting ? format("%s. Press a button on each one to check it.", names.c_str()) : names + ".");
 }
 
 void DiagnosticsPage::build(const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health) {
@@ -421,12 +421,13 @@ void DiagnosticsPage::build(const ControllersView& controllers, const AppConfig&
         view.items.push_back(item(PLUGINS, DIAG_NOTE, "gamepad_helper is on", "The changes for the DualShock 4 are on, and gamepad_helper changes the same buttons.",
                                   "Use only one: turn off Changes in Games for the DualShock 4, or take gamepad_helper out of plugins.ini."));
     } else if ((ds4On && !ds4Plugin) || (audioOn && !audioPlugin)) {
-        view.items.push_back(item(PLUGINS, DIAG_BAD, "Not installed", std::string(ds4On && !ds4Plugin ? "The changes for the DualShock 4 are" : "Game Audio is") +
-                                  " on, but the plugin is missing or not in /data/GoldHEN/plugins.ini.", "Turn the setting off and on again, then restart the game."));
+        view.items.push_back(item(PLUGINS, DIAG_BAD, "Not installed", ds4On && !ds4Plugin ?
+                                  "The changes for the DualShock 4 are on, but the plugin is missing or not in /data/GoldHEN/plugins.ini." :
+                                  "Game Audio is on, but the plugin is missing or not in /data/GoldHEN/plugins.ini.", "Turn the setting off and on again, then restart the game."));
     } else if (ds4On || audioOn) {
         view.items.push_back(item(PLUGINS, DIAG_OK, ds4On && audioOn ? "DualShock 4, Game Audio" : ds4On ? "DualShock 4" : "Game Audio",
-                                  std::string("Installed. Plugins must be on in the GoldHEN settings.") +
-                                  (ds4On && !ds4Loaded ? " No game has loaded the DualShock 4 one yet: restart the game after you turn it on." : "")));
+                                  sentences("Installed. Plugins must be on in the GoldHEN settings.",
+                                  ds4On && !ds4Loaded ? "No game has loaded the DualShock 4 one yet: restart the game after you turn it on." : "")));
     } else {
         view.items.push_back(item(PLUGINS, DIAG_OFF, "Off", "Game Audio and the changes for the DualShock 4 are off. Controllers do not need them."));
     }
@@ -445,12 +446,12 @@ void DiagnosticsPage::build(const ControllersView& controllers, const AppConfig&
         int errors = 0;
         for (size_t i = 0; i < problems.size(); i++) errors += level_of(logText, problems[i]) == 'E';
         int warnings = (int)problems.size() - errors;
-        std::string value = errors ? count_of(errors, "error", "errors") : "";
-        if (warnings) value += (errors ? ", " : "") + count_of(warnings, "warning", "warnings");
+        std::string value = errors ? format(errors == 1 ? "%d error" : "%d errors", errors) : "";
+        if (warnings) value += (errors ? ", " : "") + format(warnings == 1 ? "%d warning" : "%d warnings", warnings);
         DiagLine last = line_at(problems.back());
         long long up = running && !last.time.empty() ? HealthCheck::payload_uptime() : -1;
         view.items.push_back(item(MESSAGES, errors ? DIAG_BAD : DIAG_NOTE, value,
-                                  "The last one" + ago(up < 0 ? -1 : up - strtoll(last.time.c_str(), NULL, 10)) + ": " + explain(last.text),
+                                  last_message(up < 0 ? -1 : up - strtoll(last.time.c_str(), NULL, 10), explain(last.text)),
                                   "Press Triangle to read the log. If something does not work, create a report: the log is inside."));
     }
 }
@@ -471,7 +472,12 @@ static std::string shorten(const std::string& text, size_t head, size_t tail) {
     return text.substr(0, a + 1) + "[... " + number((long long)(b - a) / 1024) + " KB left out ...]" + text.substr(b);
 }
 
-bool DiagnosticsPage::write_report(const ControllersView& controllers, const HealthReport& health) {
+bool DiagnosticsPage::write_report(const ControllersView& controllers, const AppConfig& cfg, const HealthReport& health) {
+    EnglishTexts english;               // the developers read it, whatever the language of the app
+    const std::vector<DiagItem> shown = view.items;
+    build(controllers, cfg, health);
+    const std::vector<DiagItem> items = view.items;
+    view.items = shown;
     static const char* const STATES[] = { "OK", "NOTE", "PROBLEM", "-" };
     std::string out = "OneFamily report\n"
                       "Attach this file to an issue on https://github.com/ChiricoG/OneFamily/issues\n"
@@ -487,8 +493,8 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const Hea
     out += line;
 
     std::string text;
-    for (size_t i = 0; i < view.items.size(); i++) {
-        const DiagItem& it = view.items[i];
+    for (size_t i = 0; i < items.size(); i++) {
+        const DiagItem& it = items[i];
         text += std::string("[") + STATES[it.state] + "] " + it.title + ": " + it.value + "\n    " + it.found + "\n";
     }
     add_section(out, "Checks", text);
@@ -550,8 +556,8 @@ std::string DiagnosticsPage::create_report(const ControllersView& controllers, c
     read_files();
     read_log();
     build(controllers, cfg, health);
-    const bool ok = write_report(controllers, health);
-    const std::string text = ok ? "Report ready: " + view.reportPath : "The report could not be saved in /data/onefamily";
+    const bool ok = write_report(controllers, cfg, health);
+    const std::string text = ok ? format("Report ready: %s", view.reportPath.c_str()) : std::string("The report could not be saved in /data/onefamily");
     shownFrames = 1;
     stop();
     return text;
@@ -607,7 +613,7 @@ std::string DiagnosticsPage::update(uint32_t pressed, uint32_t held, const Contr
         read_log();
         if (shownFrames < LOG_DELAY) shownFrames = LOG_DELAY;
         build(controllers, cfg, health);
-        if (!write_report(controllers, health)) return "The report could not be saved in /data/onefamily";
+        if (!write_report(controllers, cfg, health)) return "The report could not be saved in /data/onefamily";
     }
     return "";
 }

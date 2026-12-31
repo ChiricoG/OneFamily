@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <ucontext.h>
 #define private public
+#include "i18n.h"
 #include "../app/src/pkg_updater.h"
 #undef private
 #define main app_main
@@ -72,6 +73,8 @@ static ucontext_t s_test, s_app;
 static bool s_exited;
 static struct { int tab, card; std::string toast; ControllersView view; DiagnosticsView diag; TesterState tester; AppConfig cfg; OrbisPadData pad; } ui;
 void Scene2D::FrameBufferSwap() { swapcontext(&s_app, &s_test); }
+static int32_t s_console_language = 1;   // English
+int32_t sceSystemServiceParamGetInt(int32_t, int32_t* value) { *value = s_console_language; return 0; }
 int sceSystemServiceLoadExec(const char*, const char* const*) { s_exited = true; for (;;) swapcontext(&s_app, &s_test); }
 PSBackground::PSBackground() {}
 PSBackground::~PSBackground() {}
@@ -411,7 +414,9 @@ static void test_diagnostics() {
     while (ui.diag.row) tap(UP);
 
     // Report: the checks of this moment, the settings and the logs
+    I18n::use("it");                                                // the report stays in English
     tap(CROSS); assert(ui.diag.reportKb > 0 && ui.diag.reportPath == "/data/onefamily/report.txt" && ui.toast.empty());
+    assert(I18n::current() == "it" && format("%d changes", 2) == "2 modifiche"); I18n::use("en");
     std::string text = report();
     assert(!has(text, "Secret") && !has(text, "A0AB51") && !has(text, "E4D3C2") && !has(text, "665544") && !has(text, "112233") && !has(text, "1FE2AA") && !has(text, "CUSA12345") && has(text, "[CUSA...]") && has(text, "plugins/b.prx"));
     assert(has(text, "[PROBLEM] DualSense: Connected, no buttons") && has(text, "Firmware: 9.00") && has(text, "Created: 2026-") && has(text, "user = hidden\n"));
@@ -603,7 +608,16 @@ int main() {
     tap(DOWN); tap(RIGHT); assert(ui.cfg.dualsense_edge == 1 && get(INI_FILE_PATH).find("dualsense_edge = 1\n") != std::string::npos); tap(LEFT); assert(ui.cfg.dualsense_edge == 0);
     tap(DOWN); tap(RIGHT); assert(ui.cfg.notifications_index == 1); tap(LEFT); assert(ui.cfg.notifications_index == 0);
     tap(DOWN); tap(RIGHT); assert(ui.cfg.back_button_index == 1); tap(LEFT);
-    tap(DOWN); tap(RIGHT); assert(ui.card == 9 && ui.cfg.combo_modifier_index == 1); tap(LEFT); tap(DOWN); assert(ui.card == 0); tap(DOWN);
+    tap(DOWN); tap(RIGHT); assert(ui.card == 9 && ui.cfg.combo_modifier_index == 1); tap(LEFT);
+    // Language: written and used at once. "Automatic" is the language of the console
+    s_console_language = 4;
+    tap(DOWN); assert(ui.card == 10 && ui.cfg.language == 0 && I18n::current() == "en"); tap(LEFT); assert(ui.cfg.language == 0);
+    tap(RIGHT); assert(I18n::current() == "en" && get(INI_FILE_PATH).find("\nlanguage = en\n") != std::string::npos);
+    tap(RIGHT); assert(ui.cfg.language == 2 && I18n::current() == "it" && get(INI_FILE_PATH).find("\nlanguage = it\n") != std::string::npos);
+    for (int i = 0; i < 9; i++) tap(RIGHT); assert(I18n::current() == "zh_Hant" && ui.cfg.language == (int)I18n::LANGUAGES.size() - 1);
+    for (int i = 0; i < 9; i++) tap(LEFT); assert(ui.cfg.language == 0 && I18n::current() == "de"); s_console_language = 1;
+    tap(RIGHT); tap(LEFT); assert(I18n::current() == "en");
+    tap(DOWN); assert(ui.card == 0); tap(DOWN);
 
     // A PS4 menu that closes with CIRCLE does not close the app too
     s_pad[0].buttons = PAD_INTERCEPTED | CIRCLE; frames(5); s_pad[0].buttons = CIRCLE; frames(5); s_pad[0].buttons = 0; frames(3);

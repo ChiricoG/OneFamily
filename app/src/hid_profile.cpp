@@ -1,5 +1,6 @@
 #include "hid_profile.h"
 #include "file_util.h"
+#include "i18n.h"
 #include "factory_profiles.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -313,9 +314,7 @@ void ButtonProfile::set_names(const PadStatus& pad, const HidStatus& settings) {
     for (int i = 0; i < MAX_SOURCES; i++) names[i].clear();
     if (generic) {
         for (int i = 0; i < pad.nbuttons; i++) {
-            char name[24];
-            snprintf(name, sizeof(name), "Button %d", i + 1);
-            names[i] = name;
+            names[i] = format("Button %d", i + 1);
         }
         return;
     }
@@ -347,11 +346,11 @@ void ButtonProfile::set_names(const PadStatus& pad, const HidStatus& settings) {
         if (i == ACT_PS) becomes = settings.guide_action == 0 ? ACT_TOUCHPAD : settings.guide_action == 1 ? ACT_SHARE : ACT_PS;
         std::string& name = names[bit_source(ACTIONS[becomes].ds4_bit) - 1];
         if (name.find(" / ") != std::string::npos) name += " +"; // a third one does not fit
-        else name += (name.empty() ? "" : " / ") + std::string(MODELS[model].labels[i]);
+        else name += (name.empty() ? "" : " / ") + std::string(isXbox ? MODELS[model].labels[i] : tr(MODELS[model].labels[i])); // on Xbox "Back" is a name
     }
     std::vector<std::string> extras = split(pad.extras, ',');
     for (size_t i = 0; i < extras.size(); i++) {
-        for (size_t e = 0; e < EXTRA_BUTTONS; e++) if (extras[i] == EXTRAS[e].key) names[bit_source(EXTRAS[e].bit) - 1] = EXTRAS[e].name;
+        for (size_t e = 0; e < EXTRA_BUTTONS; e++) if (extras[i] == EXTRAS[e].key) names[bit_source(EXTRAS[e].bit) - 1] = tr(EXTRAS[e].name);
     }
 }
 
@@ -481,7 +480,7 @@ void ButtonProfile::load(const PadStatus& pad, const HidStatus& settings) {
     set_names(pad, settings);
 
     for (int i = 0; i < MAX_SOURCES; i++) defaults[i] = generic || is_extra(i + 1) ? 0 : has_source(i + 1) ? 1u << i : 0;
-    if (settings.mute_touchpad && names[bit_source(EXTRAS[1].bit) - 1] == "Mute") defaults[bit_source(EXTRAS[1].bit) - 1] = ORBIS_PAD_BUTTON_TOUCH_PAD;
+    if (settings.mute_touchpad && !names[bit_source(EXTRAS[1].bit) - 1].empty()) defaults[bit_source(EXTRAS[1].bit) - 1] = ORBIS_PAD_BUTTON_TOUCH_PAD;
     if (generic) {
         std::vector<std::string> given = split(pad.defaults, ',');
         for (size_t i = 0; i < given.size() && i < (size_t)MAX_SOURCES; i++) {
@@ -565,11 +564,11 @@ std::string ButtonProfile::value(int action) const {
         if (!has_source(i + 1) || !(target[i] & ACTIONS[action].ds4_bit)) continue;
         if (n >= MAX_SOURCES && count > 0) { added++; continue; }
         if (++count == 1) text = names[i];
-        else if (count == 2) text += (generic ? ", " + names[i].substr(strlen("Button ")) : ", " + names[i]);
+        else if (count == 2) text += ", " + (generic ? std::to_string(i + 1) : names[i]);
     }
     if (count > 2) text += " +";
     if (added) text += " +" + std::to_string(added);           // their rows show which ones
-    if (count == 0) text = action == analog_left || action == analog_right ? "Trigger" : "None";
+    if (count == 0) text = tr(action == analog_left || action == analog_right ? "Trigger" : "None");
     return text;
 }
 
@@ -652,7 +651,7 @@ static int choice_of(uint32_t bits) {
 }
 
 std::string ButtonProfile::extra_name(int n) const { return names[extra_source(n) - 1]; }
-std::string ButtonProfile::extra_value(int n) const { return CHOICES[choice_of(target[extra_source(n) - 1])].name; }
+std::string ButtonProfile::extra_value(int n) const { return tr(CHOICES[choice_of(target[extra_source(n) - 1])].name); }
 bool ButtonProfile::extra_changed(int n) const { int i = extra_source(n) - 1; return target[i] != defaults[i]; }
 
 void ButtonProfile::cycle_extra(int n, int dir) {

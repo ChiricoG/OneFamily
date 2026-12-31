@@ -1,4 +1,5 @@
 #include "controllers_page.h"
+#include "i18n.h"
 
 #include <stdio.h>
 
@@ -27,7 +28,7 @@ void ControllersPage::open_connect(const AppConfig& cfg) {
     char fw[16];
     snprintf(fw, sizeof(fw), "%x.%02x", st.fw_bcd >> 8, st.fw_bcd & 0xFF);
     if (!payloadRuns) not_possible(v, "OneFamily is not running", "The Info page says what to do.");
-    else if (st.fw_bcd && st.fw_bcd < 0x0900) not_possible(v, "Not on this PS4", std::string("These controllers need firmware 9.00 or later. This PS4 has ") + fw + ". Use a cable.");
+    else if (st.fw_bcd && st.fw_bcd < 0x0900) not_possible(v, "Not on this PS4", format("These controllers need firmware 9.00 or later. This PS4 has %s. Use a cable.", fw));
     else if (st.ble_state < 0) not_possible(v, "Restart the PS4", "The old version of OneFamily is still running. The new one starts after a restart.");
 }
 

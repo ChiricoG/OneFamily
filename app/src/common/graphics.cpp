@@ -320,19 +320,34 @@ struct CachedGlyph {
 	CachedGlyph() : width(0), rows(0), left(0), top(0), advanceX(0), loaded(false) {}
 };
 
-static std::map<FT_Face, std::vector<CachedGlyph> > s_glyphCache;
+struct GlyphCache {
+	std::vector<CachedGlyph> latin;                // the first 256 characters
+	std::map<uint32_t, CachedGlyph> others;        // Chinese has thousands: only the ones that were drawn
+	FT_Face fallback;                              // for the characters that the font does not have
 
-static const CachedGlyph* get_cached_glyph(FT_Face face, unsigned char ch)
+	GlyphCache() : latin(256), fallback(NULL) {}
+};
+
+static std::map<FT_Face, GlyphCache> s_glyphCache;
+
+void Scene2D::SetFallbackFont(FT_Face face, FT_Face fallback)
 {
-	std::vector<CachedGlyph>& faceCache = s_glyphCache[face];
-	if (faceCache.empty())
-	{
-		faceCache.resize(256);
-	}
-	CachedGlyph& cg = faceCache[ch];
+	if (face) s_glyphCache[face].fallback = fallback;
+}
+
+static const CachedGlyph* get_cached_glyph(FT_Face face, uint32_t ch)
+{
+	GlyphCache& cache = s_glyphCache[face];
+	CachedGlyph& cg = ch < 256 ? cache.latin[ch] : cache.others[ch];
 	if (!cg.loaded)
 	{
 		FT_UInt glyph_index = FT_Get_Char_Index(face, ch);
+		if (glyph_index == 0 && cache.fallback)
+		{
+			glyph_index = FT_Get_Char_Index(cache.fallback, ch);
+			if (glyph_index != 0) face = cache.fallback;
+		}
+		if (glyph_index == 0 && ch >= 256) glyph_index = FT_Get_Char_Index(face, '?');
 		if (FT_Load_Glyph(face, glyph_index, FT_LOAD_DEFAULT) == 0)
 		{
 			FT_GlyphSlot slot = face->glyph;
@@ -359,12 +374,12 @@ static const CachedGlyph* get_cached_glyph(FT_Face face, unsigned char ch)
 	return &cg;
 }
 
-// Next character of a UTF-8 string as Latin-1 (the glyph cache has 256 entries); other characters become '?'
-static unsigned char next_char(const char *txt, size_t *pos)
+// Next character of a UTF-8 string
+static uint32_t next_char(const char *txt, size_t *pos)
 {
 	const unsigned char *s = (const unsigned char *)txt + *pos;
 	int extra = s[0] >= 0xF0 ? 3 : s[0] >= 0xE0 ? 2 : s[0] >= 0xC0 ? 1 : 0;
-	unsigned int code = extra == 3 ? (s[0] & 0x07) : extra == 2 ? (s[0] & 0x0F) : extra == 1 ? (s[0] & 0x1F) : s[0];
+	uint32_t code = extra == 3 ? (s[0] & 0x07) : extra == 2 ? (s[0] & 0x0F) : extra == 1 ? (s[0] & 0x1F) : s[0];
 	for (int i = 1; i <= extra; i++)
 	{
 		if ((s[i] & 0xC0) != 0x80) // not UTF-8
@@ -376,7 +391,7 @@ static unsigned char next_char(const char *txt, size_t *pos)
 	}
 	*pos += 1 + extra;
 	if (code == 0x2022) return 0xB7; // bullet
-	return code < 256 ? (unsigned char)code : '?';
+	return code;
 }
 
 int Scene2D::GetTextWidth(const char *txt, FT_Face face)
@@ -386,7 +401,7 @@ int Scene2D::GetTextWidth(const char *txt, FT_Face face)
 	int lineWidth = 0;
 	for (size_t i = 0; txt[i] != '\0'; )
 	{
-		unsigned char ch = next_char(txt, &i);
+		uint32_t ch = next_char(txt, &i);
 		if (ch == '\n')
 		{
 			if (lineWidth > totalWidth) totalWidth = lineWidth;
@@ -412,7 +427,7 @@ void Scene2D::DrawText(char *txt, FT_Face face, int startX, int startY, Color bg
 
 	for (size_t n = 0; n < len; )
 	{
-		unsigned char ch = next_char(txt, &n);
+		uint32_t ch = next_char(txt, &n);
 		if (ch == '\n')
 		{
 			xOffset = 0;

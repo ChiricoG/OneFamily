@@ -6,6 +6,10 @@ All notable changes to the OneFamily project are documented in this file.
 
 ### Added
 - **Support the Project**: The Info page shows a QR code of the donation page, the same one as in the README. Donations are optional and unlock nothing. It is hidden while OneFamily is not running.
+- **Companion App in Seven Languages**: Italian, Spanish, Portuguese (Brazil), French, German and Traditional Chinese, in addition to English.
+  - **Automatic**: The app follows the language of the PS4. **Settings > Language** changes it at once, and it is saved as `language` in `onefamily.ini`.
+  - **Still in English**: The pop-up messages of OneFamily in games, the report and the logs.
+  - **Translations are text files**: Everybody can correct them on GitHub, in `app/assets/lang`. The first translations still need a check by people who speak the languages.
 
 ### Changed
 - **DualSense Fixes on More Firmwares ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#152](https://github.com/ChiricoG/OneFamily/issues/152))**: The two fixes for a DualSense that sends nothing, after pairing and when it reconnects, are now on by default on every firmware from 9.00 on. Before, this was only on 9.00 and 12.50, and on 14.02 for pairing. The files `pairing.test` and `reconnect.test` are no longer needed.

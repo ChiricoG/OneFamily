@@ -1,7 +1,7 @@
 #include "ui.h"
+#include "i18n.h"
 #include "pad_input.h"
 #include "onefamily_version.h"
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,21 +52,12 @@ static const Color COLOR_OFF         = { 78, 94, 118 };
 static const char* const ICON_FILES[] = {
     "settings", "tester", "dualsense", "remap", "info", "deadzone", "trigger", "swap", "vibration", "layout", "bell",
     "back", "touchpad", "lightbar", "color", "brightness", "effect", "target", "players", "speaker", "mute",
-    "bluetooth", "download", "ok", "fail", "refresh", "usb", "buttons", "offline", "prev", "next", "keyboard", "mouse", "heart"
+    "bluetooth", "download", "ok", "fail", "refresh", "usb", "buttons", "offline", "prev", "next", "keyboard", "mouse", "heart", "language"
 };
 static const char* const BUTTON_FILES[] = {
     "cross_blue", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "l3", "r3", "options", "share", "ps",
     "touchpad", "arrows", "dpad_up", "dpad_down", "dpad_left", "dpad_right"
 };
-
-static std::string format(const char* fmt, ...) {
-    char buf[256];
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, args);
-    va_end(args);
-    return buf;
-}
 
 static const std::string& option(const std::vector<std::string>& options, int index) {
     static const std::string unknown = "-";
@@ -152,6 +143,11 @@ bool UI::init(Scene2D* scene) {
     for (size_t i = 0; i < sizeof(fonts) / sizeof(fonts[0]); i++) {
         if (!scene->InitFont(fonts[i].face, fonts[i].path, fonts[i].size)) {
             scene->InitFont(fonts[i].face, regular, fonts[i].size);
+        }
+        // Chinese, also for the name of the language in the settings
+        FT_Face chinese = NULL;
+        if (scene->InitFont(&chinese, fonts[i].path == bold ? ASSETS "fonts/font_cjk_semibold.ttf" : ASSETS "fonts/font_cjk.ttf", fonts[i].size)) {
+            scene->SetFallbackFont(*fonts[i].face, chinese);
         }
     }
     return true;
@@ -267,41 +263,66 @@ static std::string fit_text(Scene2D* scene, const std::string& text, FT_Face fac
     return cut;
 }
 
-int UI::draw_text(Scene2D* scene, const std::string& text, FT_Face face, int x, int centerY, int maxW, Color color) {
-    if (!scene || !face || !face->size) return 0;
-    std::string shown = fit_text(scene, text, face, maxW);
+void UI::draw_exact(Scene2D* scene, const std::string& text, FT_Face face, int x, int centerY, Color color) {
+    if (!scene || !face || !face->size) return;
     int baseline = centerY + (face->size->metrics.y_ppem * 35 + 50) / 100; // capital letters are 0.7 em high
     Color unused = { 0, 0, 0 };
-    scene->DrawText((char*)shown.c_str(), face, x, baseline, unused, color);
+    scene->DrawText((char*)text.c_str(), face, x, baseline, unused, color);
+}
+
+// These four translate the text
+int UI::draw_text(Scene2D* scene, const std::string& text, FT_Face face, int x, int centerY, int maxW, Color color) {
+    if (!scene || !face) return 0;
+    std::string shown = fit_text(scene, tr(text), face, maxW);
+    draw_exact(scene, shown, face, x, centerY, color);
     return scene->GetTextWidth(shown.c_str(), face);
 }
 
 void UI::draw_text_centered(Scene2D* scene, const std::string& text, FT_Face face, int centerX, int centerY, int maxW, Color color) {
     if (!scene || !face) return;
-    std::string shown = fit_text(scene, text, face, maxW);
-    draw_text(scene, shown, face, centerX - scene->GetTextWidth(shown.c_str(), face) / 2, centerY, maxW, color);
+    std::string shown = fit_text(scene, tr(text), face, maxW);
+    draw_exact(scene, shown, face, centerX - scene->GetTextWidth(shown.c_str(), face) / 2, centerY, color);
 }
 
 void UI::draw_text_right(Scene2D* scene, const std::string& text, FT_Face face, int right, int centerY, int maxW, Color color) {
     if (!scene || !face) return;
-    std::string shown = fit_text(scene, text, face, maxW);
-    draw_text(scene, shown, face, right - scene->GetTextWidth(shown.c_str(), face), centerY, maxW, color);
+    std::string shown = fit_text(scene, tr(text), face, maxW);
+    draw_exact(scene, shown, face, right - scene->GetTextWidth(shown.c_str(), face), centerY, color);
 }
 
-// Breaks the text at spaces; centerY is the middle of the first line
-void UI::draw_paragraph(Scene2D* scene, const std::string& text, FT_Face face, int x, int centerY, int maxW, int lineH, Color color) {
+// Chinese has no spaces: a line can end after any character, but not before the marks that close and after the ones that open
+static bool is_one_of(const std::string& text, size_t pos, const char* marks) {
+    for (; *marks; marks += 3) if (text.compare(pos, 3, marks, 3) == 0) return true;
+    return false;
+}
+
+static bool can_break_before(const std::string& text, size_t pos, size_t previous) {
+    unsigned char now = (unsigned char)text[pos], before = (unsigned char)text[previous];
+    if (now == ' ' || before == ' ' || (now < 0xE3 && before < 0xE3)) return false;
+    return !is_one_of(text, pos, "，。、！？：；）」』》…") && !is_one_of(text, previous, "（「『《");
+}
+
+// Breaks the text at spaces, and between Chinese characters; centerY is the middle of the first line
+void UI::draw_paragraph(Scene2D* scene, const std::string& english, FT_Face face, int x, int centerY, int maxW, int lineH, Color color) {
     if (!scene || !face) return;
-    size_t start = 0;
-    while (start < text.size()) {
-        size_t end = text.size();
-        while (scene->GetTextWidth(text.substr(start, end - start).c_str(), face) > maxW) {
-            size_t space = text.rfind(' ', end - 1);
-            if (space == std::string::npos || space <= start) break; // one long word: draw_text shortens it
-            end = space;
+    const std::string text = tr(english);
+    for (size_t start = 0; start < text.size();) {
+        size_t pos = start, previous = start, end = 0, next = 0; // the last place where this line can end, and where the next one starts
+        int width = 0;
+        while (pos < text.size()) {
+            size_t after = pos + 1;
+            while (after < text.size() && ((unsigned char)text[after] & 0xC0) == 0x80) after++;
+            if (text[pos] == ' ' && pos > start) { end = pos; next = after; }
+            else if (pos > start && can_break_before(text, pos, previous)) end = next = pos;
+            width += scene->GetTextWidth(text.substr(pos, after - pos).c_str(), face);
+            if (width > maxW && end) break;
+            previous = pos;
+            pos = after;
         }
-        draw_text(scene, text.substr(start, end - start), face, x, centerY, maxW, color);
+        if (pos >= text.size()) end = next = text.size(); // the rest fits, or it is one long word: it is shortened
+        draw_exact(scene, fit_text(scene, text.substr(start, end - start), face, maxW), face, x, centerY, color);
         centerY += lineH;
-        start = end + 1;
+        start = next;
     }
 }
 
@@ -345,8 +366,9 @@ void UI::draw_stepper(Scene2D* scene, int x, int y, int w, int h, const SettingR
         draw_icon(scene, ICON_NEXT, x + w - 22, cy, row.canNext ? COLOR_WHITE : COLOR_OFF);
     }
     int cx = x + w / 2, maxW = w - 80;
+    const std::string value = row.translated ? row.value : tr(row.value);
     if (row.dot) {
-        int tw = scene->GetTextWidth(row.value.c_str(), fontValue);
+        int tw = scene->GetTextWidth(value.c_str(), fontValue);
         draw_circle(scene, cx - tw / 2 - 4, cy, 9, *row.dot);
         cx += 14;
         maxW -= 28;
@@ -357,7 +379,8 @@ void UI::draw_stepper(Scene2D* scene, int x, int y, int w, int h, const SettingR
         int fill = (w - 88) * row.bar / 100;
         if (fill >= 6) draw_panel(scene, x + 44, y + h - 13, fill, 6, 3, COLOR_BLUE_BRIGHT, COLOR_BLUE_BRIGHT, 0);
     }
-    draw_text_centered(scene, row.value, fontValue, cx, cy, maxW, selected ? COLOR_WHITE : COLOR_TEXT);
+    const std::string shown = fit_text(scene, value, fontValue, maxW);
+    draw_exact(scene, shown, fontValue, cx - scene->GetTextWidth(shown.c_str(), fontValue) / 2, cy, selected ? COLOR_WHITE : COLOR_TEXT);
 }
 
 void UI::draw_rows(Scene2D* scene, const SettingRow* rows, int count, int selected, int x, int w, int rowH, int stepperW) {
@@ -381,7 +404,7 @@ void UI::draw_footer(Scene2D* scene, IconId icon, const std::string& title, cons
     int cy = FOOTER_Y + 42, right = MARGIN_R;
     for (int i = hintCount - 1; i >= 0; i--) {
         const Hint& hint = hints[i];
-        right -= scene->GetTextWidth(hint.label, fontFooter);
+        right -= scene->GetTextWidth(tr(hint.label), fontFooter);
         draw_text(scene, hint.label, fontFooter, right, cy, 400, hint.highlight ? COLOR_WHITE : COLOR_TEXT_DIM);
         right -= 12;
         ButtonId pair[2] = { hint.button2, hint.button };
@@ -396,7 +419,7 @@ void UI::draw_footer(Scene2D* scene, IconId icon, const std::string& title, cons
 
     int maxW = right - MARGIN_L - 48;
     if (toast) {
-        int w = scene->GetTextWidth(toast, fontValue) + 76;
+        int w = scene->GetTextWidth(tr(toast), fontValue) + 76;
         if (w > maxW + 48) w = maxW + 48;
         draw_panel(scene, MARGIN_L, cy - 26, w, 52, 14, COLOR_GREEN_CARD, COLOR_GREEN, 2);
         draw_icon(scene, ICON_INFO, MARGIN_L + 32, cy, COLOR_GREEN);
@@ -525,9 +548,11 @@ void UI::render_settings(Scene2D* scene, const AppConfig& cfg, int selectedCard)
             "Turn it on to connect this model by Bluetooth. Other controllers do not change.", TOGGLE(EDGE_OPTIONS, cfg.dualsense_edge) },
         { ICON_BELL, "System Notifications", "Pop-up messages when a controller connects or disconnects.", TOGGLE(NOTIFICATIONS_OPTIONS, cfg.notifications_index) },
         { ICON_BACK, "Back / View Button", "What the Xbox View / Back or the Switch Minus button does.", TOGGLE(BACK_BUTTON_OPTIONS, cfg.back_button_index) },
-        { ICON_TOUCHPAD, "Touchpad Combo Button", "Hold it with a direction for touchpad clicks. With Deferred, Share alone still works.", STEPS(COMBO_MODIFIER_OPTIONS, cfg.combo_modifier_index) }
+        { ICON_TOUCHPAD, "Touchpad Combo Button", "Hold it with a direction for touchpad clicks. With Deferred, Share alone still works.", STEPS(COMBO_MODIFIER_OPTIONS, cfg.combo_modifier_index) },
+        { ICON_LANGUAGE, "Language", "Language of this app. Automatic follows the PS4.", I18n::LANGUAGES[cfg.language].name,
+          cfg.language > 0, cfg.language < (int)I18n::LANGUAGES.size() - 1, NULL, -1 }
     };
-    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), selectedCard, CONTENT_X, CONTENT_W, 68, 340);
+    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), selectedCard, CONTENT_X, CONTENT_W, 62, 340);
 
     const Hint hints[] = {
         { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Change", true },
@@ -687,7 +712,7 @@ void UI::render_tester(Scene2D* scene, const AppConfig& cfg, const OrbisPadData&
     draw_text(scene, canVibrate ? "Try both motors for 3 seconds" : tester.testMode ? "Not in test mode" : "Wait for the drift check",
               fontCardDesc, x + PAD + 52, y + 88, halfW - 100, canVibrate ? COLOR_TEXT : COLOR_TEXT_DIM);
     if (tester.rumblePhase > 0 && tester.rumblePhase < 4) {
-        draw_text(scene, format("Now: %s", phases[tester.rumblePhase]), fontValue, x + PAD, y + 144, halfW - 2 * PAD, COLOR_BLUE_BRIGHT);
+        draw_text(scene, format("Now: %s", tr(phases[tester.rumblePhase])), fontValue, x + PAD, y + 144, halfW - 2 * PAD, COLOR_BLUE_BRIGHT);
     } else {
         draw_text(scene, "Left (strong), right (light), then both together.", fontCardDesc, x + PAD, y + 144, halfW - 2 * PAD, COLOR_TEXT_DIM);
     }
@@ -740,14 +765,14 @@ static Color battery_color(int percent) {
 
 static std::string battery_text(const PadStatus& pad) {
     if (pad.battery < 0) return "Battery unknown";
-    return format("Battery %d%%", pad.battery) + (pad.charging ? ", charging" : "");
+    return format(pad.charging ? "Battery %d%%, charging" : "Battery %d%%", pad.battery);
 }
 
 // The user chosen in the PS4 screen is not always known: the payload then says "User 2"
 static std::string player_name(const PadStatus& pad) {
     if (pad.slot == 0) return "No player yet";
     std::string player = format("Player %d", pad.player);
-    return pad.user.empty() || pad.user.compare(0, 5, "User ") == 0 || pad.user == player ? player : player + " (" + pad.user + ")";
+    return pad.user.empty() || pad.user.compare(0, 5, "User ") == 0 || pad.user == player ? player : format("Player %d (%s)", pad.player, pad.user.c_str());
 }
 
 // The sticks of a generic controller can be changed too
@@ -971,8 +996,7 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
     hints[hintCount++] = Hint{ BTN_OPTIONS, BTN_NONE, "Exit", false };
 
     size_t count = view.cards.size();
-    draw_footer(scene, ICON_TESTER, count == 0 ? std::string("No controller connected") : count == 1 ? std::string("1 controller connected") :
-                format("%d controllers connected", (int)count), "Up to 4 at the same time", COLOR_TEXT_DIM, hints, hintCount);
+    draw_footer(scene, ICON_TESTER, count == 0 ? std::string("No controller connected") : format(count == 1 ? "%d controller connected" : "%d controllers connected", (int)count), "Up to 4 at the same time", COLOR_TEXT_DIM, hints, hintCount);
 }
 
 // A Joy-Con has no virtual pad until two buttons tell how it is held
@@ -1021,7 +1045,7 @@ void UI::render_buttons(Scene2D* scene, const ControllersView& view, const Orbis
     int cy = CONTENT_Y + 26, changes = profile.changes();
     draw_card(scene, CONTENT_X, CONTENT_Y, CONTENT_W, 52);
     draw_icon(scene, view.pad.type == "ds4" ? ICON_TESTER : view.pad.bluetooth ? ICON_BLUETOOTH : ICON_USB, CONTENT_X + PAD + 16, cy, COLOR_BLUE_BRIGHT);
-    draw_text(scene, view.pad.name + "   \xE2\x80\xA2   " + (view.pad.type == "ds4" ? view.ds4_user_name() : player_name(view.pad)), fontValue, CONTENT_X + PAD + 48, cy, 900, COLOR_WHITE);
+    draw_text(scene, view.pad.name + "   \xE2\x80\xA2   " + tr(view.pad.type == "ds4" ? view.ds4_user_name() : player_name(view.pad)), fontValue, CONTENT_X + PAD + 48, cy, 900, COLOR_WHITE);
     draw_text_right(scene, buttons_changed(changes, view.pad.is_generic()),
                     fontCardDesc, CONTENT_X + CONTENT_W - PAD, cy, 360, changes ? COLOR_BLUE_BRIGHT : COLOR_TEXT_DIM);
 
@@ -1051,7 +1075,7 @@ void UI::render_buttons(Scene2D* scene, const ControllersView& view, const Orbis
         draw_button(scene, rowButtons[i], x + PAD + 41, y + rowH / 2);
         draw_text(scene, ButtonProfile::ACTIONS[i].display_name, fontCardTitle, x + PAD + 104, y + rowH / 2, 240, COLOR_WHITE);
 
-        SettingRow value = { ICON_REMAP, "", "", profile.value(i), true, true, NULL, -1 };
+        SettingRow value = { ICON_REMAP, "", "", profile.value(i), true, true, NULL, -1, true };
         int vx = x + colW - PAD - valueW, vy = y + (rowH - 48) / 2;
         draw_stepper(scene, vx, vy, valueW, 48, value, selected);
         if (profile.is_changed(i)) draw_circle(scene, vx - 20, vy + 24, 6, COLOR_BLUE_BRIGHT);
@@ -1068,7 +1092,7 @@ void UI::render_buttons(Scene2D* scene, const ControllersView& view, const Orbis
         bool selected = !testMode && view.row == ACT_COUNT + i;
         draw_card(scene, x, y, extraW, rowH, selected);
         draw_text(scene, profile.extra_name(i), fontCardTitle, x + PAD, y + rowH / 2, 140, COLOR_WHITE);
-        SettingRow value = { ICON_REMAP, "", "", profile.extra_value(i), true, true, NULL, -1 };
+        SettingRow value = { ICON_REMAP, "", "", profile.extra_value(i), true, true, NULL, -1, true };
         int vx = x + extraW - 12 - actionW, vy = y + (rowH - 48) / 2;
         draw_stepper(scene, vx, vy, actionW, 48, value, selected);
         if (profile.extra_changed(i)) draw_circle(scene, vx - 16, vy + 24, 6, COLOR_BLUE_BRIGHT);
@@ -1119,10 +1143,9 @@ void UI::render_dialog(Scene2D* scene, const ControllersView& view, const OrbisP
     if (view.dialog == ControllersView::STICK || view.dialog == ControllersView::KEEP_STICK) {
         const bool keep = view.dialog == ControllersView::KEEP_STICK;
         const bool left = view.row == ACT_COUNT;
-        const std::string name = left ? "left stick" : "right stick";
         h = keep ? 560 : 520; y = 540 - h / 2;
         draw_panel(scene, x, y, w, h, 18, COLOR_CARD, COLOR_BLUE_BRIGHT, 2);
-        draw_text_centered(scene, keep ? "Try the " + name : view.stickStep ? "Now push it to the right" : "Push the " + name + " up", fontTitle, cx, y + 60, w - 60, COLOR_WHITE);
+        draw_text_centered(scene, keep ? (left ? "Try the left stick" : "Try the right stick") : view.stickStep ? "Now push it to the right" : left ? "Push the left stick up" : "Push the right stick up", fontTitle, cx, y + 60, w - 60, COLOR_WHITE);
         draw_text_centered(scene, keep ? std::string("The dot must follow your finger.") : format("Step %d of 2. All the way, then let it go.", view.stickStep + 1), fontCardDesc, cx, y + 106, w - 60, COLOR_TEXT);
         const int sy = y + 242, r = 100;
         int px = cx, py = sy;
@@ -1159,12 +1182,12 @@ void UI::render_dialog(Scene2D* scene, const ControllersView& view, const OrbisP
         char now[24];
         of_kbm_key_text(view.kbm.cfg.key[view.kbm.row], 1, now);
         draw_icon(scene, ICON_KEYBOARD, cx, y + 66, COLOR_BLUE_BRIGHT);
-        draw_text_centered(scene, std::string("Press the key for ") + OF_KBM_ACTIONS[view.kbm.row].title, fontTitle, cx, y + 128, w - 60, COLOR_WHITE);
+        draw_text_centered(scene, format("Press the key for %s", tr(OF_KBM_ACTIONS[view.kbm.row].title)), fontTitle, cx, y + 128, w - 60, COLOR_WHITE);
         draw_text_centered(scene, "A key, a mouse button or the wheel. It does not control the app.", fontCardDesc, cx, y + 186, w - 60, COLOR_TEXT);
         draw_bar(scene, x + 120, y + 226, w - 240, 10, percent, COLOR_BLUE_BRIGHT);
         draw_text_centered(scene, format(seconds == 1 ? "Closes in %d second, nothing changes" : "Closes in %d seconds, nothing changes", seconds),
                            fontFooter, cx, y + 262, w - 80, COLOR_TEXT_DIM);
-        draw_text_centered(scene, std::string("Now: ") + now, fontValue, cx, y + 306, w - 80, COLOR_TEXT);
+        draw_text_centered(scene, format("Now: %s", tr(now)), fontValue, cx, y + 306, w - 80, COLOR_TEXT);
         draw_button(scene, BTN_CIRCLE, cx - 110, y + 356);
         draw_text(scene, "Cancel, on a controller", fontFooter, cx - 82, y + 356, 260, COLOR_TEXT_DIM);
         return;
@@ -1184,15 +1207,15 @@ void UI::render_dialog(Scene2D* scene, const ControllersView& view, const OrbisP
     if (view.dialog == ControllersView::ASSIGN) {
         draw_icon(scene, ICON_REMAP, cx, y + 66, COLOR_BLUE_BRIGHT);
         bool extra = view.row >= ACT_COUNT;
-        draw_text_centered(scene, extra ? "Which button should " + view.profile.extra_name(view.row - ACT_COUNT) + " copy?" :
-                           std::string("Press the button for ") + ButtonProfile::ACTIONS[view.row].display_name, fontTitle, cx, y + 128, w - 60, COLOR_WHITE);
+        draw_text_centered(scene, extra ? format("Which button should %s copy?", view.profile.extra_name(view.row - ACT_COUNT).c_str()) :
+                           format("Press the button for %s", tr(ButtonProfile::ACTIONS[view.row].display_name)), fontTitle, cx, y + 128, w - 60, COLOR_WHITE);
         draw_text_centered(scene, view.pad.type == "ds4" ? std::string("Only this press is read, it does not control the app.") :
                            format("Use the controller of Player %d. Only this press is read, it does not control the app.", view.pad.player),
                            fontCardDesc, cx, y + 186, w - 60, COLOR_TEXT);
         draw_bar(scene, x + 120, y + 240, w - 240, 10, percent, COLOR_BLUE_BRIGHT);
         draw_text_centered(scene, format(seconds == 1 ? "Closes in %d second, nothing changes" : "Closes in %d seconds, nothing changes", seconds),
                            fontFooter, cx, y + 280, w - 80, COLOR_TEXT_DIM);
-        draw_text_centered(scene, "Now: " + (extra ? view.profile.extra_value(view.row - ACT_COUNT) : view.profile.value(view.row)), fontValue, cx, y + 338, w - 80, COLOR_TEXT);
+        draw_text_centered(scene, format("Now: %s", (extra ? view.profile.extra_value(view.row - ACT_COUNT) : view.profile.value(view.row)).c_str()), fontValue, cx, y + 338, w - 80, COLOR_TEXT);
         return;
     }
     if (view.dialog == ControllersView::TURN_ON) {
@@ -1306,7 +1329,7 @@ void UI::render_kbm(Scene2D* scene, const ControllersView& view, int leaveFrames
     if (view.testMode) draw_panel(scene, x, y, w, h, 14, COLOR_CARD, COLOR_GREEN, 2);
     else draw_card(scene, x, y, w, h);
     draw_card_title(scene, ICON_TARGET, "Try the aim", x, y, w);
-    if (view.testMode || k.hits > 0) draw_text_right(scene, k.hits == 1 ? std::string("1 hit") : format("%d hits", k.hits), fontValue, x + w - PAD, y + 36, 120, COLOR_GREEN);
+    if (view.testMode || k.hits > 0) draw_text_right(scene, format(k.hits == 1 ? "%d hit" : "%d hits", k.hits), fontValue, x + w - PAD, y + 36, 120, COLOR_GREEN);
     const int vx = x + PAD, vy = y + 72, vw = w - 2 * PAD, vh = 296, mx = vx + vw / 2, my = vy + vh / 2;
     const float scale = vw / 60.0f;
     scene->DrawRectangle(vx, vy, vw, vh, Color{ 8, 14, 26 });
@@ -1342,13 +1365,13 @@ void UI::render_kbm(Scene2D* scene, const ControllersView& view, int leaveFrames
     of_kbm_key_text(c.key[KBM_PAUSE], 1, pause);
     of_kbm_key_text(c.key[KBM_DRIVE], 1, drive);
     std::string text = !c.enabled ? (any ? "They are connected, but the PS4 uses them. Turn this on to play with them." : "Connect a mouse and a keyboard by USB, then turn this on.") :
-                       status.paused ? std::string("Nothing they do reaches the game. ") + (c.key[KBM_PAUSE] ? std::string("Press ") + pause + " to go on." : std::string()) :
+                       status.paused ? (c.key[KBM_PAUSE] ? format("Nothing they do reaches the game. Press %s to go on.", tr(pause)) : std::string("Nothing they do reaches the game.")) :
                        status.slot == 0 ? (status.ready ? "Press a key or click to join. The PS4 asks who uses this controller." :
                                            status.failed ? "The PS4 does not release them. Unplug them, then plug them in again." :
                                            any ? "This takes a few seconds." : "Connect a mouse and a keyboard by USB.") :
-                       status.driving ? std::string("Driving mode: forward is R2, back is L2.") + (c.key[KBM_DRIVE] ? std::string(" ") + drive + " leaves it." : std::string()) :
+                       status.driving ? (c.key[KBM_DRIVE] ? format("Driving mode: forward is R2, back is L2. %s leaves it.", tr(drive)) : std::string("Driving mode: forward is R2, back is L2.")) :
                        !status.mouse ? "Only the keyboard is connected." : !status.keyboard ? "Only the mouse is connected." :
-                       c.key[KBM_PAUSE] ? std::string(pause) + " pauses them at any time." : std::string("Mouse and keyboard work.");
+                       c.key[KBM_PAUSE] ? format("%s pauses them at any time.", tr(pause)) : std::string("Mouse and keyboard work.");
     draw_paragraph(scene, text, fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
     draw_paragraph(scene, c.enabled ? "To type on the PS4 again: turn this off, then plug them in again." : "Leave it off for games with their own mouse support.",
                    fontFooter, x + PAD, y + h - 92, w - 2 * PAD, 28, COLOR_YELLOW);
@@ -1374,9 +1397,9 @@ void UI::render_keys(Scene2D* scene, const ControllersView& view, const OrbisPad
     int cy = CONTENT_Y + 26, changes = k.changes();
     draw_card(scene, CONTENT_X, CONTENT_Y, CONTENT_W, 52);
     draw_icon(scene, ICON_KEYBOARD, CONTENT_X + PAD + 16, cy, COLOR_BLUE_BRIGHT);
-    draw_text(scene, std::string("Mouse and keyboard   \xE2\x80\xA2   ") + (status.slot > 0 ? format("Player %d", status.player) : !k.cfg.enabled ? std::string("Off") : status.ready ? std::string("Ready") : std::string("Not connected")),
+    draw_text(scene, tr(std::string("Mouse and keyboard")) + "   \xE2\x80\xA2   " + tr(status.slot > 0 ? format("Player %d", status.player) : !k.cfg.enabled ? std::string("Off") : status.ready ? std::string("Ready") : std::string("Not connected")),
               fontValue, CONTENT_X + PAD + 48, cy, 900, COLOR_WHITE);
-    draw_text_right(scene, changes == 0 ? std::string("Default keys") : changes == 1 ? std::string("1 key changed") : format("%d keys changed", changes),
+    draw_text_right(scene, changes == 0 ? std::string("Default keys") : format(changes == 1 ? "%d key changed" : "%d keys changed", changes),
                     fontCardDesc, CONTENT_X + CONTENT_W - PAD, cy, 360, changes ? COLOR_BLUE_BRIGHT : COLOR_TEXT_DIM);
 
     static const ButtonId ICONS[KBM_ACTIONS] = {
@@ -1574,7 +1597,7 @@ void UI::render_diagnostics(Scene2D* scene, const DiagnosticsView& view) {
 }
 
 // Why a connection stopped: BLE_ERROR_* in daemon/include/ble_search.h
-static const char ASK_FOR_REPORT[] = " If it happens again, create a report with Square and open an issue on github.com/ChiricoG/OneFamily.";
+static const char ASK_FOR_REPORT[] = "If it happens again, create a report with Square and open an issue on github.com/ChiricoG/OneFamily.";
 
 static std::string link_problem(int error) {
     static const char* const TEXTS[] = {
@@ -1595,7 +1618,7 @@ static std::string link_problem(int error) {
 
 void UI::render_link(Scene2D* scene, const LinkView& v) {
     const bool done = v.step == LinkView::DONE, failed = v.error != 0;
-    draw_page_title(scene, "Connect a Controller", v.name + " by Bluetooth", CONTENT_W);
+    draw_page_title(scene, "Connect a Controller", format("%s by Bluetooth", tr(v.name.c_str())), CONTENT_W);
     static const struct { const char *title, *before, *during, *after, *failed; } STEPS[LinkView::STEPS] = {
         { "Connection", "The PS4 and the controller are paired", "Waiting for the controller", "Paired, and the PS4 accepts the model", "Not connected" },
         { "Saved", "To connect again without pairing", "Saving", "The PS4 remembers it", "The PS4 did not save it" },
@@ -1627,7 +1650,7 @@ void UI::render_link(Scene2D* scene, const LinkView& v) {
     draw_card_title(scene, done ? ICON_OK : failed ? ICON_FAIL : ICON_BLUETOOTH, done ? "It works" : failed ? format("Stopped at step %d", v.step) : std::string("Connecting"), x, y, w);
     draw_paragraph(scene, done ? (v.unsaved ? "You can go back and play. The PS4 did not save it: after you turn it off, connect it again from here." :
                                    "You can go back and play. Next time, press the Xbox button to turn it on.") :
-        failed ? link_problem(v.error) + (v.needs_report() ? ASK_FOR_REPORT : "") :
+        failed ? sentences(link_problem(v.error), v.needs_report() ? ASK_FOR_REPORT : "") :
         std::string("Do not turn it off. This takes up to 30 seconds."), fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
     if (v.runs()) draw_bar(scene, x + PAD, y + h - 60, w - 2 * PAD, 12, (v.step - 1) * 100 / LinkView::STEPS, COLOR_BLUE_BRIGHT);
     Hint hints[3]; int n = 0;
@@ -1679,18 +1702,18 @@ void UI::render_search(Scene2D* scene, const SearchView& v) {
         draw_bar(scene, x + PAD, y + 92, w - 2 * PAD, 12, (SearchView::SECONDS - v.seconds) * 100 / SearchView::SECONDS, COLOR_BLUE_BRIGHT);
         draw_paragraph(scene, !pick ? "The controller appears here as soon as the PS4 finds it. Keep it near." :
             v.otherBrand.empty() ? "You can connect it now. Save and close your game first." :
-            "You can connect it now. " + v.otherBrand + " controllers by Bluetooth stop working then. Save and close your game first.", fontCardDesc, x + PAD, y + 144, w - 2 * PAD, 30, COLOR_TEXT);
+            format("You can connect it now. %s controllers by Bluetooth stop working then. Save and close your game first.", tr(v.otherBrand.c_str())), fontCardDesc, x + PAD, y + 144, w - 2 * PAD, 30, COLOR_TEXT);
     } else if (finished) {
         draw_card_title(scene, pick ? ICON_OK : ICON_INFO, found ? (pick ? "Connect it?" : "Not supported") : "Nothing found", x, y, w);
         draw_paragraph(scene, found ? (!pick ? "Only Xbox controllers can be connected here. Try this one with a cable." :
-            !v.otherBrand.empty() ? v.otherBrand + " controllers by Bluetooth stop working: only one brand at a time can be used next to the DualSense." :
+            !v.otherBrand.empty() ? format("%s controllers by Bluetooth stop working: only one brand at a time can be used next to the DualSense.", tr(v.otherBrand.c_str())) :
             std::string("It works next to the DualSense and to the controllers by USB.")) :
             std::string("No controller answered. Make it blink fast, keep it near and try again."), fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
         if (pick) draw_paragraph(scene, "Save and close your game first.", fontValue, x + PAD, y + h - 60, w - 2 * PAD, 28, COLOR_YELLOW);
         else if (v.others) draw_paragraph(scene, format(v.others == 1 ? "%d other Bluetooth device nearby." : "%d other Bluetooth devices nearby.", v.others), fontFooter, x + PAD, y + h - 76, w - 2 * PAD, 28, COLOR_TEXT_DIM);
     } else {
         draw_card_title(scene, no ? ICON_FAIL : ICON_BLUETOOTH, no ? v.title : format("%d seconds", (int)SearchView::SECONDS), x, y, w);
-        draw_paragraph(scene, no ? v.text + (v.report ? ASK_FOR_REPORT : "") :
+        draw_paragraph(scene, no ? sentences(v.text, v.report ? ASK_FOR_REPORT : "") :
             std::string(v.stopped ? "The PS4 or OneFamily stopped during the last search. You can try again, but it may happen again." :
             "OneFamily shows the controllers nearby, and you choose the one to connect."), fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
         if (!no) draw_paragraph(scene, "Save and close your game first.", fontValue, x + PAD, y + h - 60, w - 2 * PAD, 28, COLOR_YELLOW);
@@ -1788,7 +1811,7 @@ void UI::render_info(Scene2D* scene, const PkgUpdater* updater) {
     } else {
         draw_card(scene, x, y, w, h);
         draw_card_title(scene, ICON_INFO, "OneFamily Companion", x, y, w);
-        draw_text(scene, "Version " ONEFAMILY_VERSION_FULL, fontCardDesc, textX, y + 76, textW, COLOR_BLUE_BRIGHT);
+        draw_text(scene, format("Version %s", ONEFAMILY_VERSION_FULL), fontCardDesc, textX, y + 76, textW, COLOR_BLUE_BRIGHT);
     }
     draw_text(scene, "Developed by ChiricoG and the OneFamily contributors", fontCardDesc, textX, y + 107, textW, COLOR_TEXT_DIM);
     draw_text(scene, health.state == HEALTH_RUNNING ? "github.com/ChiricoG/OneFamily" : "github.com/ChiricoG/OneFamily   \xE2\x80\xA2   " ONEFAMILY_VERSION_STRING, fontCardDesc, textX, y + 138, textW, COLOR_TEXT_DIM);
@@ -1802,7 +1825,7 @@ void UI::render_info(Scene2D* scene, const PkgUpdater* updater) {
     std::string title, line1, line2;
     if (state == UPDATER_UPDATE_AVAILABLE) {
         icon = ICON_DOWNLOAD;
-        title = "Update available: " + updater->get_latest_version();
+        title = format("Update available: %s", updater->get_latest_version().c_str());
         line1 = "Press Triangle to download it to /data/pkg/onefamily_companion.pkg";
         line2 = "Then install it with the GoldHEN Package Installer.";
     } else if (state == UPDATER_DOWNLOADING) {
@@ -1820,7 +1843,7 @@ void UI::render_info(Scene2D* scene, const PkgUpdater* updater) {
     } else if (state == UPDATER_UP_TO_DATE) {
         icon = ICON_OK;
         title = "OneFamily is up to date";
-        line1 = "Installed: " ONEFAMILY_VERSION_STRING;
+        line1 = format("Installed: %s", ONEFAMILY_VERSION_STRING);
         line2 = "Test versions (pre-releases) are only on github.com/ChiricoG/OneFamily/releases";
     } else if (state == UPDATER_CHECKING) {
         title = "Checking for updates";
@@ -1933,8 +1956,9 @@ void UI::render_wizard(Scene2D* scene, const InstallResult& res, int frameID) {
         res.isUpdate ? "Open this app at any time to change the settings." : "Connect your controller by USB or with its wireless adapter, and play."
     };
     const char* const* next = ok ? done : !res.payloadCopied ? fixPayload : fixAutorun;
+    int nextStep = std::min(80, (h - 116 - 40) / 3);
     for (int i = 0; i < 4; i++) {
-        int cy = y + 116 + i * 80;
+        int cy = y + 116 + i * nextStep;
         draw_circle(scene, x + PAD + 26, cy, 24, COLOR_SELECTED);
         draw_text_centered(scene, format("%d", i + 1), fontCardTitle, x + PAD + 26, cy, 40, COLOR_WHITE);
         draw_text(scene, next[i], fontSubtitle, x + PAD + 74, cy, w - 140, COLOR_TEXT);
@@ -1966,7 +1990,7 @@ void UI::render_health(Scene2D* scene, const HealthReport& report) {
 
     enum { DONE, WAIT, FAILED };
     struct { int status; const char* name; std::string text; } checks[4] = {
-        { DONE, "Payload", "Installed (" ONEFAMILY_VERSION_STRING ")" },
+        { DONE, "Payload", format("Installed (%s)", ONEFAMILY_VERSION_STRING) },
         { DONE, "Automatic start", "Listed in /data/GoldHEN/payloads.ini" },
         { DONE, "PS4 restart", "Done after the installation" },
         { FAILED, "OneFamily", "" }
@@ -1988,7 +2012,7 @@ void UI::render_health(Scene2D* scene, const HealthReport& report) {
         footer = "Waiting for a restart";
         checks[2].status = checks[3].status = WAIT;
         checks[2].text = "Not yet since the installation";
-        checks[3].text = !old ? "Starts after the restart" : report.runningVersion.empty() ? "The old version is still running" : report.runningVersion + " is still running";
+        checks[3].text = !old ? "Starts after the restart" : report.runningVersion.empty() ? "The old version is still running" : format("%s is still running", report.runningVersion.c_str());
     } else if (report.state == HEALTH_STOPPED) {
         title = "OneFamily has stopped";
         desc = "It started after the last restart, but it does not answer any more.";

@@ -21,6 +21,39 @@ static std::string get(const char* path) {
 static void put(const char* path, const char* text) { assert(write_all(path, text, strlen(text), 0666)); }
 static bool has(const std::string& s, const char* t) { return s.find(t) != std::string::npos; }
 
+static int32_t s_console_language = -1;
+int32_t sceSystemServiceParamGetInt(int32_t id, int32_t* value) {
+    assert(id == 1);
+    if (s_console_language < 0) return -1;
+    *value = s_console_language;
+    return 0;
+}
+
+static void test_languages() {
+    static const struct { int32_t value; const char* code; } CONSOLE[] = {
+        { 0, "en" }, { 1, "en" }, { 2, "fr" }, { 3, "es" }, { 4, "de" }, { 5, "it" }, { 7, "pt" }, { 10, "zh_Hant" }, { 11, "en" },
+        { 17, "pt" }, { 18, "en" }, { 20, "es" }, { 22, "fr" }, { 99, "en" }, { -1, "en" }
+    };
+    for (const auto& c : CONSOLE) { s_console_language = c.value; I18n::use("auto"); assert(I18n::current() == c.code); }
+    assert(tr(std::string("Settings")) == "Settings" && format("%d changes", 3) == "3 changes");
+    s_console_language = 4; I18n::use("auto"); assert(tr(std::string("Settings")) == "Einstellungen");
+    I18n::use("it");                                                // the choice wins over the console
+    assert(tr(std::string("Settings")) == "Impostazioni" && tr(std::string("No such text")) == "No such text" && tr(std::string()).empty());
+    assert(format("%d changes", 3) == "3 modifiche" && format("No such text %d", 3) == "No such text 3");
+    assert(tr(std::string("The message \"OneFamily Daemon Active\" shows that it works.")) == "Il messaggio \"OneFamily Daemon Active\" indica che funziona.");
+    assert(sentences("On", "Off") == "Attivo Spento");
+    { EnglishTexts english; assert(tr(std::string("Settings")) == "Settings"); }
+    assert(tr(std::string("Settings")) == "Impostazioni");
+    I18n::use("zh_Hant"); assert(sentences("OneFamily was not installed.", "It works") == "OneFamily \u6C92\u6709\u5B89\u88DD\u3002\u904B\u4F5C\u6B63\u5E38");
+    I18n::use("xx"); assert(I18n::current() == "en");               // unknown code
+    for (size_t i = 0; i < I18n::LANGUAGES.size(); i++) {           // saved with its code, "auto" when the file has another one
+        ConfigManager m; m.getConfig().language = i; assert(m.save());
+        assert(has(get("/data/onefamily/onefamily.ini"), (std::string("\nlanguage = ") + I18n::LANGUAGES[i].code + "\n").c_str()));
+        ConfigManager n; assert(n.load() && n.getConfig().language == (int)i);
+    }
+    I18n::use("en");
+}
+
 int main() {
     char dir[] = "/tmp/onefamily-app-XXXXXX";
     assert(mkdtemp(dir)); g_root = dir;
@@ -224,6 +257,7 @@ int main() {
     put("/data/onefamily/onefamily.learned", "7 3\n"); assert(!get_asked_button(8, source));
     put("/data/onefamily/onefamily.learned", "8 1"); assert(!get_asked_button(8, source));
     put("/data/onefamily/onefamily.learned", "8 12\n"); assert(get_asked_button(8, source) && source == 12);
+    test_languages();
     puts("app_config: OK");
     return system(("rm -r " + g_root).c_str());
 }
