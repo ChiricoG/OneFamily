@@ -211,6 +211,8 @@ static std::string explain(const std::string& text) {
         { "Pairing fix", "the pairing fix could not be turned on." },
         { "no reports in Extended mode", "no buttons arrived in Extended mode. The DualSense uses Safe Mode." },
         { "does not take 78-byte reports", "the PS4 did not accept Extended mode. The DualSense uses Safe Mode." },
+        { "code for 78-byte reports was not", "the PS4 did not accept Extended mode. The DualSense uses Safe Mode." },
+        { "stopped right after the first try", "the PS4 stopped after the last try of Extended mode. The DualSense uses Safe Mode." },
         { "EP_IN error", "a USB controller stopped answering for a moment." },
         { "interrupt transfer returned", "a USB controller stopped answering for a moment." },
         { "15s cooldown", "a USB controller had many errors and was left alone for 15 seconds." },
@@ -301,7 +303,9 @@ static DiagItem check_firmware(uint32_t fw, const HidStatus& st, bool running) {
         return item(T, DIAG_BAD, format("%s, no Bluetooth", name.c_str()), "The Bluetooth part of OneFamily did not start, so a DualSense cannot connect. USB controllers are not affected.",
                     "Restart the PS4. If it stays like this, create a report.");
     }
-    if (fw < 0x0900) return item(T, DIAG_OK, name, "USB controllers work. A DualSense by Bluetooth is experimental below 9.00: buttons, sticks and triggers.");
+    if (fw < 0x0900 && (st.extended_state < 0 || st.extended_state == 3)) return item(T, DIAG_OK, name, "USB controllers work. A DualSense by Bluetooth is experimental below 9.00: buttons, sticks and triggers.");
+    if (st.extended_state == 4) return item(T, DIAG_NOTE, name, "USB controllers work. By Bluetooth a DualSense uses Safe Mode, because the PS4 stopped after the last try of Extended mode.",
+                                            "Create a report. To try again, choose Safe Mode and then Extended in the DualSense settings.");
     if (st.extended_state == 2) return item(T, DIAG_OK, name, "USB controllers work. By Bluetooth a DualSense uses Safe Mode, without vibration: no buttons arrived with Extended mode.");
     if (st.extended_state == 1) return item(T, DIAG_OK, name, "USB controllers work. Extended mode works on this firmware: a DualSense by Bluetooth has vibration and motion sensors.");
     return item(T, DIAG_OK, name, "USB controllers work. Extended mode for a DualSense by Bluetooth is new on this firmware. If no buttons arrive, Safe Mode is used.");
@@ -354,7 +358,13 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
     }
     if (!safe) return item(T, DIAG_OK, format("%d connected, Extended", count), sentences("Vibration, motion sensors, touchpad, lights and triggers work.", fix));
     if (mode == 0) return item(T, DIAG_OK, inSafeMode, "Safe Mode is chosen in its settings: no vibration, motion sensors or touchpad.");
-    if (fw && fw < 0x0900) return item(T, DIAG_OK, inSafeMode, "Buttons, sticks and triggers. Extended mode needs firmware 9.00 or later.");
+    if (fw && fw < 0x0900 && (st.extended_state < 0 || st.extended_state == 3)) {
+        return item(T, DIAG_OK, inSafeMode, "Buttons, sticks and triggers. OneFamily did not find what Extended mode needs on this firmware.");
+    }
+    if (st.extended_state == 4) {
+        return item(T, DIAG_NOTE, inSafeMode, "The PS4 stopped after the last try of Extended mode, so OneFamily uses Safe Mode.",
+                    "Create a report. To try again, choose Safe Mode and then Extended in the DualSense settings.");
+    }
     if (st.extended_state == 2) {
         return item(T, DIAG_NOTE, inSafeMode, "With Extended mode no buttons arrived on this PS4, so OneFamily uses Safe Mode.",
                     "Create a report. To try again, choose Safe Mode and then Extended in the DualSense settings.");
@@ -531,7 +541,7 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const App
 
     static const char* const MARKERS[] = {
         "bluetooth.pending", "bluetooth.retry", "bluetooth.blocked", "pairing.pending", "pairing.retry", "pairing.blocked",
-        "reconnect.pending", "reconnect.retry", "reconnect.blocked", "extended.pending", "extended.blocked", "extended.off",
+        "reconnect.pending", "reconnect.retry", "reconnect.blocked", "extended.pending", "extended.blocked", "extended.off", "extended.stopped",
         "bt_edge.pending", "bt_edge.blocked", "bt_nintendo.pending", "bt_nintendo.blocked", "bt_xbox.pending", "bt_xbox.blocked",
         "bt_xbox_le.pending", "bt_xbox_le.blocked", "ble_search.pending", "audio.pending", "audio.retry", "audio.blocked"
     };

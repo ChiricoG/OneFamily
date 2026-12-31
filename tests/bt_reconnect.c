@@ -26,9 +26,11 @@ void daemon_notify(const char *f, ...) { if (strstr(f, "Safe Mode")) notes++; }
 uint64_t sceKernelGetProcessTime(void) { return 1; }
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
+static bool ext_pending, ext_stopped, readonly_disk;
 int daemon_sys_open(const char *p, int flags, int mode) {
-    bool *file = strstr(p, "extended.ok") ? &ext_ok : strstr(p, "extended.off") ? &ext_off : NULL;
-    if (file && (flags & 0x0200)) *file = true;
+    bool *file = strstr(p, "extended.ok") ? &ext_ok : strstr(p, "extended.off") ? &ext_off : strstr(p, "extended.pending") ? &ext_pending :
+                 strstr(p, "extended.stopped") ? &ext_stopped : NULL;
+    if (file && (flags & 0x0200)) { if (readonly_disk) return -1; *file = true; }
     if (file) return *file ? 7 : -1;
     if (strcmp(p, "/dev/bt")) return -1;
     opens++;
@@ -36,12 +38,13 @@ int daemon_sys_open(const char *p, int flags, int mode) {
 }
 int daemon_sys_close(int fd) { if (fd == 3) { assert(fd_open && !registered); fd_open = 0; } return 0; }
 int daemon_sys_write(int fd, const void *b, size_t n) { return (int)n; }
-int daemon_sys_unlink(const char *p) { if (strstr(p, "extended.off")) ext_off = false; return 0; }
+int daemon_sys_unlink(const char *p) { if (strstr(p, "extended.off")) ext_off = false; if (strstr(p, "extended.pending")) ext_pending = false; if (strstr(p, "extended.stopped")) ext_stopped = false; return 0; }
 int daemon_sys_read(int fd, void *b, size_t n) { if (fd == 7) { const char *t = search_tag(s_current_fw_bcd); memcpy(b, t, strlen(t)); return (int)strlen(t); } assert(fd == 3 && fd_open); int c = event_count * 16; memcpy(b, events, c); event_count = 0; return c ? c : -35; }
 long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { assert(fd_open); return e ? event_count > 0 : 0; }
 int daemon_sys_usleep(uint32_t us) { return 0; }
 int daemon_kernel_get_handle(void) { return 1; }
-static int sw_version(void *p) { ((uint32_t *)p)[9] = 0x14020001; return 0; }
+static uint32_t console = 0x14020001;
+static int sw_version(void *p) { ((uint32_t *)p)[9] = console; return 0; }
 int daemon_sys_dlsym(int h, const char *n, void **o) { *o = sw_version; return 0; }
 void usb_driver_load_remap_for_bt(void) {}
 void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t vid, uint16_t pid) {}
@@ -69,7 +72,7 @@ long daemon_syscall(long n, ...) {
     if (b == 0x8004622CL) { registered--; return 0; }
     struct { uint64_t address; uint8_t *d; uint64_t size, id; } *r = (void *)c;
     if (b == 0x8010622FL) { features++; return 0; } // calibration
-    if (b == 0x80206232L) { outputs++; output_size = (int)r->size; if (out_rc) return out_rc; long_reports = true; return 0; }
+    if (b == 0x80206232L) { assert(s_current_fw_bcd >= 0x0900 || ext_pending || s_ext_guard_us); outputs++; output_size = (int)r->size; if (out_rc) return out_rc; long_reports = true; return 0; }
     assert(b == 0x80206233L);
     for (int i = 0; i < report_count; i++) if (reports[i].address == r->address) {
         int size = reports[i].size; memcpy(r->d, reports[i].data, size); memmove(reports + i, reports + i + 1, (--report_count - i) * sizeof *reports); return size;
@@ -152,7 +155,8 @@ static void live(uint64_t a, double s) {
 static int app_state(void) { AppLinkBluetooth b; memset(&b, 0, sizeof b); bt_driver_app_state(&b); return b.extended; }
 static void firmware_is(int fw) { // another console: nothing known about Extended mode
     restart(); s_current_fw_bcd = fw; ext_ok = ext_off = no_long_input = false; out_rc = 0; notes = 0;
-    s_ext_proven = extended_known_firmware(); s_ext_off = false; s_ext_silent = 0; outputs = features = 0;
+    s_ext_proven = extended_known_firmware(); s_ext_off = s_ext_stopped = false; s_ext_silent = 0; outputs = features = 0;
+    ext_pending = ext_stopped = readonly_disk = s_ext_limit = false; s_ext_guard_us = 0;
 }
 
 // Extended mode without a change of the kernel (controller_capacity() is never called, see daemon_syscall)
@@ -201,10 +205,33 @@ static void test_extended(void) {
     firmware_is(0x1250); g_daemon_config.dualsense_bt_mode = 0; connect_pad(PAD_A); live(PAD_A, 5); assert(!outputs && !features);
     g_daemon_config.dualsense_bt_mode = 1; live(PAD_A, 1); assert(d->extended_mode); // changed in the app
     firmware_is(0x0672); connect_pad(PAD_A); live(PAD_A, 5); bt_driver_send_rumble(9, 9, NULL); assert(!outputs && !features);
+
+    // Below 9.00 with the code that allows it: the guard is on disk before the first report, until the reports arrive
+    firmware_is(0x0672); s_ext_limit = true; assert(app_state() == 0); connect_pad(PAD_A); run(0.1); assert(outputs == 1 && ext_pending);
+    live(PAD_A, 2); assert(d->extended_mode && ext_ok && !ext_pending && app_state() == 1);
+    // Refused, or nothing comes back: as on the other firmwares. The guard goes after 30 seconds, or when OneFamily closes
+    firmware_is(0x0672); s_ext_limit = true; out_rc = EXT_REFUSED; connect_pad(PAD_A); live(PAD_A, 5); assert(outputs == 1 && d->extended_refused && !d->silent && ext_pending);
+    live(PAD_A, 31); assert(!ext_pending && !ext_off); out_rc = 0; event(0x19, PAD_A); run(1); connect_pad(PAD_A); run(0.1); assert(!ext_pending && outputs == 2);
+    firmware_is(0x0672); s_ext_limit = no_long_input = true; connect_pad(PAD_A); run(0.1); assert(ext_pending); extended_guard_done(); assert(!ext_pending);
+    for (int i = 0; i < 2; i++) { live(PAD_A, 5); event(0x19, PAD_A); run(2); connect_pad(PAD_A); }
+    assert(ext_off && app_state() == 2);
+    // No guard, no report
+    firmware_is(0x0672); s_ext_limit = readonly_disk = true; connect_pad(PAD_A); live(PAD_A, 5); assert(!outputs && d->extended_refused);
     pad_pid = 0; s_current_fw_bcd = 0x1402; no_long_input = false;
 }
 
-int main(void) {
+// The console stopped right after the first report below 9.00: Safe Mode at the next start, until the user chooses again
+static void test_crash(void) {
+    console = 0x06720001; s_current_fw_bcd = 0x0672; ext_pending = true;
+    g_daemon_config.dualsense_bt_mode = 1; extended_refresh(); s_ext_limit = true;
+    assert(ext_stopped && !ext_pending && s_ext_off && app_state() == 4 && notes == 1 && !extended_wanted());
+    g_daemon_config.dualsense_bt_mode = 0; bt_driver_refresh_settings(); assert(!ext_stopped && app_state() == 0);
+    g_daemon_config.dualsense_bt_mode = 1; bt_driver_refresh_settings(); assert(extended_wanted());
+    puts("crash: OK");
+}
+
+int main(int argc, char **argv) {
+    if (argc > 1) { test_crash(); return 0; }
     test_motion_drift();
     setvbuf(stdout, NULL, _IONBF, 0);
     g_daemon_config.dualsense_bt_mode = 1; g_daemon_config.trigger_threshold = 30; g_daemon_config.guide_action = 2;

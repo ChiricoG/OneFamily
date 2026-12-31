@@ -91,7 +91,7 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 ## DualSense connection host test (Issue #152)
 
-`bt_reconnect.c` runs the whole Bluetooth driver against a simulated `/dev/bt` with the events of Issue #152: a DualSense that sends two reports and then nothing (#120, #125), and its next connection. It checks that `/dev/bt` stays open, that the virtual pad is kept, that a second DualSense is not disturbed, that a held button is released during the pause of the reconnection fix, and the event log. It also checks Extended mode: it starts without a change of the kernel, stays off when the 78-byte report is refused or below 9.00, and goes back to Safe Mode when no buttons arrive. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It cannot tell whether a real console recovers. `VERBOSE=1` prints the log.
+`bt_reconnect.c` runs the whole Bluetooth driver against a simulated `/dev/bt` with the events of Issue #152: a DualSense that sends two reports and then nothing (#120, #125), and its next connection. It checks that `/dev/bt` stays open, that the virtual pad is kept, that a second DualSense is not disturbed, that a held button is released during the pause of the reconnection fix, and the event log. It also checks Extended mode: it starts without a change of the kernel, stays off when the 78-byte report is refused, is tried below 9.00 only if the kernel allows it and with its crash guard, and goes back to Safe Mode when no buttons arrive. Build it like `bthid_context.c`, with `daemon/src/translator.c` and `-lm`. It cannot tell whether a real console recovers. `VERBOSE=1` prints the log. Run it also with `crash`: the start after the console stopped.
 
 `pairing_test.c` checks the pairing test of the same problem on a code image laid out like the FW 9.00 disassembly of Issue #154: only the four bytes of the jump change, they are restored, and any other code is refused, on every firmware from 9.00 on. Run it also with `crash`, `twice`, `after`, `blocked` and `update`: the starts after a crash of the console. Build it like `bthid_context.c`, with `daemon/src/translator.c`.
 
@@ -122,7 +122,7 @@ Build it like `bthid_context.c`, with `-fno-sanitize=alignment`, `daemon/src/tra
 
 ## Search of the DualSense places host test
 
-`allowlist_search.c` checks the search on firmwares without a table: it finds the places of every table on an example kernel, also below 9.00 and across two blocks, and changes nothing when one is missing, in doubt, or when the kernel is not recognized. It also checks the crash guard, rest mode and a start without a restart of the console. Build it like `bthid_context.c`, with `daemon/src/translator.c`. It cannot tell if a kernel below 9.00 has these places.
+`allowlist_search.c` checks the search on firmwares without a table: it finds the places of every table on an example kernel, also below 9.00 and across two blocks, and changes nothing when one is missing, in doubt, or when the kernel is not recognized. It also checks which kernels allow Extended mode below 9.00, the crash guard, rest mode and a start without a restart of the console. Build it like `bthid_context.c`, with `daemon/src/translator.c`. It cannot tell if a kernel below 9.00 has these places.
 
 ## Settings host tests
 

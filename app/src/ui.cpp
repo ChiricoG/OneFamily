@@ -1505,7 +1505,8 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
         bool ext = devices[0].extended;
         std::string firmware = status.fw_bcd ? format("%X.%02X", (status.fw_bcd >> 8) & 0xFF, status.fw_bcd & 0xFF) : std::string();
         const char* reason = ext ? "" :
-            status.fw_bcd && status.fw_bcd < 0x0900 ? "Extended mode needs firmware 9.00 or later." :
+            status.extended_state == 3 || (status.extended_state < 0 && status.fw_bcd && status.fw_bcd < 0x0900) ? "Extended mode is not available on this firmware." :
+            status.extended_state == 4 ? "Off: the PS4 stopped after the last try of Extended mode." :
             status.extended_state == 2 ? "Off: no buttons arrived with Extended mode on this PS4." :
             devices[0].extended_refused ? "The PS4 does not accept Extended mode for this controller." :
             "Extended mode is off, or the controller is still connecting.";

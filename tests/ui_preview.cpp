@@ -329,6 +329,9 @@ int main(int argc, char** argv) {
     PadStatus safe = ds; safe.extended = false; safe.extended_refused = true; safe.charging = false; safe.battery = 15; safe.user = "Player_Name_16ch";
     view.status.pads[0] = safe; view.status.fw_bcd = 0x1402; view.status.extended_state = 0; view.dsCard = 10;
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_safe_bottom");
+    view.status.fw_bcd = 0x0672;
+    for (int state = 3; state <= 4; state++) { view.status.extended_state = state; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, state == 3 ? "dualsense_below_900" : "dualsense_stopped"); }
+    view.status.fw_bcd = 0x1402; view.status.extended_state = 0;
     view.status.pads.clear(); view.dsCard = 8;
     for (int i = 0; i < 4; i++) {
         PadStatus d = safe;
@@ -427,7 +430,7 @@ int main(int argc, char** argv) {
     page.view.reportKb = 0;
 
     #define ALL_ROWS() do { page.build(pads, cfg, hr); for (page.view.row = 0; page.view.row < DiagnosticsView::CHECKS; page.view.row++) DSHOW("diagnostics_texts"); page.view.row = 0; } while (0)
-    static const char* const MESSAGES[] = { "DualSense BT (0x1): no input for 3 s", "Pairing fix: the console stopped right after", "Pairing fix not started", "DualSense BT: no reports in Extended mode, Safe Mode", "Safe Mode, the kernel does not take 78-byte reports",
+    static const char* const MESSAGES[] = { "DualSense BT (0x1): no input for 3 s", "Pairing fix: the console stopped right after", "Pairing fix not started", "DualSense BT: no reports in Extended mode, Safe Mode", "Safe Mode, the kernel does not take 78-byte reports", "the code for 78-byte reports was not recognised", "the console stopped right after the first try",
         "EP_IN error", "interrupt transfer returned", "entered 15s cooldown", "0 buttons and 0 axes", "report descriptor", "recognized but", "detached during", "no virtual pad slot",
         "libSceUsbd", "Failed to initialize USB Driver", "DualSense Edge: OneFamily or the console stopped with it", "/dev/bt", "Bluetooth search: OneFamily or the console", "Bluetooth search: failed", "allowlist patch failed", "DualSense search: the five places were not found", "DualSense audio",
         "An unknown message that is much longer than the box of the page and has to be cut somewhere, because five lines are all the space there is" };
@@ -457,7 +460,11 @@ int main(int argc, char** argv) {
     for (int search = 1; search <= 6; search++) { // firmwares without a table
         pads.status.bluetooth_ready = search == 1; pads.status.bluetooth_search = search;
         page.firmware = pads.status.fw_bcd = 0x1001; ALL_ROWS();
-        page.firmware = pads.status.fw_bcd = 0x0505; ALL_ROWS();
+        for (int state = 1; state <= 4; state++) {
+            page.firmware = pads.status.fw_bcd = 0x0505; pads.status.extended_state = state; ALL_ROWS();
+            PADS(safe); ALL_ROWS(); pads.cards.clear(); pads.status.pads.clear();
+        }
+        pads.status.extended_state = 0; ALL_ROWS();
         if (search == 4) { page.view.row = 2; DSHOW("diagnostics_search"); page.view.row = 0; }
     }
     pads.status.bluetooth_ready = 1; pads.status.bluetooth_search = 0;

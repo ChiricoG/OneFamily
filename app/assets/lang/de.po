@@ -1147,9 +1147,6 @@ msgstr "Erweiterter Modus"
 msgid "Safe mode"
 msgstr "Sicherer Modus"
 
-msgid "Extended mode needs firmware 9.00 or later."
-msgstr "Der erweiterte Modus braucht Firmware 9.00 oder neuer."
-
 msgid "Off: no buttons arrived with Extended mode on this PS4."
 msgstr "Aus: Im erweiterten Modus kamen auf dieser PS4 keine Tasten an."
 
@@ -2395,9 +2392,6 @@ msgstr "Vibration, Bewegungssensoren, Touchpad, Lichter und Trigger funktioniere
 msgid "Safe Mode is chosen in its settings: no vibration, motion sensors or touchpad."
 msgstr "In seinen Einstellungen ist der sichere Modus gewählt: keine Vibration, keine Bewegungssensoren, kein Touchpad."
 
-msgid "Buttons, sticks and triggers. Extended mode needs firmware 9.00 or later."
-msgstr "Tasten, Sticks und Trigger. Der erweiterte Modus braucht Firmware 9.00 oder neuer."
-
 msgid "With Extended mode no buttons arrived on this PS4, so OneFamily uses Safe Mode."
 msgstr "Im erweiterten Modus kamen auf dieser PS4 keine Tasten an, daher benutzt OneFamily den sicheren Modus."
 
@@ -2820,3 +2814,21 @@ msgstr "Erstelle einen Bericht. Wenn es wieder passiert, schalte den Spielton au
 
 msgid "OneFamily cannot write its protection file, so it does not use Game Audio."
 msgstr "OneFamily kann seine Schutzdatei nicht schreiben und nutzt darum den Spielton nicht."
+
+msgid "USB controllers work. By Bluetooth a DualSense uses Safe Mode, because the PS4 stopped after the last try of Extended mode."
+msgstr "USB-Controller funktionieren. Per Bluetooth benutzt ein DualSense den sicheren Modus, weil die PS4 beim letzten Versuch des erweiterten Modus stehen blieb."
+
+msgid "Buttons, sticks and triggers. OneFamily did not find what Extended mode needs on this firmware."
+msgstr "Tasten, Sticks und Trigger. OneFamily hat auf dieser Firmware nicht gefunden, was der erweiterte Modus braucht."
+
+msgid "The PS4 stopped after the last try of Extended mode, so OneFamily uses Safe Mode."
+msgstr "Die PS4 blieb beim letzten Versuch des erweiterten Modus stehen, daher benutzt OneFamily den sicheren Modus."
+
+msgid "Extended mode is not available on this firmware."
+msgstr "Der erweiterte Modus ist auf dieser Firmware nicht verfügbar."
+
+msgid "Off: the PS4 stopped after the last try of Extended mode."
+msgstr "Aus: Die PS4 blieb beim letzten Versuch des erweiterten Modus stehen."
+
+msgid "the PS4 stopped after the last try of Extended mode. The DualSense uses Safe Mode."
+msgstr "die PS4 blieb beim letzten Versuch des erweiterten Modus stehen. Der DualSense benutzt den sicheren Modus."

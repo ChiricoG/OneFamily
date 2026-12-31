@@ -1147,9 +1147,6 @@ msgstr "擴充模式"
 msgid "Safe mode"
 msgstr "安全模式"
 
-msgid "Extended mode needs firmware 9.00 or later."
-msgstr "擴充模式需要韌體 9.00 或更新版本。"
-
 msgid "Off: no buttons arrived with Extended mode on this PS4."
 msgstr "關閉：在這台 PS4 上，擴充模式沒有收到按鍵。"
 
@@ -2395,9 +2392,6 @@ msgstr "震動、動作感應、觸控板、燈光和扳機都正常。"
 msgid "Safe Mode is chosen in its settings: no vibration, motion sensors or touchpad."
 msgstr "它的設定選擇了安全模式：沒有震動、動作感應或觸控板。"
 
-msgid "Buttons, sticks and triggers. Extended mode needs firmware 9.00 or later."
-msgstr "按鍵、搖桿和扳機。擴充模式需要韌體 9.00 或更新版本。"
-
 msgid "With Extended mode no buttons arrived on this PS4, so OneFamily uses Safe Mode."
 msgstr "擴充模式在這台 PS4 上沒有收到按鍵，所以 OneFamily 使用安全模式。"
 
@@ -2820,3 +2814,21 @@ msgstr "請建立報告。如果再次發生，請關閉遊戲音效。"
 
 msgid "OneFamily cannot write its protection file, so it does not use Game Audio."
 msgstr "OneFamily 無法寫入保護檔案，因此不使用遊戲音效。"
+
+msgid "USB controllers work. By Bluetooth a DualSense uses Safe Mode, because the PS4 stopped after the last try of Extended mode."
+msgstr "USB 控制器可用。DualSense 藍牙使用安全模式，因為 PS4 在上次嘗試擴充模式後當機。"
+
+msgid "Buttons, sticks and triggers. OneFamily did not find what Extended mode needs on this firmware."
+msgstr "按鍵、搖桿和扳機。OneFamily 在此韌體上找不到擴充模式需要的部分。"
+
+msgid "The PS4 stopped after the last try of Extended mode, so OneFamily uses Safe Mode."
+msgstr "PS4 在上次嘗試擴充模式後當機，所以 OneFamily 使用安全模式。"
+
+msgid "Extended mode is not available on this firmware."
+msgstr "擴充模式無法在此韌體上使用。"
+
+msgid "Off: the PS4 stopped after the last try of Extended mode."
+msgstr "關閉：PS4 在上次嘗試擴充模式後當機。"
+
+msgid "the PS4 stopped after the last try of Extended mode. The DualSense uses Safe Mode."
+msgstr "PS4 在上次嘗試擴充模式後當機。DualSense 使用安全模式。"

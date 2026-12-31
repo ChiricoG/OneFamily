@@ -1147,9 +1147,6 @@ msgstr "Modo extendido"
 msgid "Safe mode"
 msgstr "Modo seguro"
 
-msgid "Extended mode needs firmware 9.00 or later."
-msgstr "El modo extendido necesita el firmware 9.00 o posterior."
-
 msgid "Off: no buttons arrived with Extended mode on this PS4."
 msgstr "Desactivado: con el modo extendido no llegaban botones en esta PS4."
 
@@ -2395,9 +2392,6 @@ msgstr "Funcionan la vibración, los sensores de movimiento, el panel táctil, l
 msgid "Safe Mode is chosen in its settings: no vibration, motion sensors or touchpad."
 msgstr "El modo seguro está elegido en sus ajustes: sin vibración, sensores de movimiento ni panel táctil."
 
-msgid "Buttons, sticks and triggers. Extended mode needs firmware 9.00 or later."
-msgstr "Botones, sticks y gatillos. El modo extendido necesita el firmware 9.00 o posterior."
-
 msgid "With Extended mode no buttons arrived on this PS4, so OneFamily uses Safe Mode."
 msgstr "En modo extendido no llegaban botones en esta PS4, así que OneFamily usa el modo seguro."
 
@@ -2820,3 +2814,21 @@ msgstr "Crea un informe. Si vuelve a pasar, desactiva el audio del juego."
 
 msgid "OneFamily cannot write its protection file, so it does not use Game Audio."
 msgstr "OneFamily no puede escribir su archivo de protección, así que no usa el audio del juego."
+
+msgid "USB controllers work. By Bluetooth a DualSense uses Safe Mode, because the PS4 stopped after the last try of Extended mode."
+msgstr "Los mandos USB funcionan. Por Bluetooth un DualSense usa el modo seguro, porque la PS4 se bloqueó en el último intento del modo extendido."
+
+msgid "Buttons, sticks and triggers. OneFamily did not find what Extended mode needs on this firmware."
+msgstr "Botones, sticks y gatillos. OneFamily no encontró lo que necesita el modo extendido en este firmware."
+
+msgid "The PS4 stopped after the last try of Extended mode, so OneFamily uses Safe Mode."
+msgstr "La PS4 se bloqueó en el último intento del modo extendido, así que OneFamily usa el modo seguro."
+
+msgid "Extended mode is not available on this firmware."
+msgstr "El modo extendido no está disponible en este firmware."
+
+msgid "Off: the PS4 stopped after the last try of Extended mode."
+msgstr "Desactivado: la PS4 se bloqueó en el último intento del modo extendido."
+
+msgid "the PS4 stopped after the last try of Extended mode. The DualSense uses Safe Mode."
+msgstr "la PS4 se bloqueó en el último intento del modo extendido. El DualSense usa el modo seguro."

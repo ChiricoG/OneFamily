@@ -38,7 +38,8 @@ typedef struct {
 
 typedef struct {
     uint32_t fw_bcd;
-    int extended;               // Extended mode on this firmware: 0 = not confirmed yet, 1 = it works, 2 = off, nothing arrived with it
+    int extended;               // Extended mode on this firmware: 0 = not confirmed yet, 1 = it works, 2 = off, nothing arrived with it,
+                                // 3 = below 9.00, code not recognised, 4 = below 9.00, off after a crash
     bool bluetooth;             // /dev/bt is open: a DualSense can connect
     int search;                 // SEARCH_* in bt_driver.c: 0 = firmware with a table, 1 = found, 2 = not found, 3 = turned off in the
                                 // INI file, 4 = off after a crash, 5 = the kernel cannot be read, 6 = no crash guard

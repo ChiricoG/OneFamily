@@ -53,6 +53,8 @@ static uint32_t s_product_sites[5];       // where the same five checks compare 
 static uint32_t s_derived_ctx_off = 0;   // bthid context found by resolve_bthid_context(), 0 = not found
 static uint32_t s_derived_lookup = 0;    // the function that looks for a link there
 static bool     s_ext_off = false;       // in Extended mode nothing arrived on this firmware: Safe Mode
+static bool     s_ext_stopped = false;   // below 9.00: the console stopped right after the first try, off too
+static bool     s_ext_limit = false;     // below 9.00: the kernel has the code that allows 78-byte reports
 
 // Switch Pro Controller over Bluetooth
 #define MORE_OFF       0
@@ -213,7 +215,7 @@ static const char *xbox_le_name(const BtDevice *dev) {
 }
 
 static bool xbox_can_vibrate(const BtDevice *dev) {
-    return s_current_fw_bcd >= 0x0900 && !dev->output_unsupported; // below 9.00 nothing was ever sent to a controller
+    return s_current_fw_bcd >= 0x0900 && !dev->output_unsupported; // below 9.00 only the DualSense gets reports
 }
 static bool switch_can_vibrate(const BtDevice *dev) {
     return dev->sw_full && dev->sw_step >= SW_SETUP_STEPS && !dev->output_unsupported;
@@ -1332,6 +1334,60 @@ static int search_allowlist(void) {
     return SEARCH_MISSING;
 }
 
+// Below 9.00: is the code that sets the largest report of a connection beside the first place, as on 9.00? It tests the
+// two data rates of the controller and stores 78, 49 or 22 in the same field. Registers and field can be others.
+#define LIMIT_WINDOW 0x180 // on 9.00 the last of the three is at +0xED
+
+static uint32_t limit_store(const uint8_t *c, uint32_t *value) { // mov dword [register + field], value
+    uint32_t sib = (c[1] & 7) == 4;
+    if (c[0] != 0xC7 || (c[1] & 0xF8) != 0x80 || (sib && c[2] != 0x24)) return 0;
+    *value = code_u32(c + 6 + sib);
+    return code_u32(c + 2 + sib);
+}
+
+static bool limit_rate(const uint8_t *c, uint32_t bit) { // test register, bit
+    return (c[0] == 0xF7 && (c[1] & 0xF8) == 0xC0 && code_u32(c + 2) == bit) || (c[0] == 0xA9 && code_u32(c + 1) == bit);
+}
+
+static uint32_t find_limit_field(const uint8_t *c, uint32_t size) {
+    uint32_t value = 0;
+    bool fast = false, medium = false;
+    for (uint32_t i = 0; i + 11 <= size; ++i) {
+        fast |= limit_rate(c + i, 0x4000000);
+        medium |= limit_rate(c + i, 0x2000000);
+    }
+    for (uint32_t i = 0; fast && medium && i + 11 <= size; ++i) {
+        uint32_t field = limit_store(c + i, &value);
+        if (!field || value != 78) continue;
+        bool two = false, one = false;
+        for (uint32_t k = 0; k + 11 <= size; ++k) {
+            if (limit_store(c + k, &value) != field) continue;
+            two |= value == 49;
+            one |= value == 22;
+        }
+        if (two && one) return field;
+    }
+    return 0;
+}
+
+static void search_limit(void) {
+    uint32_t place = s_search_places[0];
+    uint32_t size = s_search_end - place < LIMIT_WINDOW ? s_search_end - place : LIMIT_WINDOW;
+    const uint8_t *code = search_read(place, size);
+    uint32_t field = code ? find_limit_field(code, size) : 0;
+    s_ext_limit = field != 0;
+    if (field) {
+        daemon_log(LOG_LEVEL_INFO, "DualSense search: the kernel allows 78-byte reports (field 0x%X), Extended mode can be tried", field);
+        return;
+    }
+    daemon_log(LOG_LEVEL_WARN, "DualSense search: the code for 78-byte reports was not %s, Safe Mode only", code ? "recognised" : "readable");
+    for (uint32_t at = 0; code && at < size; at += 0x80) {
+        char hex[2 * 0x80 + 1] = "";
+        for (uint32_t b = 0; b < 0x80 && at + b < size; ++b) snprintf(hex + 2 * b, 3, "%02X", code[at + b]);
+        daemon_log(LOG_LEVEL_INFO, "  0x%06X %s", place + at, hex);
+    }
+}
+
 // Crash guard: the console must survive the first start of each version of OneFamily on each firmware. If it stops, the
 // next start is without the search, the one after tries again, and after a second time it stays off for this version.
 #define SEARCH_PENDING_FILE "/data/onefamily/bluetooth.pending"
@@ -1411,6 +1467,7 @@ static bool search_start(uint32_t fw_version) {
     s_search_done = true;
     if (!search_guard_arm(fw_version)) return false;
     s_search_state = search_open(fw_version) ? search_allowlist() : SEARCH_UNKNOWN;
+    if (fw_version < 0x0900 && s_search_state == SEARCH_FOUND) search_limit();
     if (fw_version < 0x0900 && s_search_state != SEARCH_UNKNOWN) check_older_firmware(fw_version);
     if (s_search_state != SEARCH_FOUND) search_guard_done(); // it only read, and the console is still here
     else if (s_search_guard_us) daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops now
@@ -1440,7 +1497,7 @@ static int apply_kernel_allowlist_patch(int restore, uint32_t fw_version) {
     if (ret == 0 && !restore) {
         s_discovered_lock = req.discovered_lock;
         s_discovered_unlock = req.discovered_unlock;
-        // Below 9.00 the structures of the driver are not known: Safe Mode only
+        // Below 9.00 the structures of the driver are not known. Extended mode does not need them
         if (fw_version >= 0x0900) resolve_bthid_context(req.discovered_offsets, req.pair_count, fw_version);
         s_allow_site_count = req.pair_count < 6 ? req.pair_count : 6;
         for (uint32_t i = 0; i < s_allow_site_count; ++i) s_allow_sites[i] = req.discovered_offsets[2 * i];
@@ -1773,7 +1830,7 @@ static bool audio_places(void) {
         s_audio_kernel.state = AUDIO_READY;
         return true;
     }
-    if (s_current_fw_bcd < 0x0900) return false; // no Extended mode there
+    if (s_current_fw_bcd < 0x0900) return false; // the structures of the driver are not known there
 
     const char *tag = search_tag(s_current_fw_bcd);
     if (ext_marker_exists(AUDIO_PENDING_FILE)) {
@@ -1862,13 +1919,20 @@ static int set_link_audio_mode(BtDevice* dev, bool fast) {
 // On a firmware where nobody has seen Extended mode yet, one doubt is left: that the reports of the controller do not
 // come back. Then its buttons would be dead. After two such connections Safe Mode is used, until the user selects Safe
 // Mode and then Extended, or installs another version.
+//
+// Below 9.00 nobody has sent a report to a DualSense yet. It is done only if the kernel has the code that allows the
+// larger ones, see search_limit(). If the console stops in the first 30 seconds, it is Safe Mode until the same choice.
 #define EXT_OFF_FILE       "/data/onefamily/extended.off"
 #define EXT_PROVEN_FILE    "/data/onefamily/extended.ok"
+#define EXT_PENDING_FILE   "/data/onefamily/extended.pending"
+#define EXT_STOPPED_FILE   "/data/onefamily/extended.stopped"
+#define EXT_GUARD_US       30000000ULL
 #define EXT_REFUSED        0x802F3709U // larger than the limit of the connection
 #define EXT_SILENT_MAX     2
 
 static bool     s_ext_proven = false;  // reports of Extended mode arrived on this firmware
 static uint32_t s_ext_silent = 0;      // connections where they did not
+static uint64_t s_ext_guard_us = 0;    // below 9.00: time of the first report, 0 = none yet
 
 static bool write_marker(const char *path, const char *text) {
     int fd = daemon_sys_open(path, 0x0001 | 0x0200 | 0x0400, 0666);
@@ -1908,9 +1972,26 @@ static bool extended_known_firmware(void) {
     }
 }
 
-// Below 9.00 nothing was ever sent to a controller
 static bool extended_wanted(void) {
-    return g_daemon_config.dualsense_bt_mode >= 1 && s_current_fw_bcd >= 0x0900 && !s_ext_off;
+    return g_daemon_config.dualsense_bt_mode >= 1 && (s_current_fw_bcd >= 0x0900 || s_ext_limit) && !s_ext_off;
+}
+
+// Before the first report below 9.00. False = the file cannot be written: nothing is sent
+static bool extended_guard(uint64_t now_us) {
+    if (s_current_fw_bcd >= 0x0900 || s_ext_proven || s_ext_guard_us) return true;
+    if (!write_marker(EXT_PENDING_FILE, search_tag(s_current_fw_bcd))) {
+        daemon_sys_unlink(EXT_PENDING_FILE);
+        return false;
+    }
+    s_ext_guard_us = now_us;
+    return true;
+}
+
+static void extended_guard_done(void) {
+    if (s_ext_guard_us && s_ext_guard_us != ~0ULL) {
+        daemon_sys_unlink(EXT_PENDING_FILE);
+        s_ext_guard_us = ~0ULL; // the console is still here: not again until the next start
+    }
 }
 
 // Called at start and whenever the settings change
@@ -1920,14 +2001,23 @@ static void extended_refresh(void) {
         s_checked = true;
         const char *tag = search_tag(s_current_fw_bcd);
         s_ext_proven = extended_known_firmware() || marker_is(EXT_PROVEN_FILE, tag);
-        s_ext_off = !s_ext_proven && marker_is(EXT_OFF_FILE, tag);
-        daemon_sys_unlink("/data/onefamily/extended.pending"); // versions before 1.4.0
+        if (marker_is(EXT_PENDING_FILE, tag)) {
+            write_marker(EXT_STOPPED_FILE, tag);
+            daemon_notify("OneFamily: DualSense in Safe Mode after a crash");
+        }
+        s_ext_stopped = !s_ext_proven && marker_is(EXT_STOPPED_FILE, tag);
+        s_ext_off = s_ext_stopped || (!s_ext_proven && marker_is(EXT_OFF_FILE, tag));
+        daemon_sys_unlink(EXT_PENDING_FILE); // also the one of versions before 1.4.0
         daemon_sys_unlink("/data/onefamily/extended.blocked");
-        if (s_ext_off) daemon_log(LOG_LEVEL_WARN, "DualSense BT: Extended mode is off on this firmware, nothing arrived with it");
+        if (s_ext_off) daemon_log(LOG_LEVEL_WARN, "DualSense BT: Extended mode is off on this firmware, %s",
+                                  s_ext_stopped ? "the console stopped right after the first try" : "nothing arrived with it");
     }
     if (g_daemon_config.dualsense_bt_mode == 0) {
-        if (s_ext_off) daemon_sys_unlink(EXT_OFF_FILE);
-        s_ext_off = false;
+        if (s_ext_off) {
+            daemon_sys_unlink(EXT_OFF_FILE);
+            daemon_sys_unlink(EXT_STOPPED_FILE);
+        }
+        s_ext_off = s_ext_stopped = false;
         s_ext_silent = 0;
         for (int i = 0; i < BT_MAX_DEVICES; ++i) { // a new try
             s_devices[i].extended_refused = false;
@@ -1941,6 +2031,7 @@ static void extended_works(void) {
     s_ext_silent = 0;
     if (s_ext_proven) return;
     s_ext_proven = true;
+    extended_guard_done();
     write_marker(EXT_PROVEN_FILE, search_tag(s_current_fw_bcd));
     daemon_log(LOG_LEVEL_INFO, "DualSense BT: Extended mode works on FW 0x%04X", s_current_fw_bcd);
 }
@@ -2073,7 +2164,7 @@ int bt_driver_app_pads(AppLinkPad *pads, int count, int max) {
 
 void bt_driver_app_state(AppLinkBluetooth *state) {
     state->fw_bcd = s_current_fw_bcd;
-    state->extended = s_ext_off ? 2 : s_ext_proven ? 1 : 0;
+    state->extended = s_current_fw_bcd < 0x0900 && !s_ext_limit ? 3 : s_ext_stopped ? 4 : s_ext_off ? 2 : s_ext_proven ? 1 : 0;
     state->bluetooth = s_bt_fd >= 0;
     state->search = s_search_state;
     state->more = s_more_state;
@@ -2455,7 +2546,7 @@ static long switch_command(BtDevice *dev, uint8_t command, uint8_t value) {
     return switch_send(dev, out, sizeof(out));
 }
 
-// Below 9.00 nothing was ever sent to a controller, the DualSense is in Safe Mode there: only listen
+// Below 9.00 only the DualSense gets reports: only listen
 static bool switch_only_listen(void) {
     return g_daemon_config.more_bluetooth == 2 || s_current_fw_bcd < 0x0900;
 }
@@ -4263,6 +4354,7 @@ int bt_driver_init(void) {
 
 void bt_driver_shutdown(void) {
     s_bt_retries_left = 0;
+    extended_guard_done(); // closed, not a crash
     reconnect_fix_restore();
     pairing_test_restore();
     dualsense_audio_shutdown();
@@ -4517,12 +4609,18 @@ static void dualsense_send_effects(BtDevice *dev, uint8_t large, uint8_t small, 
 
 // Starts Extended mode, with the same report and command as every later one: nothing is changed in the kernel
 static void extended_poll(uint64_t now_us) {
+    if (s_ext_guard_us && s_ext_guard_us != ~0ULL && now_us - s_ext_guard_us >= EXT_GUARD_US) extended_guard_done();
     if (!extended_wanted()) return;
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {
         BtDevice *dev = &s_devices[i];
         if (!dev->address || !dev->connected || dev->kind != KIND_DUALSENSE || dev->extended_ready || dev->extended_refused ||
             dev->address == s_audio_address || dev->address == s_spk_address) continue;
         if (now_us - dev->last_output_time < (dev->extended_tries < 3 ? 20000ULL : 1000000ULL)) continue;
+        if (!extended_guard(now_us)) {
+            dev->extended_refused = true;
+            daemon_log(LOG_LEVEL_WARN, "DualSense BT (0x%llX): Safe Mode, the crash guard cannot be written", (unsigned long long)dev->address);
+            continue;
+        }
         dualsense_send_effects(dev, 0, 0, dev->last_color);
         if (dev->initialized_output) {
             dev->extended_ready = true;

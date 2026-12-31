@@ -6,7 +6,7 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [v1.4.0-beta4] - Pre-release (2026-12-31)
 
-> The Companion App speaks seven languages, Game Audio is no longer limited to FW 9.00, and the two DualSense fixes are on by default from FW 9.00 on.
+> The Companion App speaks seven languages, Game Audio is no longer limited to FW 9.00, the two DualSense fixes are on by default from FW 9.00 on, and Extended mode can also be tried below 9.00.
 >
 > This is a beta: these changes were checked with simulated controllers and with the kernel of FW 9.00. They still need a test on a real console.
 
@@ -17,6 +17,10 @@ All notable changes to the OneFamily project are documented in this file.
   - **If it is not recognised**: Game Audio stays off, and Diagnostics and the log say so.
   - **After a crash**: Game Audio is off at the next start. After a second time in a row it stays off with that version.
   - **Off by default**, as before: Companion App > Controllers > DualSense settings > Game Audio.
+- **Extended Mode Below Firmware 9.00**: Vibration, motion sensors, touchpad, lights and adaptive triggers of a DualSense can now be tried also from 5.05 to 8.52. Nobody has tried it on a console yet.
+  - **Only if the PS4 allows it**: OneFamily must first find the five places that accept the DualSense, as before. Then it looks beside the first one for the code that allows messages of 78 bytes, as on 9.00. If it is not there, the controller stays in Safe Mode and the log says so. Nothing more is changed in the kernel.
+  - **If it does not work**: Safe Mode when the PS4 refuses the message, or after two connections without buttons, as on the other firmwares.
+  - **After a crash**: If the PS4 stops in the first 30 seconds, the DualSense uses Safe Mode from the next start. Safe Mode and then Extended in its settings tries again.
 - **Companion App in Seven Languages**: Italian, Spanish, Portuguese (Brazil), French, German and Traditional Chinese, in addition to English.
   - **Automatic**: The app follows the language of the PS4. **Settings > Language** changes it at once, and it is saved as `language` in `onefamily.ini`.
   - **Still in English**: The pop-up messages of OneFamily in games, the report and the logs.
@@ -28,6 +32,7 @@ All notable changes to the OneFamily project are documented in this file.
   - **Where it is confirmed**: Pairing on 9.00, 12.50 and 14.02. Reconnection on 14.02 by @IceBorz, also after a restart, and on 12.50 by @ezecernadas with the same solution. On the other firmwares nobody has tried it yet.
   - **After a crash**: The next start is without the fix, as before. If the console stops a second time in a row, the fix now stays off with that version of OneFamily, and Diagnostics shows it for the pairing fix.
   - **Turn it off**: `dualsense_pairing_fix = 0` and `dualsense_reconnect_fix = 0` in `onefamily.ini`.
+- **MSI GC300**: It works by cable, confirmed on FW 11.50 with v1.3.0 ([#151](https://github.com/ChiricoG/OneFamily/issues/151)).
 - **Firmware Below 9.00**: OneFamily compares the Bluetooth code of the kernel with the one of the two fixes and writes the result in the log ("Fixes check"). It only reads, and changes nothing.
 
 ### Fixed

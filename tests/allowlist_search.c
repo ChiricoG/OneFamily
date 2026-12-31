@@ -140,10 +140,18 @@ static void group(uint32_t base, int shift, int products) { // next to the compa
     // The sixth place, which saves the keys of Low Energy controllers (seen on 9.00): the search must not take it
     if (base + 0xCD92 + 0x100 < TEXT) { cmp(base + 0xCD92, 0x044F); cmp(base + 0xCD92 + 0xB, 0x06F8); cmp(base + 0xCD92 + 0x58, 0x1000); }
 }
+// The code that sets the largest report of a connection, laid out as on 9.00 with registers and a field of its own
+static void store(uint32_t at, uint32_t field, uint32_t value) { kernel[at] = 0x41; kernel[at + 1] = 0xC7; kernel[at + 2] = 0x86; put32(at + 3, field); put32(at + 7, value); }
+static void limit(uint32_t field) {
+    uint32_t at = want[0];
+    kernel[at + 0x44] = kernel[at + 0x4C] = 0xF7; kernel[at + 0x45] = kernel[at + 0x4D] = 0xC1; put32(at + 0x46, 0x4000000); put32(at + 0x4E, 0x2000000);
+    store(at + 0x58, field, 22); store(at + 0xA7, field, 78); store(at + 0xED, field, 49);
+}
+static int ext_state(void) { AppLinkBluetooth b; memset(&b, 0, sizeof b); bt_driver_app_state(&b); return b.extended; }
 static int boot(void) { // the console starts, and OneFamily with it. -1 = Bluetooth is off
     all_log[0] = 0; last_note[0] = 0; synced = notified = entries = reads = patches = registers = bt_opens = 0;
     s_search_state = SEARCH_NOT_USED; s_search_done = false; s_search_guard_us = 0; s_bt_fd = s_bt_queue = -1; s_bt_running = s_bt_registered = false;
-    memset(s_search_places, 0, sizeof s_search_places);
+    memset(s_search_places, 0, sizeof s_search_places); s_ext_limit = false;
     int rc = bt_driver_init();
     if (rc == -1) assert(!patches && !bt_opens && !registers);
     return rc;
@@ -193,6 +201,18 @@ int main(void) {
         fresh(old[f]); group(0x4A0000 + f * 0x51237, f & 1 ? 0x10 : -0x20, 5); accepted();
     }
     for (int d = 0; d < 12; ++d) { fresh(0x505); group(0x4A4000 - d, 0, 5); accepted(); } // across two blocks
+
+    // Extended mode below 9.00: only if the limit of 78 bytes is there, with both data rates and all three values
+    for (int bad = -1; bad < 5; ++bad) {
+        fresh(0x672); group(0x4A0000, 0, 5); limit(bad == -1 ? 0x1574 : 0x13A8);
+        static const uint32_t parts[5] = { 0x46, 0x4E, 0x58 + 7, 0xA7 + 7, 0xED + 7 };
+        if (bad >= 0) put32(want[0] + parts[bad], 0x99);
+        accepted(); assert(s_ext_limit == (bad < 0) && ext_state() == (bad < 0 ? 0 : 3) && has(bad < 0 ? "field 0x1574" : "Safe Mode only"));
+    }
+    fresh(0x672); group(0x4A0000, 0, 5); limit(0x13A8); put32(want[0] + 0xA7 + 3, 0x13AC); accepted(); assert(!s_ext_limit); // another field
+    fresh(0x672); group(0x4A0000, 0, 5); accepted(); assert(!s_ext_limit && ext_state() == 3);
+    fresh(0x672); group(TEXT - 0x56C0, 0, 5); limit(0x1574); accepted(); assert(s_ext_limit);
+    fresh(0x1001); group(0x5A0000, 0, 5); accepted(); assert(!s_ext_limit && ext_state() == 0 && !has("78-byte")); // not needed from 9.00 on
 
     // Started again without a restart: the places already hold the DualSense, beside the other comparisons with Sony
     fresh(0x505); group(0x5A5E56, 0x10, 5); accepted(); wait30();

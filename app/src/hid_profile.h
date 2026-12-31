@@ -53,7 +53,8 @@ struct HidStatus {
     bool back_touchpad, swap_triggers, switch_positional, mute_touchpad;
     // For the Diagnostics page, -1 = not known (no payload, or an older one)
     int bluetooth_ready;
-    int extended_state;          // Extended mode on this firmware: 0 = nobody confirmed it yet, 1 = it works, 2 = off, no buttons arrived with it
+    int extended_state;          // Extended mode on this firmware: 0 = nobody confirmed it yet, 1 = it works, 2 = off, no buttons arrived with it,
+                                 // 3 = not on this firmware (below 9.00), 4 = off after a crash (below 9.00)
     int bluetooth_search;        // firmwares without a table: 1 = found, 2 = not found, 3 = off in the INI file, 4 = off after a crash,
                                  // 5 = the kernel cannot be read, 6 = no crash guard. 0 = not used
     int more_bluetooth;        // Another brand over Bluetooth: 0 = off, 1 = on, 2 = place not found, 3 = off after a crash, 4 = failed
