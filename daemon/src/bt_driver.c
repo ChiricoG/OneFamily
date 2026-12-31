@@ -1995,8 +1995,9 @@ static int bt_dev_open(BtDevice *dev) {
     else if (long_away) daemon_notify("OneFamily: %s (Player %d) Reconnected", bt_name(dev), player);
     daemon_log(LOG_LEVEL_INFO, "controller_%s: %s BT 0x%llX (Slot %d, Player %d)", again ? "reconnected" : "connected",
                bt_name(dev), (unsigned long long)dev->address, dev->vpad_slot, player);
-    // The virtual pad was fed all the time and is still connected. Another scePadSetConnection(handle, 1) made the PS4
-    // ignore its buttons in 5 reconnections out of 5, and none of 7 without it (@ezecernadas, Issue #120)
+    // The virtual pad was fed all the time and is still connected: no other scePadSetConnection(handle, 1). With it the
+    // PS4 ignored the buttons in 5 reconnections out of 5, without it in none of 7, but later it did no harm in 9 more, so
+    // it is not the whole explanation (@ezecernadas, Issue #120)
     reconnect_fix_connected(dev, dev->last_calibration_attempt);
     return again ? BT_OPEN_AGAIN : BT_OPEN_NEW;
 }
