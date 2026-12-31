@@ -722,13 +722,6 @@ void vpad_pulse_ps_button(void) {
     }
 }
 
-void vpad_reactivate_slot(int slot) {
-    if (slot < 0 || slot >= VPAD_MAX_SLOTS || !g_slots[slot].active || g_slots[slot].handle < 0) {
-        return;
-    }
-    set_connection_if_alone(slot, g_slots[slot].handle, 1);
-}
-
 int vpad_get_assigned_slot(void) {
     return s_assigned_slot;
 }

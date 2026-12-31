@@ -39,6 +39,7 @@ int daemon_sys_write(int fd, const void *b, size_t n) { return (int)n; }
 int daemon_sys_unlink(const char *p) { if (strstr(p, "extended.off")) ext_off = false; return 0; }
 int daemon_sys_read(int fd, void *b, size_t n) { if (fd == 7) { const char *t = search_tag(s_current_fw_bcd); memcpy(b, t, strlen(t)); return (int)strlen(t); } assert(fd == 3 && fd_open); int c = event_count * 16; memcpy(b, events, c); event_count = 0; return c ? c : -35; }
 long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { assert(fd_open); return e ? event_count > 0 : 0; }
+int daemon_sys_usleep(uint32_t us) { return 0; }
 int daemon_kernel_get_handle(void) { return 1; }
 static int sw_version(void *p) { ((uint32_t *)p)[9] = 0x14020001; return 0; }
 int daemon_sys_dlsym(int h, const char *n, void **o) { *o = sw_version; return 0; }
@@ -49,7 +50,6 @@ int vpad_get_assigned_slot_num(int s) { return s + 1; }
 int32_t vpad_get_slot_user_id(int s) { (void)s; return -1; }
 int daemon_sys_load_prx(const char *n, int *h) { (void)n; (void)h; return -1; }
 int daemon_kernel_load_start_module(const char *p, int *h) { (void)p; (void)h; return -1; }
-void vpad_reactivate_slot(int s) { assert(slots_open >> s & 1); }
 static int slot_calls;
 int vpad_slot_open_dev(VPadSource s, uint64_t k, int *slot) {
     slot_calls++;
@@ -170,7 +170,7 @@ static void test_extended(void) {
     event(0x19, PAD_A); run(1); connect_pad(PAD_A); assert(!d->extended_mode); live(PAD_A, 1); assert(d->extended_mode);
 
     // The size is refused: one report, never sent again, no calibration (it would switch the controller), buttons go on
-    firmware_is(0x1100); out_rc = EXT_REFUSED;
+    firmware_is(0x1200); out_rc = EXT_REFUSED;
     connect_pad(PAD_A); live(PAD_A, 5);
     assert(outputs == 1 && !features && !d->extended_ready && d->extended_refused && !long_reports && !d->silent && !ext_off);
     assert(bt_driver_app_pads(pad, 0, 2) == 1 && !pad[0].extended && pad[0].extended_refused && !pad[0].vibration);
@@ -182,7 +182,7 @@ static void test_extended(void) {
     firmware_is(0x1200); out_rc = 0x802F3708; connect_pad(PAD_A); live(PAD_A, 30); assert(outputs == 10 && d->extended_refused && !features);
 
     // The kernel takes the report, but the long reports of the controller do not come back: Safe Mode after two connections
-    firmware_is(0x1100); no_long_input = true;
+    firmware_is(0x1200); no_long_input = true;
     for (int i = 0; i < 2; i++) { assert(!ext_off); connect_pad(PAD_A); live(PAD_A, 5); event(0x19, PAD_A); run(2); }
     assert(ext_off && notes == 1 && app_state() == 2 && !ext_ok); outputs = features = 0;
     connect_pad(PAD_A); live(PAD_A, 5); assert(!outputs && !features && !d->silent && !d->extended_ready);
@@ -192,7 +192,7 @@ static void test_extended(void) {
     live(PAD_A, 2); assert(d->extended_mode && ext_ok);
     // Where it already worked, and with the known problem after pairing (0x1A twice), silence has another reason
     for (int known = 0; known < 2; known++) {
-        firmware_is(known ? 0x1352 : 0x1100); no_long_input = true;
+        firmware_is(known ? 0x1352 : 0x1200); no_long_input = true;
         for (int i = 0; i < 3; i++) { connect_pad(PAD_A); if (!known) event(0x1A, PAD_A); live(PAD_A, 5); event(0x19, PAD_A); run(2); }
         assert(!ext_off && !notes && app_state() == known);
     }

@@ -22,7 +22,7 @@ DaemonConfig g_daemon_config;
 PluginConfig g_config;
 static uint64_t now = 100000;
 static int collections = 2, attempts, writes, closed;
-static int reactivations[VPAD_MAX_SLOTS], disconnects[VPAD_MAX_SLOTS], busy;
+static int disconnects[VPAD_MAX_SLOTS], busy;
 static OrbisPadData sent[VPAD_MAX_SLOTS];
 static bool reverse_slots;
 static const char *profile =
@@ -52,7 +52,6 @@ int vpad_slot_open_dev(VPadSource source, uint64_t key, int *slot) {
     return 0;
 }
 bool vpad_slot_is_active(int slot) { return slot == 1 || slot == 3; }
-void vpad_reactivate_slot(int slot) { reactivations[slot]++; }
 void vpad_slot_close(int slot) {
     closed |= 1 << slot;
     disconnects[slot]++;
@@ -113,7 +112,7 @@ static void test_power(void) {
     b[6] = 16;
     tick(b, 10000);
     tick(b, 10000);
-    assert(reactivations[3] == 0 && sent[3].buttons == DS4_BUTTON_PS);
+    assert(sent[3].buttons == DS4_BUTTON_PS);
     // Release Select before Down, as observed on the second port.
     b[6] = 0;
     tick(b, 10000);
@@ -139,7 +138,7 @@ static void test_power(void) {
     assert(!sent[3].buttons);
     b[6] = 0;
     tick(b, 10000);
-    assert(!sent[3].buttons && reactivations[3] == 0);
+    assert(!sent[3].buttons);
 
     // Staggered Select + Start tap still emits a single touchpad click.
     b[6] = 16;
@@ -368,7 +367,7 @@ static void test_idle_adapter(void) {
     a[5] = 2;
     tick(a, 10000);
     assert(sent[1].buttons == DS4_BUTTON_DPAD_RIGHT);
-    assert(s_primary.slot == 1 && attempts == before && reactivations[1] == 0);
+    assert(s_primary.slot == 1 && attempts == before);
     a[5] = 15;
     tick(a, 10000);
     a[6] = 48;

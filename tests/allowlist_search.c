@@ -43,6 +43,7 @@ int daemon_sys_read(int fd, void *b, size_t n) { if (fd < 10) return -35; memcpy
 void usb_driver_load_remap_for_bt(void) {}
 void usb_driver_apply_bt_remap(OrbisPadData *d, uint16_t vid, uint16_t pid) {}
 long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { return 0; }
+int daemon_sys_usleep(uint32_t us) { return 0; }
 int daemon_kernel_get_handle(void) { return 1; }
 int daemon_kernel_load_start_module(const char *p, int *h) { return -1; }
 int daemon_sys_load_prx(const char *p, int *h) { return -1; }
@@ -50,7 +51,6 @@ static int sw_version(void *p) { ((uint32_t *)p)[9] = s_current_fw_bcd << 16; re
 int daemon_sys_dlsym(int h, const char *n, void **o) { *o = sw_version; return 0; }
 int vpad_ensure_subsystem(void) { return 0; }
 int vpad_get_assigned_slot_num(int s) { return 1; }
-void vpad_reactivate_slot(int s) {}
 int vpad_slot_open_dev(VPadSource s, uint64_t k, int *slot) { return -1; }
 int vpad_send_data_slot(int s, const OrbisPadData *d) { return 0; }
 void vpad_slot_close(int s) {}

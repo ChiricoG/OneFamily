@@ -64,6 +64,7 @@ int daemon_sys_read(int fd, void *b, size_t n) {
     int c = event_count * 16; memcpy(b, events, c); event_count = 0; return c ? c : -35;
 }
 long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { return e ? event_count > 0 : 0; }
+int daemon_sys_usleep(uint32_t us) { return 0; }
 int daemon_kernel_get_handle(void) { return 1; }
 static int sw_version(void *p) { ((uint32_t *)p)[9] = firmware << 16; return 0; }
 int daemon_sys_dlsym(int h, const char *n, void **o) { *o = sw_version; return 0; }
@@ -74,7 +75,6 @@ int vpad_get_assigned_slot_num(int s) { return s + 1; }
 int32_t vpad_get_slot_user_id(int s) { return -1; }
 int daemon_sys_load_prx(const char *n, int *h) { return -1; }
 int daemon_kernel_load_start_module(const char *p, int *h) { return -1; }
-void vpad_reactivate_slot(int s) { assert(slots_open >> s & 1); }
 int vpad_slot_open_dev(VPadSource s, uint64_t k, int *slot) {
     for (int i = 0; i < 4; i++) if (!(slots_open >> i & 1)) { slots_open |= 1 << i; *slot = i; return 0; }
     return -1;

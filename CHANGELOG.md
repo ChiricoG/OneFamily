@@ -5,7 +5,16 @@ All notable changes to the OneFamily project are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- **DualSense That Does Not Reconnect ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#152](https://github.com/ChiricoG/OneFamily/issues/152))**: When a paired DualSense connects, the PS4 takes control of the connection at once, and the model CFI-ZCT2W often goes silent. Now this happens after the controller is ready. @ezecernadas found the cause and the solution: on FW 12.50 it reconnected 20 times out of 20, before 10 out of 24.
+  - **Where**: On by default on FW 9.00 and 12.50. On FW 9.00 it was checked only by running the kernel code in an emulator. On later firmwares create the empty file `/data/onefamily/reconnect.test` while OneFamily is running.
+  - **Only the DualSense**: Every other controller, also the original DualShock 4 and the DualSense Edge, connects as before.
+  - **Pause**: Reports can stop for about half a second right after the connection. OneFamily releases buttons and sticks in that time.
+  - **Safety**: The kernel is changed in memory only if every place is recognised, and put back when OneFamily closes. If the console stops before a DualSense has worked for 30 seconds, the next start goes without it. `dualsense_reconnect_fix = 0` in `onefamily.ini` turns it off.
+- **Buttons Ignored After a Reconnection ([#120](https://github.com/ChiricoG/OneFamily/issues/120))**: With one controller, off and on again within 10 minutes, the PS4 could ignore its buttons. OneFamily announced the virtual controller a second time; now it does not (thanks to @ezecernadas).
 - **Vibration of Xbox Controllers by Bluetooth**: Xbox Series, Elite 2 and newer Xbox One controllers got the vibration values one byte too late, so it was wrong or missing. Buttons and sticks were not affected, and neither was the older Xbox One S. Found in the kernel of FW 9.00, not yet tried on a console.
+
+### Changed
+- **Extended Mode on FW 11.00 ([#133](https://github.com/ChiricoG/OneFamily/issues/133))**: Confirmed by @IxzzyRa with vibration, gyroscope and touchpad, so it is now one of the tested firmwares.
 
 ## [v1.4.0-beta1] - Pre-release (2026-12-30)
 
