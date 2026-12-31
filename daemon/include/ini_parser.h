@@ -75,6 +75,7 @@ typedef struct {
     int                 dualsense_lightbar_mode;  // 0=Game Sync, 1=Static Color, 2=Battery, 3=Off
     int                 dualsense_lightbar_color; // 0..5 (Blue, Red, Green, Purple, Cyan, White)
     int                 dualsense_brightness;     // 0=High, 1=Medium, 2=Low
+    int                 dualsense_vibration;      // Strength of the motors in percent, 0..100 (Default: 100)
     int                 dualsense_trigger_mode;   // 0=Standard/Off, 1=Hair Trigger, 2=Resistance, 3=Vibration, 4=End-Stop Resistance
     int                 dualsense_trigger_target; // 0=Both (L2+R2), 1=R2 Only, 2=L2 Only
     int                 dualsense_player_leds;    // 0=Player Slot, 1=All On, 2=Off

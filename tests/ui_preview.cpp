@@ -299,11 +299,15 @@ int main(int argc, char** argv) {
     // DualSense
     view.page = ControllersView::DUALSENSE; view.status = HidStatus(); view.status.pads.push_back(ds); view.dsCard = 1;
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_single");
+    { AppConfig keep = cfg; view.dsCard = 3; cfg.ds_bt_mode = 1; cfg.rumble_index = 0;
+    for (int v = 0; v <= 100; v += 25) { cfg.ds_vibration = v; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, ("dualsense_vibration" + std::to_string(v)).c_str()); }
+    cfg.rumble_index = 1; SHOW(TAB_CONTROLLERS, 0, 100, pad, "First turn on Controller Vibration in Settings", view, "dualsense_vibration_off"); cfg.rumble_index = 0;
+    cfg.ds_bt_mode = 0; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_vibration_safe"); cfg = keep; }
     cfg.ds_trigger_mode = 2; cfg.ds_bt_mode = 1; cfg.ds_speaker_volume = 0;
     PadStatus safe = ds; safe.extended = false; safe.extended_refused = true; safe.charging = false; safe.battery = 15; safe.user = "Player_Name_16ch";
-    view.status.pads[0] = safe; view.status.fw_bcd = 0x1402; view.status.extended_state = 0; view.dsCard = 9;
+    view.status.pads[0] = safe; view.status.fw_bcd = 0x1402; view.status.extended_state = 0; view.dsCard = 10;
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_safe_bottom");
-    view.status.pads.clear(); view.dsCard = 7;
+    view.status.pads.clear(); view.dsCard = 8;
     for (int i = 0; i < 4; i++) {
         PadStatus d = safe;
         d.slot = d.player = i + 1; d.battery = i == 3 ? -1 : 100 - 28 * i; d.charging = i == 1; d.extended = i < 2;

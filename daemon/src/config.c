@@ -42,6 +42,7 @@ void daemon_config_init_defaults(DaemonConfig *cfg) {
     cfg->dualsense_lightbar_mode = 0;
     cfg->dualsense_lightbar_color = 0;
     cfg->dualsense_brightness = 0;
+    cfg->dualsense_vibration = 100;
     cfg->dualsense_trigger_mode = 0;
     cfg->dualsense_trigger_target = 0;
     cfg->dualsense_player_leds = 0;
@@ -243,6 +244,9 @@ void daemon_config_load(DaemonConfig *cfg) {
                 cfg->dualsense_lightbar_color = parse_int(val, 0);
             } else if (str_case_eq(key, "dualsense_brightness") || str_case_eq(key, "brightness")) {
                 cfg->dualsense_brightness = parse_int(val, 0);
+            } else if (str_case_eq(key, "dualsense_vibration")) {
+                int vib = parse_int(val, 100);
+                cfg->dualsense_vibration = vib < 0 ? 0 : vib > 100 ? 100 : vib;
             } else if (str_case_eq(key, "dualsense_trigger_mode") || str_case_eq(key, "trigger_mode")) {
                 int tm = parse_int(val, 0);
                 if (tm < 0) tm = 0;
@@ -295,6 +299,7 @@ bool daemon_config_check_reload(DaemonConfig *cfg) {
         old.dualsense_lightbar_mode != cfg->dualsense_lightbar_mode ||
         old.dualsense_lightbar_color != cfg->dualsense_lightbar_color ||
         old.dualsense_brightness != cfg->dualsense_brightness ||
+        old.dualsense_vibration != cfg->dualsense_vibration ||
         old.dualsense_trigger_mode != cfg->dualsense_trigger_mode ||
         old.dualsense_trigger_target != cfg->dualsense_trigger_target ||
         old.dualsense_player_leds != cfg->dualsense_player_leds ||

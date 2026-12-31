@@ -633,14 +633,30 @@ int main() {
     tap(DOWN); tap(TRIANGLE); assert(ui.view.page == ControllersView::DUALSENSE); frames(40);
     int volume = ui.cfg.ds_speaker_volume;
     tap(L1); tap(R1); tap(OPTIONS); assert(!s_exited && ui.tab == TAB_CONTROLLERS && ui.view.page == ControllersView::DUALSENSE);
-    for (int i = 0; i < 6; i++) tap(DOWN);
+    // Vibration: five steps, and Try vibrates only this controller, for a moment. Not when it cannot vibrate
+    for (int i = 0; i < 3; i++) tap(DOWN);
+    assert(ui.view.dsCard == 3 && ui.cfg.ds_vibration == 100); tap(RIGHT); assert(ui.cfg.ds_vibration == 100);
+    tap(LEFT); assert(ui.cfg.ds_vibration == 75); tap(LEFT); assert(ui.cfg.ds_vibration == 50 && get(INI_FILE_PATH).find("dualsense_vibration = 50\n") != std::string::npos);
+    int slot = ui.view.cards[ui.view.selected].pad.slot; assert(slot > 0);
+    ui.toast.clear(); tap(SQUARE); assert(get(VIBE) == "<none>" && !ui.toast.empty());                              // no vibration in Safe Mode
+    status(xbox(1) + SENSE + "vibration = 1\n"); frames(25);
+    tap(SQUARE); assert(get(VIBE) == std::string("\xFF\xFF") + (char)slot); frames(60); assert(get(VIBE) == "<none>");
+    tap(SQUARE); tap(CIRCLE); frames(60); assert(get(VIBE) == "<none>"); tap(TRIANGLE); frames(10); assert(ui.view.page == ControllersView::DUALSENSE && ui.view.dsCard == 3);
+    for (int off = 1; off >= 0; off--) {                                                                              // vibration of all controllers off
+        tap(CIRCLE); while (ui.tab != TAB_SETTINGS) tap(L1); while (ui.card != 3) tap(DOWN); tap(RIGHT); assert(ui.cfg.rumble_index == off);
+        while (ui.card != 0) tap(UP); while (ui.tab != TAB_CONTROLLERS) tap(R1); tap(TRIANGLE); assert(ui.view.page == ControllersView::DUALSENSE && ui.view.dsCard == 3);
+        frames(200); ui.toast.clear(); tap(SQUARE); assert((get(VIBE) == "<none>") == (off == 1) && ui.toast.empty() != (off == 1)); frames(60);
+    }
+    tap(LEFT); tap(LEFT); tap(LEFT); assert(ui.cfg.ds_vibration == 0); ui.toast.clear(); tap(SQUARE); assert(get(VIBE) == "<none>" && !ui.toast.empty());
+    tap(RIGHT); assert(ui.cfg.ds_vibration == 25); for (int i = 0; i < 3; i++) tap(RIGHT); assert(ui.cfg.ds_vibration == 100);
+    for (int i = 0; i < 4; i++) tap(DOWN);
     // Game Audio: off at first, only on FW 9.00, and only when the plugin is in place. The volume never touches the plugin
-    assert(ui.view.dsCard == 6 && !ui.cfg.ds_game_audio); ui.toast.clear();
+    assert(ui.view.dsCard == 7 && !ui.cfg.ds_game_audio); ui.toast.clear();
     status("fw_bcd = 0x1250\n" + xbox(1) + SENSE); frames(25); tap(RIGHT); assert(!ui.cfg.ds_game_audio && s_plugin == -1 && !ui.toast.empty());
     status("fw_bcd = 0x0900\n" + xbox(1) + SENSE); frames(25); s_plugin_fails = true; tap(RIGHT); assert(!ui.cfg.ds_game_audio); s_plugin_fails = false;
     tap(RIGHT); assert(ui.cfg.ds_game_audio == 1 && s_plugin == 1);
     tap(LEFT); assert(ui.cfg.ds_game_audio == 0 && s_plugin == 0); s_plugin = -1; tap(DOWN);
-    tap(LEFT); assert(ui.view.dsCard == 7 && ui.cfg.ds_speaker_volume == (volume >= 5 ? volume - 5 : 0));
+    tap(LEFT); assert(ui.view.dsCard == 8 && ui.cfg.ds_speaker_volume == (volume >= 5 ? volume - 5 : 0));
     tap(SQUARE); assert(ui.cfg.ds_speaker_volume == (volume > 5 ? 0 : 80) && s_plugin == -1);
     tap(CIRCLE); frames(40); assert(!s_exited && ui.view.page == ControllersView::LIST);
     tap(TRIANGLE); assert(ui.view.page == ControllersView::DUALSENSE);

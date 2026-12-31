@@ -4094,6 +4094,16 @@ int bt_driver_connected_count(void) {
     return count;
 }
 
+// The strength chosen in the Companion App. In this mode the DualSense is stronger than an Xbox controller at the same
+// value: SDL (SDL_hidapi_ps5.c) sends half of it. A light vibration never becomes none, except with "Off"
+static uint8_t dualsense_motor(uint8_t value) {
+    int percent = g_daemon_config.dualsense_vibration;
+    if (percent <= 0 || value == 0) return 0;
+    if (percent >= 100) return value;
+    int less = value * percent / 100;
+    return less ? (uint8_t)less : 1;
+}
+
 // Fills the effect state shared by the 78-byte 0x31 report and the 0x90 state block of audio report 0x36.
 // The caller has already zero-filled the state block and, for audio reports, set the speaker/audio fields.
 static void bt_fill_effect_state(uint8_t *state, BtDevice *dev, uint8_t large, uint8_t small, const uint8_t color[3]) {
@@ -4103,8 +4113,8 @@ static void bt_fill_effect_state(uint8_t *state, BtDevice *dev, uint8_t large, u
     // controller keeps its previous reduction, which makes audio-mode rumble feel much weaker.
     state[1] |= 0x40;              // Vibration attenuation enable
     state[36] = 0x00;              // 0% attenuation for main motors and trigger effects
-    state[2] = small;              // Weak motor
-    state[3] = large;              // Strong motor
+    state[2] = dualsense_motor(small); // Weak motor
+    state[3] = dualsense_motor(large); // Strong motor
 
     // 1. Adaptive Trigger Effects (calibrated physical presets for DualSense Simple Modes)
     int trig = g_daemon_config.dualsense_trigger_mode;
@@ -5987,7 +5997,9 @@ void bt_driver_refresh_settings(void) {
     uint8_t default_color[3] = { 0, 112, 209 };
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {
         if (s_devices[i].connected) {
-            bt_send_rumble_dev(&s_devices[i], 0, 0, default_color);
+            // A vibration that is on continues with the new strength, for example the one of "Try" in the Companion App
+            bool on = s_devices[i].kind == KIND_DUALSENSE && g_daemon_config.enable_rumble;
+            bt_send_rumble_dev(&s_devices[i], on ? s_devices[i].last_motor_large : 0, on ? s_devices[i].last_motor_small : 0, default_color);
         }
     }
 }

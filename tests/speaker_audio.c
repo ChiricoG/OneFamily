@@ -25,6 +25,8 @@ uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
 int daemon_sys_open(const char *p, int flags, int mode) { if (!strcmp(p, OF_AUDIO_MARKER_FILE)) { assert(flags & 0x0200); marker = true; return 5; } return -1; }
 int daemon_sys_close(int fd) { return 0; }
+int daemon_sys_read(int fd, void *b, size_t n) { return -1; }
+void vpad_slot_close(int slot) {}
 int daemon_sys_write(int fd, const void *b, size_t n) { return (int)n; }
 int daemon_sys_unlink(const char *p) { if (!strcmp(p, OF_AUDIO_MARKER_FILE)) marker = false; return 0; }
 void usb_driver_load_remap_for_bt(void) {}
@@ -88,7 +90,7 @@ static void play(int ms, uint32_t user, int value) {
 static int count(const char *t) { int n = 0; for (const char *p = all_log; (p = strstr(p, t)); p++) n++; return n; }
 static void reset(uint32_t fw, int option) {
     dualsense_audio_shutdown(); box_head = box_tail = 0;
-    s_current_fw_bcd = fw; s_bt_fd = 3; g_daemon_config.dualsense_bt_mode = 1; g_daemon_config.dualsense_speaker_volume = 80; g_daemon_config.dualsense_game_audio = option;
+    s_current_fw_bcd = fw; s_bt_fd = 3; g_daemon_config.dualsense_bt_mode = 1; g_daemon_config.dualsense_speaker_volume = 80; g_daemon_config.dualsense_game_audio = option; g_daemon_config.dualsense_vibration = 100; g_daemon_config.enable_rumble = 1;
     dev = &s_devices[0]; bt_device_init_entry(dev);
     dev->address = 0x112233445566; dev->connected = dev->extended_ready = dev->initialized_output = true; dev->vpad_slot = 0;
     s_discovered_lock = 0x5A3000; s_discovered_unlock = 0x5A3080;
@@ -112,8 +114,17 @@ int main(void) {
     // Rumble travels with the sound, at full strength
     int before = state; bt_send_rumble_dev(dev, 200, 90, NULL); play(50, 100, 7);
     assert(state == before && last_state[3] == 200 && last_state[2] == 90 && (last_state[1] & 0x40) && !last_state[36]);
+    // The strength of the settings, also while it vibrates. The triggers keep theirs, and a light vibration is still felt
+    g_daemon_config.dualsense_vibration = 50; play(50, 100, 7); assert(last_state[3] == 100 && last_state[2] == 45 && !last_state[36]);
+    g_daemon_config.dualsense_vibration = 25; bt_send_rumble_dev(dev, 1, 0, NULL); play(50, 100, 7); assert(last_state[3] == 1 && last_state[2] == 0);
+    g_daemon_config.dualsense_vibration = 0; bt_send_rumble_dev(dev, 200, 90, NULL); play(50, 100, 7); assert(last_state[3] == 0 && last_state[2] == 0);
+    g_daemon_config.dualsense_vibration = 100;
     // Silence for five seconds: stops, the normal link is back, and the rumble goes on without the stream
     play(5200, 100, 0); assert(!bt_driver_audio_active() && !fast && !encoder && state > before && last_motor[0] == 200 && last_motor[1] == 90);
+    // Without sound: a new setting reaches the controller at once and does not stop the vibration
+    g_daemon_config.dualsense_vibration = 75; before = state; bt_driver_refresh_settings(); assert(state == before + 1 && last_motor[0] == 150 && last_motor[1] == 67);
+    g_daemon_config.enable_rumble = 0; bt_driver_refresh_settings(); assert(!last_motor[0] && !last_motor[1]);
+    g_daemon_config.enable_rumble = 1; g_daemon_config.dualsense_vibration = 100;
     // A rumble that ended while no sound was playing does not come back with the next sound
     bt_send_rumble_dev(dev, 0, 0, NULL); play(300, 100, 9); assert(bt_driver_audio_active() && last_state[3] == 0 && last_state[2] == 0);
     // ... and one that is already on when the sound starts is not cut

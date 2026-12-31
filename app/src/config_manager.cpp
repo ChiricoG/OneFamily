@@ -245,6 +245,9 @@ bool ConfigManager::load() {
                 } else if (strcasecmp(key.c_str(), "dualsense_brightness") == 0 || strcasecmp(key.c_str(), "brightness") == 0) {
                     int v = atoi(val.c_str());
                     if (v >= 0 && v < (int)DS_BRIGHTNESS_OPTIONS.size()) config.ds_brightness = v;
+                } else if (strcasecmp(key.c_str(), "dualsense_vibration") == 0) {
+                    int v = atoi(val.c_str());
+                    config.ds_vibration = v < 0 ? 0 : v > 100 ? 100 : v;
                 } else if (strcasecmp(key.c_str(), "dualsense_trigger_mode") == 0 || strcasecmp(key.c_str(), "trigger_mode") == 0) {
                     int v = atoi(val.c_str());
                     if (v >= 0 && v < (int)DS_TRIGGER_OPTIONS.size()) config.ds_trigger_mode = v;
@@ -321,6 +324,7 @@ bool ConfigManager::save() {
         "dualsense_lightbar_mode = %d\n"
         "dualsense_lightbar_color = %d\n"
         "dualsense_brightness = %d\n"
+        "dualsense_vibration = %d\n"
         "dualsense_trigger_mode = %d\n"
         "dualsense_trigger_target = %d\n"
         "dualsense_player_leds = %d\n"
@@ -344,6 +348,7 @@ bool ConfigManager::save() {
         config.ds_lightbar_mode,
         config.ds_lightbar_color,
         config.ds_brightness,
+        config.ds_vibration,
         config.ds_trigger_mode,
         config.ds_trigger_target,
         config.ds_player_leds,

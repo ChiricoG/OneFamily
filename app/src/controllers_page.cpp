@@ -358,9 +358,20 @@ std::string ControllersPage::update_stick(uint32_t pressed) {
     return "The old setting is back";
 }
 
+// The next value of the list, also from a value that somebody wrote by hand
+static uint8_t next_value(const int* list, int count, int value, int step) {
+    if (step > 0) {
+        for (int i = 0; i < count; i++) if (list[i] > value) return (uint8_t)list[i];
+    } else {
+        for (int i = count - 1; i >= 0; i--) if (list[i] < value) return (uint8_t)list[i];
+    }
+    return (uint8_t)value;
+}
+
 std::string ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& config) {
     AppConfig& cfg = config.getConfig();
-    enum { GAME_AUDIO = 6, VOLUME = 7, MUTE_BUTTON = 8, CARDS = 10 };
+    enum { VIBRATION = 3, GAME_AUDIO = 7, VOLUME = 8, MUTE_BUTTON = 9, CARDS = 11 };
+    static const int STRENGTHS[] = { 0, 25, 50, 75, 100 };
     if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
         close_page();
         return "";
@@ -369,6 +380,16 @@ std::string ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& c
     if (pressed & ORBIS_PAD_BUTTON_DOWN) view.dsCard = (view.dsCard + 1) % CARDS;
 
     int step = ((pressed & ORBIS_PAD_BUTTON_RIGHT) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_LEFT) ? 1 : 0);
+    if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && view.dsCard == VIBRATION) {
+        // The controller that opened this page
+        const PadCard* card = view.selected >= 0 && view.selected < (int)view.cards.size() ? &view.cards[view.selected] : NULL;
+        if (cfg.rumble_index == 1) return "First turn on Controller Vibration in Settings";
+        if (cfg.ds_vibration == 0) return "The vibration of the DualSense is off";
+        if (!card || !card->pad.is_dualsense() || card->pad.slot == 0 || !card->pad.vibration) return "This controller cannot vibrate now";
+        if (findFrames > 0) vibrate(0, false);
+        vibrate(card->pad.slot, true);
+        return "";
+    }
     bool mute = (pressed & ORBIS_PAD_BUTTON_SQUARE) && view.dsCard == VOLUME;
     if (step == 0 && !mute) return "";
 
@@ -376,6 +397,7 @@ std::string ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& c
         { &cfg.ds_lightbar_mode, (int)ConfigManager::DS_LIGHTBAR_OPTIONS.size() },
         { &cfg.ds_lightbar_color, (int)ConfigManager::DS_COLOR_OPTIONS.size() },
         { &cfg.ds_brightness, (int)ConfigManager::DS_BRIGHTNESS_OPTIONS.size() },
+        { &cfg.ds_vibration, 101 },
         { &cfg.ds_trigger_mode, (int)ConfigManager::DS_TRIGGER_OPTIONS.size() },
         { &cfg.ds_trigger_target, (int)ConfigManager::DS_TRIGGER_TARGET_OPTIONS.size() },
         { &cfg.ds_player_leds, (int)ConfigManager::DS_PLAYER_LEDS_OPTIONS.size() },
@@ -398,6 +420,8 @@ std::string ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& c
     }
     if (mute) {
         value = value > 0 ? 0 : 80;
+    } else if (view.dsCard == VIBRATION) {
+        value = next_value(STRENGTHS, 5, value, step);
     } else if (view.dsCard == MUTE_BUTTON) {
         value ^= 1;
     } else {
@@ -416,16 +440,6 @@ std::string ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& c
 // =============================================================================
 static const int PERCENTS[] = { 0, 5, 8, 10, 12, 15, 20, 25, 30, 40, 50 };
 static const int VIBRATIONS[] = { 0, 35, 70, 100 };
-
-// The next value of the list, also from a value that somebody wrote by hand
-static uint8_t next_value(const int* list, int count, int value, int step) {
-    if (step > 0) {
-        for (int i = 0; i < count; i++) if (list[i] > value) return (uint8_t)list[i];
-    } else {
-        for (int i = count - 1; i >= 0; i--) if (list[i] < value) return (uint8_t)list[i];
-    }
-    return (uint8_t)value;
-}
 
 void ControllersPage::show_as_game(OrbisPadData& data) const {
     if (is_ds4_buttons() && view.testMode) of_ds4_apply(&view.ds4_settings(), &data);

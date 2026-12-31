@@ -2,6 +2,11 @@
 
 All notable changes to the OneFamily project are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Vibration Strength of the DualSense ([#133](https://github.com/ChiricoG/OneFamily/issues/133))**: Five levels in the DualSense page of the Companion App: Off, Weak, Medium, Strong and Full. Square makes the controller vibrate for a moment with the chosen level. It is for the DualSense and the DualSense Edge, starts at Full, and does not change the adaptive triggers or other controllers. In `onefamily.ini` it is `dualsense_vibration`, in percent (request by @IxzzyRa).
+
 ## [v1.4.0-beta2] - Pre-release (2026-12-31)
 
 > The DualSense reconnects without being paired again, a second controller does not stop an original DualShock 4, and Xbox controllers vibrate as they should.

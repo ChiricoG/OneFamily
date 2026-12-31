@@ -1433,12 +1433,14 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
     static const Color samples[6] = {
         Color{ 0, 112, 209 }, Color{ 255, 40, 40 }, Color{ 40, 220, 40 }, Color{ 160, 40, 255 }, Color{ 0, 230, 255 }, Color{ 245, 245, 245 }
     };
-    int color = cfg.ds_lightbar_color;
+    int color = cfg.ds_lightbar_color, vibration = cfg.ds_vibration;
     const SettingRow rows[] = {
         { ICON_LIGHTBAR, "Lightbar Mode", "What the lightbar shows while you play.", STEPS(DS_LIGHTBAR_OPTIONS, cfg.ds_lightbar_mode) },
         { ICON_COLOR, "Lightbar Color", "Used when the mode is Static Color.", option(ConfigManager::DS_COLOR_OPTIONS, color),
           color > 0, color < (int)ConfigManager::DS_COLOR_OPTIONS.size() - 1, color >= 0 && color < 6 ? &samples[color] : NULL, -1 },
         { ICON_BRIGHTNESS, "LED Brightness", "Lightbar and player lights.", STEPS(DS_BRIGHTNESS_OPTIONS, cfg.ds_brightness) },
+        { ICON_VIBRATION, "Vibration Strength", cfg.rumble_index == 1 ? "Vibration is off in Settings." : cfg.ds_bt_mode == 0 ? "Needs Extended mode." : "Lower it if it is too strong.",
+          vibration == 0 ? "Off" : vibration < 50 ? "Weak" : vibration < 75 ? "Medium" : vibration < 100 ? "Strong" : "Full", vibration > 0, vibration < 100, NULL, vibration },
         { ICON_EFFECT, "Adaptive Triggers", "Resistance or vibration of the triggers.", STEPS(DS_TRIGGER_OPTIONS, cfg.ds_trigger_mode) },
         { ICON_TARGET, "Trigger Effect Target", "Which triggers use the effect.", STEPS(DS_TRIGGER_TARGET_OPTIONS, cfg.ds_trigger_target) },
         { ICON_PLAYERS, "Player Lights", "White lights below the touchpad.", STEPS(DS_PLAYER_LEDS_OPTIONS, cfg.ds_player_leds) },
@@ -1452,7 +1454,7 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
           STEPS(DS_BT_MODE_OPTIONS, cfg.ds_bt_mode) }
     };
     const int listW = 860;
-    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), selectedCard, CONTENT_X, listW, 68, 316);
+    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), selectedCard, CONTENT_X, listW, 62, 316);
 
     // Connected controllers
     std::vector<PadStatus> devices;
@@ -1505,7 +1507,8 @@ void UI::render_dualsense(Scene2D* scene, const AppConfig& cfg, int selectedCard
 
     Hint hints[3] = { { BTN_ARROWS, BTN_NONE, "Change", true } };
     int count = 1;
-    if (selectedCard == 7) hints[count++] = Hint{ BTN_SQUARE, BTN_NONE, "Mute", true };
+    if (selectedCard == 3 && vibration > 0 && cfg.rumble_index == 0 && cfg.ds_bt_mode == 1) hints[count++] = Hint{ BTN_SQUARE, BTN_NONE, "Try", true };
+    if (selectedCard == 8) hints[count++] = Hint{ BTN_SQUARE, BTN_NONE, "Mute", true };
     hints[count++] = Hint{ BTN_CIRCLE, BTN_NONE, "Back", true };
     draw_footer(scene, ICON_DUALSENSE, devices.size() > 1 ? format("%d DualSense connected", (int)devices.size()) : std::string("DualSense connected"),
                 "The settings apply to every DualSense", COLOR_TEXT_DIM, hints, count);

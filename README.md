@@ -139,6 +139,7 @@ By Bluetooth. A cable only charges it.
 </p>
 
 On the same page:
+- **Vibration Strength (New):** five levels, from *Off* to *Full*. Press **Square** to feel the one you chose. If games vibrate too much, try *Medium*.
 - **Adaptive triggers:** *Hair Trigger*, *Continuous Resistance*, *Vibration / Bow* or *End-Stop Resistance*.
 - **Lights** and the **Mute button**.
 - **Game Audio (only firmware 9.00):** sounds that a game sends to the controller, for example phone calls in GTA V, play on the DualSense. Turn it on, turn on plugins in the GoldHEN settings too, then restart the game.

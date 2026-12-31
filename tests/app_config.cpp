@@ -29,11 +29,11 @@ int main() {
     assert(m.load() && has(get(INI_FILE_PATH), "stick_deadzone = 15\n") && !has(get(INI_FILE_PATH), "[Advanced]"));
 
     // What the app does at every update: hand-made settings survive, also twice
-    put(INI_FILE_PATH, "[General]\nmode = merge\nguide_action = touchpad # mine\nstick_deadzone = 8\ntrigger_threshold = 5\ndualsense_bt_mode = 0\n");
+    put(INI_FILE_PATH, "[General]\nmode = merge\nguide_action = touchpad # mine\nstick_deadzone = 8\ntrigger_threshold = 5\ndualsense_bt_mode = 0\ndualsense_vibration = 60\n");
     for (int i = 0; i < 2; i++) { ConfigManager u; assert(u.load() && u.save()); }
     std::string ini = get(INI_FILE_PATH);
     assert(has(ini, "\nmode = merge\n") && has(ini, "\nguide_action = touchpad # mine\n") && has(ini, "\nstick_deadzone = 8\n"));
-    assert(has(ini, "trigger_threshold = 5\n") && has(ini, "dualsense_bt_mode = 0\n") && ini.find("mode = merge") == ini.rfind("mode = merge"));
+    assert(has(ini, "trigger_threshold = 5\n") && has(ini, "dualsense_bt_mode = 0\n") && has(ini, "dualsense_vibration = 60\n") && ini.find("mode = merge") == ini.rfind("mode = merge"));
     assert(m.load()); m.getConfig().deadzone_index = 7; assert(m.save() && has(get(INI_FILE_PATH), "stick_deadzone = 32\n"));
     assert(get(INI_FILE_PATH) == get(INI_FILE_PATH_USER) && get("/data/onefamily/onefamily.ini.tmp") == "<none>");
 
