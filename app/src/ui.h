@@ -226,7 +226,7 @@ private:
         ICON_SETTINGS, ICON_TESTER, ICON_DUALSENSE, ICON_REMAP, ICON_INFO, ICON_DEADZONE, ICON_TRIGGER, ICON_SWAP,
         ICON_VIBRATION, ICON_LAYOUT, ICON_BELL, ICON_BACK, ICON_TOUCHPAD, ICON_LIGHTBAR, ICON_COLOR, ICON_BRIGHTNESS,
         ICON_EFFECT, ICON_TARGET, ICON_PLAYERS, ICON_SPEAKER, ICON_MUTE, ICON_BLUETOOTH, ICON_DOWNLOAD, ICON_OK,
-        ICON_FAIL, ICON_REFRESH, ICON_USB, ICON_BUTTONS, ICON_OFFLINE, ICON_PREV, ICON_NEXT, ICON_KEYBOARD, ICON_MOUSE, ICON_COUNT
+        ICON_FAIL, ICON_REFRESH, ICON_USB, ICON_BUTTONS, ICON_OFFLINE, ICON_PREV, ICON_NEXT, ICON_KEYBOARD, ICON_MOUSE, ICON_HEART, ICON_COUNT
     };
     // Controller buttons, in their own colors
     enum ButtonId {
@@ -277,6 +277,7 @@ private:
     void draw_page_title(Scene2D* scene, const char* title, const std::string& desc, int maxW);
     void draw_test_mode(Scene2D* scene, bool active, int leaveFrames, const char* hint);
     void draw_card_title(Scene2D* scene, IconId icon, const std::string& title, int x, int y, int w);
+    void draw_donate_card(Scene2D* scene, int x, int y, int w, int h);
     void draw_stepper(Scene2D* scene, int x, int y, int w, int h, const SettingRow& row, bool selected);
     void draw_rows(Scene2D* scene, const SettingRow* rows, int count, int selected, int x, int w, int rowH, int stepperW);
     void draw_footer(Scene2D* scene, IconId icon, const std::string& title, const std::string& desc, Color descColor,

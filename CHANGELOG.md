@@ -4,6 +4,9 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Support the Project**: The Info page shows a QR code of the donation page, the same one as in the README. Donations are optional and unlock nothing. It is hidden while OneFamily is not running.
+
 ### Changed
 - **DualSense Fixes on More Firmwares ([#120](https://github.com/ChiricoG/OneFamily/issues/120), [#152](https://github.com/ChiricoG/OneFamily/issues/152))**: The two fixes for a DualSense that sends nothing, after pairing and when it reconnects, are now on by default on every firmware from 9.00 on. Before, this was only on 9.00 and 12.50, and on 14.02 for pairing. The files `pairing.test` and `reconnect.test` are no longer needed.
   - **Only if the code is recognised**: Every place in the kernel is compared with the expected code first. If one is different, nothing is changed and the log says so.

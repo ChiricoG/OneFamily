@@ -52,7 +52,7 @@ static const Color COLOR_OFF         = { 78, 94, 118 };
 static const char* const ICON_FILES[] = {
     "settings", "tester", "dualsense", "remap", "info", "deadzone", "trigger", "swap", "vibration", "layout", "bell",
     "back", "touchpad", "lightbar", "color", "brightness", "effect", "target", "players", "speaker", "mute",
-    "bluetooth", "download", "ok", "fail", "refresh", "usb", "buttons", "offline", "prev", "next", "keyboard", "mouse"
+    "bluetooth", "download", "ok", "fail", "refresh", "usb", "buttons", "offline", "prev", "next", "keyboard", "mouse", "heart"
 };
 static const char* const BUTTON_FILES[] = {
     "cross_blue", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "l3", "r3", "options", "share", "ps",
@@ -1739,11 +1739,44 @@ void UI::render_log(Scene2D* scene, const DiagnosticsView& view) {
 // =============================================================================
 // Info
 // =============================================================================
+// QR code of https://paypal.me/chiricogdev, the address in the README (version 2, level L). Bit 0 = the left column
+static const int QR_SIZE = 25, QR_MARGIN = 4, QR_SQUARE = 7;
+static const uint32_t DONATE_QR[QR_SIZE] = {
+    0x1FD5E7F, 0x1057041, 0x175CA5D, 0x175255D, 0x175095D, 0x1052641, 0x1FD557F, 0x0014200, 0x03076E3,
+    0x0F8ED22, 0x1A493DE, 0x1278596, 0x1051F46, 0x08AADB5, 0x1B88269, 0x16E0DB5, 0x05F77F5, 0x0114900,
+    0x1154B7F, 0x1918F41, 0x0DFFA5D, 0x187EE5D, 0x162865D, 0x11D5941, 0x127197F
+};
+static const Color QR_LIGHT = { 222, 232, 246 };
+static const Color QR_DARK  = { 8, 14, 28 };
+
+void UI::draw_donate_card(Scene2D* scene, int x, int y, int w, int h) {
+    const int size = (QR_SIZE + 2 * QR_MARGIN) * QR_SQUARE, qx = x + (w - size) / 2, qy = y + 64;
+    draw_card(scene, x, y, w, h);
+    draw_card_title(scene, ICON_HEART, "Support the project", x, y, w);
+    draw_panel(scene, qx, qy, size, size, 12, QR_LIGHT, QR_LIGHT, 1);
+    for (int row = 0; row < QR_SIZE; row++) {
+        for (int col = 0; col < QR_SIZE; col++) {
+            if (!(DONATE_QR[row] >> col & 1)) continue;
+            scene->DrawRectangle(qx + (QR_MARGIN + col) * QR_SQUARE, qy + (QR_MARGIN + row) * QR_SQUARE, QR_SQUARE, QR_SQUARE, QR_DARK);
+        }
+    }
+    draw_text_centered(scene, "Scan to make a small donation", fontCardDesc, x + w / 2, y + 316, w - PAD, COLOR_TEXT);
+    draw_text_centered(scene, "Optional: it stays free", fontCardDesc, x + w / 2, y + 342, w - PAD, COLOR_TEXT_DIM);
+}
+
 void UI::render_info(Scene2D* scene, const PkgUpdater* updater) {
     draw_page_title(scene, "Info", "No more console war - we are a family!", CONTENT_W);
 
     int x = CONTENT_X, w = CONTENT_W, y = CONTENT_Y, textX = x + PAD + 48, textW = w - 2 * PAD - 48;
     const int h = 174;
+
+    // Next to the first two cards. Not while there is a problem to solve
+    const int donateW = health.state == HEALTH_RUNNING ? 340 : 0;
+    if (donateW) {
+        draw_donate_card(scene, x + w - donateW, y, donateW, 2 * h + GAP);
+        w -= donateW + GAP;
+        textW -= donateW + GAP;
+    }
 
     if (health.state != HEALTH_RUNNING) {
         bool restart = needs_restart(health.state);
@@ -1805,6 +1838,8 @@ void UI::render_info(Scene2D* scene, const PkgUpdater* updater) {
     draw_text(scene, line2, fontCardDesc, textX, lineY + 32, textW, COLOR_TEXT_DIM);
     y += h + GAP;
 
+    w = CONTENT_W;
+    textW = w - 2 * PAD - 48;
     draw_card(scene, x, y, w, h);
     draw_card_title(scene, ICON_TESTER, "Supported controllers", x, y, w);
     draw_text(scene, "USB: Xbox One, Series X|S and 360, Switch, PS3, Stadia and most generic gamepads", fontCardDesc, textX, y + 82, textW, COLOR_TEXT);
