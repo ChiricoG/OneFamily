@@ -37,6 +37,14 @@ typedef struct {
 } DetectedController;
 
 /*
+ * The controller of the next player in the same device (two-player arcade sticks, Xbox 360 wireless receiver):
+ * another interface of the same kind, after the one in "previous".
+ *
+ * @return 1 if there is one; only Xbox 360 and generic HID controllers can have it
+ */
+int controller_next_player(libusb_device* dev, const DetectedController* previous, DetectedController* out);
+
+/*
  * Inspect the active configuration descriptor of a device.
  *
  * @param dev   USB device from sceUsbdGetDeviceList

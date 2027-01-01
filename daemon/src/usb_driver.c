@@ -155,6 +155,15 @@ typedef struct {
 
 #define MAX_REMAP_RULES 32
 
+// One more controller in a device that has several (Issue #163): another interface of the same handle, which belongs
+// to the first one. The player joins with a button, so that nobody gets a second player when playing alone.
+typedef struct {
+    bool on;
+    bool waiting;                   // nobody plays with it
+    bool released, pressed;         // since it waits: no button was down, a button was down
+    uint64_t away_us;               // when its wireless controller was turned off, 0 = it is there
+} ExtraPlayer;
+
 // Everything that belongs to one physical USB controller (Issues #137, #144)
 typedef struct {
     UsbControllerState usb;
@@ -164,6 +173,9 @@ typedef struct {
     int claimed_interface;
     uint32_t claimed_keyboards;     // bit n = interface n
     UsbPad primary, secondary;
+    ExtraPlayer extra;
+    uint32_t buttons;               // down now, before the rules
+    uint64_t buttons_us;            // since when
     ButtonRemapRule remap_rules[MAX_REMAP_RULES];
     int remap_rule_count;
 
@@ -238,10 +250,15 @@ static int usb_selected(void) {
     return (int)(s_usb - s_devices);
 }
 
+static bool usb_in_use(int device) {
+    return s_devices[device].usb.connected && s_devices[device].handle;
+}
+
+// USB devices, whatever the number of their players
 static int usb_active_count(void) {
     int count = 0;
     for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
-        if (s_devices[i].usb.connected && s_devices[i].handle) count++;
+        if (usb_in_use(i) && !s_devices[i].extra.on) count++;
     }
     return count;
 }
@@ -537,7 +554,7 @@ static bool is_twin_usb(void) {
 
 static bool primary_needs_slot(void) {
     // Both the initial claim and the deferred open path must respect idle ports.
-    return s_primary.slot < 0 && !is_twin_usb();
+    return s_primary.slot < 0 && !is_twin_usb() && !s_usb->extra.waiting;
 }
 
 static void close_usb_pads(void) {
@@ -566,7 +583,28 @@ static void release_keyboards(libusb_device_handle *h) {
     s_claimed_keyboards = 0;
 }
 
+// The handle stays open: the first controller of the device closes it
+static void close_extra_player(void) {
+    daemon_log(LOG_LEVEL_INFO, "One more player (IF %d) closed", g_claimed_interface);
+    close_usb_pads();
+    generic_hid_reset();
+    if (p_sceUsbdReleaseInterface) p_sceUsbdReleaseInterface(g_dev_handle, g_claimed_interface);
+    *s_usb = (UsbDevice)USB_DEVICE_INIT;
+}
+
 static void close_controller(void) {
+    if (s_usb->extra.on) {
+        close_extra_player();
+        return;
+    }
+    int self = usb_selected();
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        if (!g_dev_handle || !s_devices[i].extra.on || s_devices[i].handle != g_dev_handle) continue;
+        usb_select(i);
+        close_extra_player();
+        usb_select(self);
+    }
+
     bool had_vpad = vpad_slot_is_active(s_primary.slot) || vpad_slot_is_active(s_secondary.slot);
     uint16_t closing_vid = g_usb_state.vid;
     uint16_t closing_pid = g_usb_state.pid;
@@ -784,7 +822,36 @@ static void init_gip_controller(void) {
     s_xone_ep_out_stalls = 0;
 }
 
-static void init_xbox360_controller(libusb_device_handle* h, uint8_t interface_num, uint8_t ep_out, int is_wireless) {
+static void send_xbox360_led(libusb_device_handle* h, uint8_t ep_out, int is_wireless, int player) {
+    if (ep_out && p_sceUsbdInterruptTransfer && h) {
+        int transferred = 0;
+        int ir = 0;
+        if (is_wireless) {
+            // Linux xpad: XTYPE_XBOX360W sends a 12-byte LED command via RF header:
+            // byte[0]=0x00, byte[1]=0x00, byte[2]=0x08, byte[3]=0x40 + (cmd % 16), byte[4..11]=0x00
+            // Command 0x02: LED 1 / top-left blink, then steady on (Player 1), 0x03: the next one
+            uint8_t led_pkt[12] = { 0x00, 0x00, 0x08, (uint8_t)(0x41 + player), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+            ir = p_sceUsbdInterruptTransfer(h, ep_out, led_pkt, sizeof(led_pkt), &transferred, 100);
+        } else {
+            uint8_t led_pkt[3] = { 0x01, 0x03, (uint8_t)(0x01 + player) };
+            ir = p_sceUsbdInterruptTransfer(h, ep_out, led_pkt, sizeof(led_pkt), &transferred, 100);
+        }
+        daemon_log(LOG_LEVEL_INFO, "Xbox 360 LED %d command sent (ret=0x%08X, wireless=%d)", player, ir, is_wireless);
+        if (ir != 0 && p_sceUsbdClearHalt) {
+            daemon_log(LOG_LEVEL_WARN, "Xbox 360 LED command rejected (0x%08X), executing ClearHalt on ep_out=0x%02X", ir, ep_out);
+            p_sceUsbdClearHalt(h, ep_out);
+            daemon_sys_usleep(5000);
+        }
+        if (ir == 0x802400FF || ir == 0x80240009) {
+            // Wireless dongles (e.g. GuliKit KK3 Max 2.4GHz adapter) do not have LEDs and return 0x802400FF (Pipe Stall).
+            // Permanently disable EP_OUT commands to avoid stalling the dongle's USB engine or flooding retries.
+            // Note: Transient timeouts (0x80240007) are ignored to preserve rumble for wired controllers that answer slowly.
+            s_x360_ep_out_stalls = 5;
+        }
+    }
+}
+
+static void init_xbox360_controller(libusb_device_handle* h, uint8_t interface_num, uint8_t ep_out, int is_wireless, int player) {
     if (h && p_sceUsbdClearHalt && g_usb_state.endpoint_in) {
         p_sceUsbdClearHalt(h, g_usb_state.endpoint_in);
         daemon_sys_usleep(5000);
@@ -799,32 +866,7 @@ static void init_xbox360_controller(libusb_device_handle* h, uint8_t interface_n
         daemon_log(LOG_LEVEL_INFO, "Xbox 360 clone control handshake sent (ret=0x%08X)", ret);
     }
 
-    if (ep_out && p_sceUsbdInterruptTransfer && h) {
-        int transferred = 0;
-        int ir = 0;
-        if (is_wireless) {
-            // Linux xpad: XTYPE_XBOX360W sends a 12-byte LED command via RF header:
-            // byte[0]=0x00, byte[1]=0x00, byte[2]=0x08, byte[3]=0x40 + (cmd % 16), byte[4..11]=0x00
-            // Command 0x02: LED 1 / top-left blink, then steady on (Player 1)
-            uint8_t led_pkt[12] = { 0x00, 0x00, 0x08, 0x42, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
-            ir = p_sceUsbdInterruptTransfer(h, ep_out, led_pkt, sizeof(led_pkt), &transferred, 100);
-        } else {
-            uint8_t led_pkt[3] = { 0x01, 0x03, 0x02 }; // LED 1 ON (Player 1)
-            ir = p_sceUsbdInterruptTransfer(h, ep_out, led_pkt, sizeof(led_pkt), &transferred, 100);
-        }
-        daemon_log(LOG_LEVEL_INFO, "Xbox 360 LED 1 command sent (ret=0x%08X, wireless=%d)", ir, is_wireless);
-        if (ir != 0 && p_sceUsbdClearHalt) {
-            daemon_log(LOG_LEVEL_WARN, "Xbox 360 LED command rejected (0x%08X), executing ClearHalt on ep_out=0x%02X", ir, ep_out);
-            p_sceUsbdClearHalt(h, ep_out);
-            daemon_sys_usleep(5000);
-        }
-        if (ir == 0x802400FF || ir == 0x80240009) {
-            // Wireless dongles (e.g. GuliKit KK3 Max 2.4GHz adapter) do not have LEDs and return 0x802400FF (Pipe Stall).
-            // Permanently disable EP_OUT commands to avoid stalling the dongle's USB engine or flooding retries.
-            // Note: Transient timeouts (0x80240007) are ignored to preserve rumble for wired controllers that answer slowly.
-            s_x360_ep_out_stalls = 5;
-        }
-    }
+    send_xbox360_led(h, ep_out, is_wireless, player);
 }
 
 
@@ -1396,6 +1438,71 @@ static void skip_hid_interface(libusb_device *dev, const struct libusb_device_de
     if (!trouble->rejected && s_scan_passes_left < 1) s_scan_passes_left = 1;
 }
 
+// Takes the other controllers of a device whose first one was just claimed
+static void claim_extra_players(libusb_device *dev, libusb_device_handle *h, const DetectedController *first) {
+    if (!g_daemon_config.multi_usb) return;
+    if (first->type == CONTROLLER_GENERIC_HID && (generic_hid_is_twin() || generic_hid_is_dual())) return; // both players are in one interface
+    const int self = usb_selected();
+    DetectedController at = *first, det;
+    int player = 2;
+    for (; player <= VPAD_MAX_SLOTS && controller_next_player(dev, &at, &det); at = det) {
+        if (det.type == CONTROLLER_GENERIC_HID && generic_hid_can_skip(h, det.vid, det.pid, det.interface_num, false, p_sceUsbdControlTransfer)) continue;
+        int place = self + 1;
+        while (place < USB_MAX_CONTROLLERS && usb_in_use(place)) place++;
+        if (place == USB_MAX_CONTROLLERS) break;
+
+        if (p_sceUsbdDetachKernelDriver) p_sceUsbdDetachKernelDriver(h, det.interface_num);
+        int ret = p_sceUsbdClaimInterface(h, det.interface_num);
+        if (ret != 0) {
+            daemon_log(LOG_LEVEL_WARN, "One more player: IF %d cannot be claimed (0x%08X)", det.interface_num, ret);
+            continue;
+        }
+        if (det.alt_setting > 0 && p_sceUsbdSetInterfaceAltSetting) p_sceUsbdSetInterfaceAltSetting(h, det.interface_num, det.alt_setting);
+
+        s_devices[place] = (UsbDevice)USB_DEVICE_INIT;
+        s_devices[place].bus = s_devices[self].bus;
+        s_devices[place].address = s_devices[self].address;
+        usb_select(place);
+        translator_motion_reset();
+        g_dev_handle = h;
+        g_cur_dev = dev;
+        g_claimed_interface = det.interface_num;
+        g_usb_state.connected = true;
+        g_usb_state.vid = det.vid;
+        g_usb_state.pid = det.pid;
+        g_usb_state.type = det.type;
+        g_usb_state.endpoint_in = det.ep_in;
+        g_usb_state.endpoint_out = det.ep_out;
+        g_usb_state.is_wireless = det.is_wireless;
+        g_usb_state.bInterval = det.bInterval;
+        g_usb_state.wMaxPacketSize = det.wMaxPacketSize;
+        s_usb->extra = (ExtraPlayer){ .on = true, .waiting = true };
+        s_usb_connect_time_us = daemon_sys_time_us();
+        s_primary.last.leftStick.x = s_primary.last.leftStick.y = 128;
+        s_primary.last.rightStick.x = s_primary.last.rightStick.y = 128;
+        s_primary.last.connected = s_primary.last.count = 1;
+
+        if (det.type == CONTROLLER_GENERIC_HID) {
+            if (!generic_hid_setup(h, det.vid, det.pid, det.interface_num, p_sceUsbdControlTransfer) || generic_hid_is_twin() || generic_hid_is_dual()) {
+                close_extra_player();
+                usb_select(self);
+                continue;
+            }
+        } else if (det.is_wireless) {
+            // Linux xpad: asks the receiver if a controller is there. It answers like when one is turned on
+            uint8_t ask[12] = { 0x08, 0x00, 0x0F, 0xC0 };
+            send_init_packet(ask, sizeof(ask));
+        } else {
+            init_xbox360_controller(h, det.interface_num, det.ep_out, 0, player);
+        }
+        load_controller_remap_ini(det.vid, det.pid);
+        daemon_log(LOG_LEVEL_INFO, "One more player: IF %d of 0x%04X:0x%04X (EP_IN:0x%02X, EP_OUT:0x%02X, interval=%dms) waits for a button",
+                   det.interface_num, det.vid, det.pid, det.ep_in, det.ep_out, det.bInterval);
+        usb_select(self);
+        player++;
+    }
+}
+
 static int scan_and_open(void) {
     if (g_dev_handle != NULL) return 0;
     if (!p_sceUsbdGetDeviceList || !p_sceUsbdFreeDeviceList) return -1;
@@ -1645,7 +1752,7 @@ static int scan_and_open(void) {
                     s_primary.last.count = 1;
 
                     if (det.type == CONTROLLER_XBOX360) {
-                        init_xbox360_controller(h, det.interface_num, det.ep_out, det.is_wireless);
+                        init_xbox360_controller(h, det.interface_num, det.ep_out, det.is_wireless, 1);
                     } else if (det.type == CONTROLLER_XBOXONE) {
                         init_gip_controller();
                     } else if (det.type == CONTROLLER_DS3) {
@@ -1745,6 +1852,7 @@ static int scan_and_open(void) {
                     } else {
                         daemon_notify("OneFamily: %s Connected", friendly_name);
                     }
+                    claim_extra_players(dev, h, &det);
                 } else {
                     abandon_claim(h);
                     note_claim_failure(&desc, "ClaimInterface", det.interface_num, claim_ret);
@@ -1987,7 +2095,7 @@ int usb_driver_app_pads(AppLinkPad *pads, int count, int max) {
     for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
         usb_select(i);
         // A clone that is only changing personality is gone in a moment
-        if (!g_usb_state.connected || !g_dev_handle || (s_usb_is_reenum_ds4 && !s_logged_first_report)) continue;
+        if (!g_usb_state.connected || !g_dev_handle || s_usb->extra.waiting || (s_usb_is_reenum_ds4 && !s_logged_first_report)) continue;
         ControllerType type = g_usb_state.type;
         AppLinkPad pad = {
             .slot = s_primary.slot, .type = controller_type_to_id(type),
@@ -2039,7 +2147,7 @@ static bool is_current_device_present_on_bus(void) {
     // unplugging one is noticed while its twin is still on the bus.
     int same_model = 0, same_on_bus = 0;
     for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
-        if (s_devices[i].usb.connected && s_devices[i].usb.vid == g_usb_state.vid &&
+        if (s_devices[i].usb.connected && !s_devices[i].extra.on && s_devices[i].usb.vid == g_usb_state.vid &&
             s_devices[i].usb.pid == g_usb_state.pid) same_model++;
     }
     bool found = false;
@@ -2247,8 +2355,15 @@ static void update_deferred_share_keepalive(UsbPad *pad, uint64_t now_us) {
 }
 
 static void send_pad_input(UsbPad *pad, const OrbisPadData* ds4) {
+    if (pad == &s_primary && ds4->buttons != s_usb->buttons) {
+        s_usb->buttons = ds4->buttons;
+        s_usb->buttons_us = daemon_sys_time_us();
+        if (s_usb->buttons) s_usb->extra.away_us = 0;
+    }
     OrbisPadData out_ds4 = *ds4;
-    if (g_usb_state.type == CONTROLLER_GENERIC_HID) {
+    if (s_usb->extra.waiting) {
+        // only remembered: the button that makes the player join is sent once the virtual pad is there
+    } else if (g_usb_state.type == CONTROLLER_GENERIC_HID) {
         uint8_t axes[APP_LINK_AXES];
         int known = generic_hid_axes(axes);
         app_link_axes(pad->slot, known, axes);
@@ -2289,6 +2404,7 @@ static bool x360_wireless_presence(const uint8_t *rx, int len) {
             s_last_guide_pressed = 0;
             handle_pad_input_and_send(&neutral);
         }
+        s_usb->extra.away_us = pad_present ? 0 : daemon_sys_time_us();
     }
     return !pad_present;
 }
@@ -2340,6 +2456,50 @@ static void keep_usb_pad_alive(UsbPad *pad, uint64_t now, bool neutral) {
     }
     pad->last.timestamp = now;
     vpad_send_data_slot(pad->slot, &pad->last);
+}
+
+#define EXTRA_STEADY_US    40000ULL
+#define EXTRA_OTHER_US    100000ULL     // for the other players
+#define EXTRA_AWAY_US   10000000ULL     // a controller out of range for a moment keeps its player
+
+// Some devices may send the same buttons on two interfaces: that is not one more player. The others have to be
+// steady, because they are not read at the same time.
+static bool is_same_as_other_player(uint64_t now) {
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
+        if (i == usb_selected() || !usb_in_use(i) || s_devices[i].handle != g_dev_handle) continue;
+        if (s_devices[i].buttons == s_usb->buttons || now - s_devices[i].buttons_us < EXTRA_OTHER_US) return true;
+    }
+    return false;
+}
+
+static void poll_extra_player(uint64_t now) {
+    ExtraPlayer *extra = &s_usb->extra;
+    if (!extra->on) return;
+    if (!extra->waiting) {
+        if (!extra->away_us || now - extra->away_us < EXTRA_AWAY_US) return;
+        daemon_log(LOG_LEVEL_INFO, "One more player (IF %d): turned off, slot %d closed", g_claimed_interface, s_primary.slot);
+        if (s_primary.slot >= 0) daemon_notify("OneFamily: Controller Disconnected");
+        close_usb_pads();
+        *extra = (ExtraPlayer){ .on = true, .waiting = true };
+        return;
+    }
+    if (!s_usb->buttons) {
+        if (!extra->pressed) {
+            extra->released = s_logged_first_report != 0;
+            return;
+        }
+    } else {
+        if (now - s_usb->buttons_us < EXTRA_STEADY_US || is_same_as_other_player(now)) return;
+        extra->pressed = true;
+        if (!extra->released) return; // a button that was always down is not a person: wait until it is released
+    }
+    *extra = (ExtraPlayer){ .on = true };
+    daemon_log(LOG_LEVEL_INFO, "One more player (IF %d) joins", g_claimed_interface);
+    if (g_usb_state.type == CONTROLLER_XBOX360 && g_usb_state.is_wireless) {
+        int player = 1;
+        for (int i = 0; i < usb_selected(); i++) if (usb_in_use(i) && s_devices[i].handle == g_dev_handle) player++;
+        send_xbox360_led(g_dev_handle, g_usb_state.endpoint_out, 1, player);
+    }
 }
 
 static void poll_twin_pads(uint64_t now) {
@@ -2499,7 +2659,7 @@ static void poll_controller(int active);
 void usb_driver_poll_step(void) {
     uint64_t now_us = daemon_sys_time_us();
     int active = usb_active_count();
-    int limit = g_daemon_config.multi_usb ? USB_MAX_CONTROLLERS : 1;
+    int limit = g_daemon_config.multi_usb ? USB_MAX_DEVICES : 1;
 
     // 1. Look for new controllers at a throttled pace: every 1.5 s, or 5 s while one is already in use
     // and nothing was plugged in or unplugged
@@ -2507,25 +2667,41 @@ void usb_driver_poll_step(void) {
     if (active < limit && now_us - s_last_rescan_us >= rescan_us) {
         s_last_rescan_us = now_us;
         for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
-            if (s_devices[i].usb.connected && s_devices[i].handle) continue;
+            if (usb_in_use(i)) continue;
             s_devices[i] = (UsbDevice)USB_DEVICE_INIT;
             usb_select(i);
             scan_and_open();
             break;
         }
-        active = usb_active_count();
     }
 
-    // 2. Serve every connected controller
+    // 2. Serve every connected controller. One that waits for its player would slow the others down: it is read
+    // now and then, until a button is down
+    static int s_waiting_turn = 0;
+    static uint64_t s_waiting_us = 0;
+    int readers = 0, waiting = -1;
+    for (int i = 0; i < USB_MAX_CONTROLLERS; i++) readers += usb_in_use(i) && !s_devices[i].extra.waiting;
+    if (now_us - s_waiting_us >= 50000ULL) {
+        for (int n = 1; n <= USB_MAX_CONTROLLERS && waiting < 0; n++) {
+            int i = (s_waiting_turn + n) % USB_MAX_CONTROLLERS;
+            if (usb_in_use(i) && s_devices[i].extra.waiting && !s_devices[i].buttons) waiting = i;
+        }
+        s_waiting_us = now_us;
+        if (waiting >= 0) s_waiting_turn = waiting;
+    }
     for (int i = 0; i < USB_MAX_CONTROLLERS; i++) {
-        if (!s_devices[i].usb.connected || !s_devices[i].handle) continue;
+        if (!usb_in_use(i)) continue;
+        bool waits = s_devices[i].extra.waiting;
+        if (waits && !s_devices[i].buttons && i != waiting) continue;
         usb_select(i);
-        poll_controller(active);
+        poll_controller(readers + waits);
     }
 }
 
 static void poll_controller(int active) {
     uint64_t now_us = daemon_sys_time_us();
+
+    poll_extra_player(now_us);
 
     // Retry deferred virtual pad slot open if a settle guard delayed allocation at USB connect
     if (primary_needs_slot() && now_us >= s_primary.retry_us) {
@@ -2533,6 +2709,12 @@ static void poll_controller(int active) {
         if (open_ret == 0 && s_primary.slot >= 0) {
             s_primary.retry_us = 0;
             vpad_send_data_slot(s_primary.slot, &s_primary.last);
+            if (s_usb->extra.on) {
+                daemon_notify("OneFamily: %s (Player %d)", controller_friendly_name(g_usb_state.type, g_usb_state.vid, g_usb_state.pid),
+                              vpad_get_assigned_slot_num(s_primary.slot));
+            }
+        } else if (open_ret != -16 && s_usb->extra.on) {
+            s_usb->extra.waiting = true; // all virtual pads are taken: the next press tries again
         } else if (open_ret != -16) {
             s_primary.retry_us = now_us + 2500000ULL; // e.g. all virtual pads are taken
         }

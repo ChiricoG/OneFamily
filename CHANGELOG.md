@@ -13,6 +13,11 @@ All notable changes to the OneFamily project are documented in this file.
 - **Settings File**: A number with too many digits is now limited like the other values that are too large.
 
 ### Added
+- **Two Players in One USB Device ([#163](https://github.com/ChiricoG/OneFamily/issues/163))**: Arcade sticks where each player has an own USB interface, like the X-Arcade Tankstick, and the Xbox 360 wireless receiver with up to four controllers. Until now only the first player worked. Requested by @kokosgate999-ship-it, whose log shows the interfaces.
+  - Works in XInput and in DirectInput mode. The other players join with the first button press, so nothing changes when you play alone.
+  - Every player has own buttons, vibration and light. The button profile is the same for both players.
+  - The trackball of the stick stays with the PS4. A wireless controller that is turned off leaves after 10 seconds.
+  - Checked with simulated devices, not on a console yet. `multi_usb = 0` turns it off.
 - **Low Energy Check Below FW 9.00**: The log tells if the PS4 has what Xbox controllers need by Bluetooth: the commands, the list of the devices that were found, and a chip with Low Energy. It only reads, and changes nothing. These controllers still need a cable there. Addresses are never written.
 
 ## [v1.4.0-beta5] - Pre-release (2027-01-01)

@@ -49,7 +49,8 @@ void translator_init(TranslatorConfig* config);
 
 // Select which controller the motion fusion state belongs to: USB first, then the Switch Pro Controllers over
 // Bluetooth. Returns the one selected before.
-#define USB_MAX_CONTROLLERS 4
+#define USB_MAX_DEVICES     4   // in use at the same time
+#define USB_MAX_CONTROLLERS 8   // their controllers: one device can have several
 #define TRANSLATOR_BT       USB_MAX_CONTROLLERS
 #define TRANSLATOR_DEVICES  (USB_MAX_CONTROLLERS + 4)
 int translator_select(int device);

@@ -15,7 +15,7 @@
 #include "usb_driver.h"
 #include "vpad.h"
 
-#define KBM_PAD_KEY         100         // device key of the virtual pad, the USB controllers use 0..7
+#define KBM_PAD_KEY         100         // device key of the virtual pad, the USB controllers use 0..15
 #define KBM_MAX_INTERFACES  8
 #define KBM_MAX_DEVICES     4
 #define KBM_MAX_FIELDS      40

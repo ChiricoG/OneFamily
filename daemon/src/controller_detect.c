@@ -166,6 +166,50 @@ int controller_detect_by_descriptor(libusb_device* dev, DetectedController* out)
     return found;
 }
 
+int controller_next_player(libusb_device* dev, const DetectedController* previous, DetectedController* out) {
+    struct libusb_config_descriptor* cfg = NULL;
+    const bool hid = previous->type == CONTROLLER_GENERIC_HID;
+    if (!hid && previous->type != CONTROLLER_XBOX360) return 0;
+    if (usbd_get_active_config_descriptor(dev, &cfg) != 0 || !cfg) return 0;
+
+    // The audio and chat interfaces of the Xbox 360 controllers have another protocol
+    const struct libusb_interface_descriptor *first = NULL, *next = NULL;
+    for (int i = 0; i < cfg->bNumInterfaces; i++) {
+        for (int a = 0; a < cfg->interface[i].num_altsetting; a++) {
+            const struct libusb_interface_descriptor* alt = &cfg->interface[i].altsetting[a];
+            if (alt->bInterfaceNumber == previous->interface_num && alt->bAlternateSetting == previous->alt_setting) first = alt;
+        }
+    }
+    memset(out, 0, sizeof(*out));
+    for (int i = 0; first && i < cfg->bNumInterfaces; i++) {
+        for (int a = 0; a < cfg->interface[i].num_altsetting; a++) {
+            const struct libusb_interface_descriptor* alt = &cfg->interface[i].altsetting[a];
+            if (alt->bInterfaceNumber <= previous->interface_num || (next && alt->bInterfaceNumber >= next->bInterfaceNumber)) continue;
+            if (alt->bInterfaceClass != first->bInterfaceClass) continue;
+            if (hid ? alt->bInterfaceProtocol == 1 || (alt->bInterfaceSubClass == 1 && alt->bInterfaceProtocol == 2) // keyboard, mouse
+                    : alt->bInterfaceSubClass != first->bInterfaceSubClass || alt->bInterfaceProtocol != first->bInterfaceProtocol) continue;
+
+            const struct libusb_endpoint_descriptor *in = NULL, *ep_out = NULL;
+            for (int k = alt->bNumEndpoints - 1; k >= 0; k--) {
+                const struct libusb_endpoint_descriptor* ep = &alt->endpoint[k];
+                if ((ep->bmAttributes & EP_XFER_MASK) != EP_XFER_INTERRUPT) continue;
+                if (ep->bEndpointAddress & EP_DIR_IN) in = ep;
+                else ep_out = ep;
+            }
+            if (!in || in->bEndpointAddress == previous->ep_in) continue;
+            next = alt;
+            *out = (DetectedController){
+                .type = previous->type, .vid = previous->vid, .pid = previous->pid, .generic = previous->generic,
+                .interface_num = alt->bInterfaceNumber, .alt_setting = alt->bAlternateSetting, .is_wireless = previous->is_wireless,
+                .ep_in = in->bEndpointAddress, .ep_out = ep_out ? ep_out->bEndpointAddress : 0,
+                .bInterval = in->bInterval, .wMaxPacketSize = in->wMaxPacketSize,
+            };
+        }
+    }
+    usbd_free_config_descriptor(cfg);
+    return next != NULL;
+}
+
 static int detect_dualsense_endpoints(libusb_device* dev, DetectedController* out, int verbose) {
     if (!dev || !out) return 0;
 

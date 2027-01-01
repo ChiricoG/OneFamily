@@ -118,7 +118,7 @@ For Xbox 360, One and Series, Switch Pro, Stadia, DualShock 3, third-party PS4 c
 
 **Good to know**
 - The **Guide / Home** button is the PS button: tap for the home screen, hold for the quick menu.
-- The wireless receiver of the Xbox 360 works with its first controller only.
+- **New:** the wireless receiver of the Xbox 360 works with up to four controllers. The others join with the first button press.
 - **Switch Pro:** the buttons follow their position, so the bottom one is Cross. To follow the letters, change **Settings > Switch Controller Layout**.
 - If a button does the wrong thing, [change it](#change-the-buttons). If a stick moves the wrong way, [fix it](#fix-a-stick).
 
@@ -284,7 +284,7 @@ All of them can be changed on the **Keys** page, also to the side buttons or the
 Just connect the next controller and choose another user or a guest. **At most 4 players**, by USB and Bluetooth in any mix.
 
 - **Which controller is which?** In the Companion App open **Controllers**, choose one and press **Square**: it vibrates.
-- **Two-player arcade boards:** player 2 joins with the first button press.
+- **Two-player arcade boards and sticks:** player 2 joins with the first button press. **New:** also when each player has an own USB interface, like the X-Arcade Tankstick. Its trackball stays with the PS4.
 - **PS2 adapter for two controllers:** hold **Cross for half a second** on each controller to join. More in the details below.
 
 <a id="ps2-adapter-for-two-controllers"></a>
@@ -367,7 +367,7 @@ The other buttons stay as they are: with Cross on the Share button, the Cross bu
 | **Xbox Series X\|S, Xbox One, Elite** | USB | Yes | — | Official and licensed (PowerA, PDP, Razer, Hori, Nacon, GameSir and others) |
 | **Xbox Series X\|S, Xbox One, Elite 2** | Bluetooth | Yes | — | **New.** Firmware 9.00 and later. [Guide](#xbox-controllers-by-bluetooth) |
 | **Xbox One S with its first software** | Bluetooth | Yes, from 9.00 | — | **New.** Also controllers that connect as one. [Guide](#xbox-controllers-by-bluetooth) |
-| **Xbox 360** | USB | Yes | — | Wired, and the wireless receiver (first controller only) |
+| **Xbox 360** | USB | Yes | — | Wired, and the wireless receiver (up to four controllers, **New**) |
 | **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later. Below 9.00: **New**, not confirmed yet. [Guide](#dualsense) |
 | **DualSense Edge** | Bluetooth | Extended mode | Extended mode | **New.** [Guide](#dualsense-edge) |
 | **DualShock 3** | USB | Yes | — | |
@@ -377,7 +377,7 @@ The other buttons stay as they are: with Cross on the Share button, the Cross bu
 | **PC controllers in XInput mode** | USB or 2.4 GHz dongle | Yes | — | 8BitDo, GameSir, EasySMX, Flydigi, Machenike and others |
 | **Generic HID / DirectInput** | USB or 2.4 GHz dongle | Depends on the model | — | Logitech, 8BitDo, ShanWan, Betop, MSI GC300 and most PC gamepads |
 | **Google Stadia** | USB | Yes | — | |
-| **Arcade boards for two players** | USB | — | — | Player 2 joins with the first button press |
+| **Arcade boards and sticks for two players** | USB | — | — | Player 2 joins with the first button press |
 | **PS2 adapter for two controllers** | USB | Yes | — | `0810:0001`. [Guide](#playing-with-more-people) |
 | **Mouse and keyboard** | USB | — | — | **New.** [Guide](#mouse-and-keyboard) |
 

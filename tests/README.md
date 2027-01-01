@@ -44,6 +44,12 @@ On a console, check Share on an Xbox Series controller, and Mute, back and Fn bu
 
 It checks two identical XInput controllers (separate input and rumble), unplugging one of them, a quick replug, a keyboard on the same bus, a two-player arcade encoder, the button and the stick that the Companion App asks for, the `multi_usb = 0` setting, and that a DualShock 4 on the cable is left to the PS4 while its copies are used. On a console, also check the input latency with two controllers and one of them idle, and that Rest Mode still works.
 
+## Several controllers in one USB device
+
+`extra_players.c` runs the same driver with devices where every interface is a controller: the X-Arcade Tankstick in both modes, as in the log of issue #163, and the Xbox 360 wireless receiver. Build it like `multi_usb.c`, which has to be in the same folder. It checks that player 2 joins with a button and not before, that each player has own buttons, vibration and light, that the same buttons on two interfaces are one player, that a controller that waits takes no place from others and no time from player 1, that turning it off or errors on its interface do not touch player 1, and that the device is closed once. The end is random: any device, button, error and unplugging in any order.
+
+On a console, check both modes of a two-player stick: nobody else joins when playing alone, separate players in a local game, the trackball, and unplugging.
+
 ## Mouse and keyboard host tests
 
 `kbm.c` runs the real reader and the real link with the Companion App on a simulated USB bus, with transfers in the background and one after the other. It checks keyboards, gaming mice, combined receivers and keyboards that send every key as a bit; that nothing is opened while the function is off; that the player joins only at the first key or click; pause, "press the key you want", unplugging, errors, a PS4 that does not release the device, and that controllers and headsets with a keyboard interface are never touched.
