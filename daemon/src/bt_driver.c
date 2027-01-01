@@ -1015,14 +1015,18 @@ int bt_driver_slot_of(uint64_t address) {
 // The kernel accepts the DualSense where it compares a controller with Thrustmaster 044F:1000. This happens in five
 // places, and from FW 9.00 to 14.02 the distances between them are the same within 0x10 bytes. They are searched here,
 // outside the kernel, and changed only if all five, each with its product, are where they are expected.
+// On FW 5.05 the distances are a little different (Issue #161). There each comparison with the vendor is followed by a
+// jump to the one with the product: five of them in a row, near the usual distances, are the same five places. On 9.00
+// this finds the places of the table and no others.
 //
-// From 9.00 on, the search reads the part of the code where the places have always been. Below 9.00 nobody has seen
-// them, so all the code is searched, and an early version made a console with 5.05 stop for a reason never found
+// From 9.00 on, the search reads the part of the code where the places have always been. Below 9.00 they can be
+// anywhere, so all the code is searched, and an early version made a console with 5.05 stop for a reason never found
 // (Issue #28). There the kernel is read with its own copyout(), which returns an error when an address cannot be read.
 // The place of copyout is the one published in the Scene Collective PS4 Payload SDK for each firmware.
 #define SEARCH_CHUNK    BTHID_CHUNK
 #define SEARCH_OVERLAP  0x40
 #define SEARCH_SLACK    0x40
+#define SEARCH_JUMP_SLACK 0x400 // with the jump as a proof. On 5.05 the largest difference is 0x10B
 #define SEARCH_MAX_TEXT 0x1800000u
 
 // State for the log and the Companion App
@@ -1256,6 +1260,45 @@ static int search_group(const struct SearchHits *vids, const struct SearchHits *
     return groups;
 }
 
+// Where the jump after a comparison with the vendor goes, this product must be compared. 0 = something else
+static uint32_t search_jump(uint32_t vid, uint32_t product) {
+    const uint8_t *c = search_read(vid + 4, 6);
+    if (!c) return 0;
+    int64_t target;
+    if (c[0] == 0x74) target = (int64_t)vid + 6 + (int8_t)c[1];                               // je, 8 bits
+    else if (c[0] == 0x0F && c[1] == 0x84) target = (int64_t)vid + 10 + (int32_t)code_u32(c + 2); // je, 32 bits
+    else return 0;
+    if (target < (int64_t)s_search_start + 4 || target > (int64_t)s_search_end) return 0;
+    c = search_read((uint32_t)target - 4, 0x20); // from before the target: aob_is_cmp_imm() looks back
+    for (uint32_t i = 5; c && i + 4 <= 0x20; ++i) {
+        if (code_u32(c + i) == product && aob_is_cmp_imm(c + i)) return (uint32_t)target - 4 + i;
+    }
+    return 0;
+}
+
+// As search_group(), with the jumps
+static int search_jump_group(const struct SearchHits *vids, uint32_t product, uint32_t places[10]) {
+    uint32_t found[10];
+    int groups = 0, size = 0; // size: how many of the five are in "found"
+    for (uint32_t a = 0; a < vids->count; ++a) {
+        uint32_t pid = search_jump(vids->at[a], product);
+        if (!pid) continue;
+        if (size == 5) { // only the last five
+            memmove(found, found + 2, 8 * sizeof(found[0]));
+            size = 4;
+        }
+        found[2 * size] = vids->at[a];
+        found[2 * size + 1] = pid;
+        if (++size < 5) continue;
+        bool near = true;
+        for (int i = 1; i < 5; ++i) near &= search_distance(found[2 * i] - found[0], s_known_vid_steps[i]) <= SEARCH_JUMP_SLACK;
+        if (!near) continue;
+        ++groups;
+        memcpy(places, found, sizeof(found));
+    }
+    return groups;
+}
+
 // Reads all the code once. False = a part could not be read
 static bool search_scan(struct SearchHits *lists, uint32_t count) {
     static uint8_t block[SEARCH_OVERLAP + SEARCH_CHUNK];
@@ -1291,9 +1334,9 @@ static bool search_scan(struct SearchHits *lists, uint32_t count) {
 }
 
 static int search_allowlist(void) {
-    static uint32_t thrustmaster[64], products[4096], sony[512], dualsense[64], dualshock[64];
-    struct SearchHits lists[] = { { 0x044F, 0, 64, thrustmaster }, { 0x1000, 0, 4096, products }, { 0x054C, 0, 512, sony },
-                                  { 0x0CE6, 0, 64, dualsense }, { 0x05C4, 0, 64, dualshock } };
+    static uint32_t thrustmaster[64], products[4096], sony[1024], dualsense[64], dualshock[8];
+    struct SearchHits lists[] = { { 0x044F, 0, 64, thrustmaster }, { 0x1000, 0, 4096, products }, { 0x054C, 0, 1024, sony },
+                                  { 0x0CE6, 0, 64, dualsense }, { 0x05C4, 0, 8, dualshock } };
     const uint32_t kinds = sizeof(lists) / sizeof(lists[0]);
     search_scan(lists, kinds);
     daemon_log(LOG_LEVEL_INFO, "DualSense search: 0x%06X-0x%06X, compared with 044F: %u, 1000: %u, 054C: %u, 0CE6: %u, 05C4: %u",
@@ -1302,16 +1345,21 @@ static int search_allowlist(void) {
     for (uint32_t i = 0; i < kinds; ++i) {
         if (lists[i].count <= lists[i].size) continue;
         lists[i].count = lists[i].size;
-        complete = false;
+        if (i != 4) complete = false; // the DualShock 4 is only for the log: real kernels have about 160 (Issues #160, #161)
     }
 
     // Already changed if OneFamily was started again without a restart of the console (Issues #131, #147)
     uint32_t changed[10];
     int groups = search_group(&lists[0], &lists[1], s_search_places);
     int patched = groups ? 0 : search_group(&lists[2], &lists[3], changed);
+    bool jumps = groups + patched == 0;
+    if (jumps) {
+        groups = search_jump_group(&lists[0], 0x1000, s_search_places);
+        patched = groups ? 0 : search_jump_group(&lists[2], 0x0CE6, changed);
+    }
     if (patched) memcpy(s_search_places, changed, sizeof(changed));
     if (complete && groups + patched == 1) {
-        daemon_log(LOG_LEVEL_INFO, "DualSense search: the five places were found%s", patched ? ", already changed" : "");
+        daemon_log(LOG_LEVEL_INFO, "DualSense search: the five places were found%s%s", jumps ? " by their jumps" : "", patched ? ", already changed" : "");
         for (int i = 0; i < 5; ++i) {
             daemon_log(LOG_LEVEL_INFO, "  Pair[%d]: VID=0x%06X (+0x%X), PID=0x%06X (+0x%X)", i, s_search_places[2 * i],
                        s_search_places[2 * i] - s_search_places[0], s_search_places[2 * i + 1],
@@ -1443,6 +1491,7 @@ static void search_guard_done(void) {
     write_marker(SEARCH_PROVEN_FILE, search_tag(s_current_fw_bcd));
     daemon_sys_unlink(SEARCH_PENDING_FILE);
     daemon_sys_unlink(SEARCH_RETRY_FILE);
+    daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // a console turned off right after this is not a crash of the search
 }
 
 static void search_guard_poll(uint64_t now_us) {

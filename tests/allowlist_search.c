@@ -123,6 +123,8 @@ static void fresh(uint32_t fw) {
     segment(1, 1, 5, 0xFFFFFFFF82200000ULL, TEXT);
     segment(2, 1, 6, 0xFFFFFFFF82200000ULL + 0xC00000, 0x1000000);
     for (uint32_t at = 0x8000; at + 0x8000 < TEXT; at += 0x2B35) cmp(at, 0x1000); // page sizes are everywhere
+    // As many other comparisons as on real kernels: 157 and 277 on 9.00, 166 and 318 on 5.05 (Issues #160, #161)
+    for (int i = 0; i < 166; ++i) { cmp(0x4E1000 + i * 0x8C5, 0x05C4); cmp(0x4E1040 + i * 0x8C5, 0x054C); cmp(0x4E1080 + i * 0x8C5, 0x054C); }
     cmp(0x59C869, 0x044F); cmp(0x59C8C0, 0x1000);                                  // the isolated one of FW 12.00 and later
     if (copyout_offset(fw)) memcpy(kernel + copyout_offset(fw), "\x55\x48\x89\xE5\x65\x48\x8B\x04\x25\x20\x00\x00\x00", 13);
     s_current_fw_bcd = fw; entry_rc = register_rc = 0; bad_block = 0; crash = false; readonly_disk = false;
@@ -139,6 +141,21 @@ static void group(uint32_t base, int shift, int products) { // next to the compa
     }
     // The sixth place, which saves the keys of Low Energy controllers (seen on 9.00): the search must not take it
     if (base + 0xCD92 + 0x100 < TEXT) { cmp(base + 0xCD92, 0x044F); cmp(base + 0xCD92 + 0xB, 0x06F8); cmp(base + 0xCD92 + 0x58, 0x1000); }
+}
+// FW 5.05 (Issue #161): other distances, and jumps from the vendor to the product
+static void jump(uint32_t vid, uint32_t to) {
+    if (to < 0x80) { kernel[vid + 4] = 0x74; kernel[vid + 5] = (uint8_t)(to - 6); }
+    else { kernel[vid + 4] = 0x0F; kernel[vid + 5] = 0x84; put32(vid + 6, to - 10); }
+}
+static void group_505(uint32_t base) {
+    static const uint32_t vid[5] = { 0, 0x82F, 0x4728, 0x4AEF, 0x4B70 }, to[5] = { 0x5A, 0x2E, 0xB5B, 0x4E4, 0x52C }, pid[5] = { 9, 7, 5, 1, 9 };
+    memset(kernel + base - 0x40, 0x90, 0x5700);
+    for (int i = 0; i < 5; ++i) {
+        want[2 * i] = base + vid[i]; want[2 * i + 1] = want[2 * i] + to[i] + pid[i];
+        cmp(want[2 * i], 0x044F); jump(want[2 * i], to[i]); cmp(want[2 * i] + 0x10, 0x06F8);
+        if (pid[i] == 1) { kernel[want[2 * i + 1] - 1] = 0x3D; put32(want[2 * i + 1], 0x1000); } else cmp(want[2 * i + 1], 0x1000);
+    }
+    if (base + 0x1D4E7 + 0x100 < TEXT) { cmp(base + 0x1D4E7, 0x044F); jump(base + 0x1D4E7, 0x2A); cmp(base + 0x1D4E7 + 0x31, 0x1000); }
 }
 // The code that sets the largest report of a connection, laid out as on 9.00 with registers and a field of its own
 static void store(uint32_t at, uint32_t field, uint32_t value) { kernel[at] = 0x41; kernel[at + 1] = 0xC7; kernel[at + 2] = 0x86; put32(at + 3, field); put32(at + 7, value); }
@@ -213,6 +230,19 @@ int main(void) {
     fresh(0x672); group(0x4A0000, 0, 5); accepted(); assert(!s_ext_limit && ext_state() == 3);
     fresh(0x672); group(TEXT - 0x56C0, 0, 5); limit(0x1574); accepted(); assert(s_ext_limit);
     fresh(0x1001); group(0x5A0000, 0, 5); accepted(); assert(!s_ext_limit && ext_state() == 0 && !has("78-byte")); // not needed from 9.00 on
+
+    // FW 5.05: the distances are others, the jumps tell which product belongs to each vendor
+    fresh(0x505); group_505(0x5A0937); accepted(); assert(has("by their jumps")); wait30();
+    assert(boot() == 0 && has("by their jumps, already changed") && !memcmp(s_search_places, want, sizeof want));
+    for (unsigned f = 0; f < sizeof old / sizeof *old; ++f) { fresh(old[f]); group_505(0x4A0000 + f * 0x51237); accepted(); }
+    fresh(0x1001); group_505(0x5A0937); accepted();
+    for (int i = 0; i < 5; ++i) { // one of them is something else
+        fresh(0x505); group_505(0x5A0937); kernel[want[2 * i] + (i < 2 ? 4 : 5)] ^= 1; refused(SEARCH_MISSING);
+        fresh(0x505); group_505(0x5A0937); put32(want[2 * i + 1], 0x1001); refused(SEARCH_MISSING);
+        fresh(0x505); group_505(0x5A0937); jump(want[2 * i], i < 2 ? 0x7000000 : 0xF0000000); refused(SEARCH_MISSING); // out of the code
+    }
+    fresh(0x505); group_505(0x5A0000); group_505(0x6A0000); refused(SEARCH_MISSING); assert(has("more than one group"));
+    fresh(0x505); group_505(0x5A0937); cmp(want[4] - 0x900, 0x044F); jump(want[4] - 0x900, 0x20); cmp(want[4] - 0x900 + 0x26, 0x1000); refused(SEARCH_MISSING);
 
     // Started again without a restart: the places already hold the DualSense, beside the other comparisons with Sony
     fresh(0x505); group(0x5A5E56, 0x10, 5); accepted(); wait30();

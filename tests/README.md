@@ -122,7 +122,7 @@ Build it like `bthid_context.c`, with `-fno-sanitize=alignment`, `daemon/src/tra
 
 ## Search of the DualSense places host test
 
-`allowlist_search.c` checks the search on firmwares without a table: it finds the places of every table on an example kernel, also below 9.00 and across two blocks, and changes nothing when one is missing, in doubt, or when the kernel is not recognized. It also checks which kernels allow Extended mode below 9.00, the crash guard, rest mode and a start without a restart of the console. Build it like `bthid_context.c`, with `daemon/src/translator.c`. It cannot tell if a kernel below 9.00 has these places.
+`allowlist_search.c` checks the search on firmwares without a table: it finds the places of every table on an example kernel, also below 9.00 and across two blocks, and changes nothing when one is missing, in doubt, or when the kernel is not recognized. The example kernel has as many other comparisons as the real ones (Issues #160, #161), and the layout of FW 5.05 is found by its jumps. It also checks which kernels allow Extended mode below 9.00, the crash guard, rest mode and a start without a restart of the console. Build it like `bthid_context.c`, with `daemon/src/translator.c`. It cannot tell if a kernel below 9.00 has these places.
 
 ## Settings host tests
 

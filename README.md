@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.4.0--beta4-blueviolet?style=for-the-badge" alt="Version v1.4.0-beta4"/>
+  <img src="https://img.shields.io/badge/Version-v1.4.0--beta5-blueviolet?style=for-the-badge" alt="Version v1.4.0-beta5"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -60,7 +60,7 @@
 | <img src="assets/screenshots/10_controllers.jpg" alt="List of the connected controllers"/> | <img src="assets/screenshots/06_buttons.jpg" alt="Buttons of an Xbox controller"/> |
 
 > [!NOTE]
-> **This is v1.4.0-beta4, a test version.** The functions marked **New** are complete, but most of them were checked only with simulated controllers, not on a real PS4. If one does not work, please open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App. The latest stable version is on the [Releases](../../releases/latest) page.
+> **This is v1.4.0-beta5, a test version.** The functions marked **New** are complete, but most of them were checked only with simulated controllers, not on a real PS4. If one does not work, please open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App. The latest stable version is on the [Releases](../../releases/latest) page.
 
 ---
 
@@ -469,7 +469,7 @@ OneFamily has a fix for each of the two causes. Both are on by default from firm
 
 **Right after pairing:** confirmed on firmware 9.00, 12.50 and 14.02.
 
-**When it reconnects:** this happens mostly with the newer model, CFI-ZCT2W (the number is on the back of the controller). OneFamily changes the moment in which the PS4 takes control of the connection. Confirmed on 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152)). In a test on 12.50 the controller then reconnected 20 times out of 20, before 10 out of 24 ([#120](https://github.com/ChiricoG/OneFamily/issues/120)). Buttons can pause for about half a second right after it connects.
+**When it reconnects:** this happens mostly with the newer model, CFI-ZCT2W (the number is on the back of the controller). OneFamily changes the moment in which the PS4 takes control of the connection. Confirmed on 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152)) and on 12.50 ([#120](https://github.com/ChiricoG/OneFamily/issues/120)), where it reconnected 20 times out of 20 in a test, before 10 out of 24. Buttons can pause for about half a second right after it connects.
 
 - **On the other firmwares** nobody has tried them yet. They change the Bluetooth code of the kernel in memory: if the PS4 stops, turn it on again. OneFamily starts once without the fix. After a second time in a row it stays off with that version. Please open an issue with the [report](#reporting-bugs).
 - **To turn them off:** `dualsense_pairing_fix = 0` and `dualsense_reconnect_fix = 0` in `/data/onefamily/onefamily.ini`.
@@ -493,6 +493,8 @@ If it stays in Safe Mode on firmware 9.00 or later, please open an issue with th
 
 - **Found:** pair the DualSense in the PS4 Bluetooth settings. Buttons, sticks and triggers should work. If OneFamily also recognises the code that allows larger messages, it tries Extended mode, with vibration and motion sensors. Otherwise the controller stays in Safe Mode.
 - **Not found:** nothing is changed, and the DualSense cannot be used. Other controllers work by USB. The Diagnostics page of the Companion App says it.
+
+On 5.05 the search of v1.4.0-beta4 stopped too early. A report from a console shows that the code is there ([#161](https://github.com/ChiricoG/OneFamily/issues/161)), and v1.4.0-beta5 looks for it in the right way. Nobody has used a DualSense there yet.
 
 The PS4 may stop, as it did with an early version on 5.05, so **do not start OneFamily while a game is open**. If it stops, turn it on again: OneFamily starts without Bluetooth, and tries once more at the next restart. After a second time it stays off. If it stops within 30 seconds after the DualSense connects, OneFamily uses Safe Mode from the next start. To try Extended mode again, choose **Safe Mode** and then **Extended** in its settings. To turn the search off yourself, add `dualsense_search = 0` to `/data/onefamily/onefamily.ini`.
 
@@ -613,6 +615,7 @@ Donations are optional and go to the maintainer, [ChiricoG](https://github.com/C
 - **[GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK)** (MIT): used by the game audio plugin.
 - **[ItsJokerZz](https://github.com/ItsJokerZz)**: cause and first fix of the freeze under nexHEN.
 - **[IceBorz](https://github.com/IceBorz)** and **[olvlid007](https://github.com/olvlid007)**: many console tests of the DualSense connection.
+- **[ilkekaratas](https://github.com/ilkekaratas)**: analysis of the DualSense search on firmware 5.05.
 - **[z330](https://github.com/z330)** (AnyzBluetooth): results of the DualSense in Extended mode on a console with firmware 10.01.
 - **AnyPad-PS4** (Vld439 / elmonomalvad0): basis of the generic HID support.
 - **[Lucide](https://lucide.dev)**: icons of the Companion App.

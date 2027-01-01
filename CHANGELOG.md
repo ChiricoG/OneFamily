@@ -4,6 +4,23 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
+## [v1.4.0-beta5] - Pre-release (2027-01-01)
+
+> The DualSense works by Bluetooth again on the firmwares where the v1.4.0 betas refused it, for example 12.00 and 13.04, and it can now be found on 5.05.
+>
+> This is a beta. The correction was checked with the code of a real kernel (FW 9.00) and the numbers of a report from 5.05. It still needs a test on a console.
+
+### Fixed
+- **DualSense Refused on Many Firmwares ([#160](https://github.com/ChiricoG/OneFamily/issues/160), [#161](https://github.com/ChiricoG/OneFamily/issues/161))**: From v1.4.0-beta1 to beta4 the DualSense could not be used by Bluetooth on every firmware without known addresses: all except 9.00, 11.00, 12.50, 13.02, 13.50, 13.52, 14.00 and 14.02. The stable versions did not have this problem.
+  - **Cause**: OneFamily gave up when the kernel compares a controller with the DualShock 4 more than 64 times. Real kernels do it about 160 times. That list was only for the log, so it no longer counts.
+  - **Why the tests missed it**: The example kernel had only a few of these comparisons. Now it has as many as the real ones, and the old code fails there.
+  - Reports by @chianbe20droid (13.04) and @ilkekaratas (5.05).
+- **DualSense on Firmware 5.05 ([#161](https://github.com/ChiricoG/OneFamily/issues/161))**: The five places that accept the DualSense are there, at slightly different distances. OneFamily now also follows the jump from the vendor to the product in the code, and accepts only five places in a row near the usual distances. In the kernel of 9.00 this finds exactly the known places. Analysis and solution by @ilkekaratas.
+- **Search After a Crash**: When the search only reads the kernel and changes nothing, its crash guard is now removed from the disk at once. A console turned off right after the start could look like a crash.
+
+### Confirmed
+- **DualSense Reconnection on FW 12.50 ([#120](https://github.com/ChiricoG/OneFamily/issues/120))**: @ezecernadas confirmed it with v1.3.2, with a CFI-ZCT2W and an original DualShock 4 at the same time.
+
 ## [v1.4.0-beta4] - Pre-release (2026-12-31)
 
 > The Companion App speaks seven languages, Game Audio is no longer limited to FW 9.00, the two DualSense fixes are on by default from FW 9.00 on, and Extended mode can also be tried below 9.00.
