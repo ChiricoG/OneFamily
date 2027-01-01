@@ -135,6 +135,15 @@ static int load_usbd(void) {
     return 0;
 }
 
+void usb_driver_pair_api(UsbPairApi *api) {
+    *api = (UsbPairApi){
+        .list = p_sceUsbdGetDeviceList, .free_list = p_sceUsbdFreeDeviceList, .descriptor = p_sceUsbdGetDeviceDescriptor,
+        .open = p_sceUsbdOpen, .close = p_sceUsbdClose, .detach = p_sceUsbdDetachKernelDriver,
+        .claim = p_sceUsbdClaimInterface, .release = p_sceUsbdReleaseInterface,
+        .interrupt = p_sceUsbdInterruptTransfer, .control = p_sceUsbdControlTransfer,
+    };
+}
+
 // One virtual pad fed by a USB controller. Two-port adapters use two of them.
 typedef struct {
     int slot;

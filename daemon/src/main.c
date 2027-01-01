@@ -7,6 +7,7 @@
 #include "ble_search.h"
 #include "vpad.h"
 #include "usb_driver.h"
+#include "usb_pair.h"
 #include "bt_driver.h"
 #include "kbm.h"
 #include "config.h"
@@ -148,6 +149,9 @@ int main(int argc, char *argv[]) {
         bt_driver_poll_step();
         ble_search_poll(daemon_sys_time_us());
 
+        // DualSense on the cable: wait for PS to pair it
+        usb_pair_poll_step();
+
         // Poll virtual DS4 rumble from OS/games
         vpad_poll_rumble();
 
@@ -206,6 +210,7 @@ int main(int argc, char *argv[]) {
 
     daemon_log(LOG_LEVEL_INFO, "Shutting down OneFamily Daemon...");
     ble_search_shutdown();
+    usb_pair_shutdown();
     bt_driver_shutdown();
     kbm_shutdown();
     usb_driver_shutdown();

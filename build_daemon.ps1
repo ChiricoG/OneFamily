@@ -35,6 +35,7 @@ $srcFiles = @(
     "$DAEMON_DIR/src/main.c",
     "$DAEMON_DIR/src/vpad.c",
     "$DAEMON_DIR/src/usb_driver.c",
+    "$DAEMON_DIR/src/usb_pair.c",
     "$DAEMON_DIR/src/config.c",
     "$DAEMON_DIR/src/log.c",
     "$DAEMON_DIR/src/controller_detect.c",

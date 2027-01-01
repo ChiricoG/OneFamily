@@ -4617,6 +4617,15 @@ bool bt_driver_is_connected(void) {
     return bt_driver_connected_count() > 0;
 }
 
+uint32_t bt_driver_firmware(void) {
+    return s_current_fw_bcd;
+}
+
+bool bt_driver_address_connected(uint64_t address) {
+    const BtDevice *dev = bt_dev_find(address);
+    return dev && dev->connected;
+}
+
 int bt_driver_connected_count(void) {
     int count = 0;
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {

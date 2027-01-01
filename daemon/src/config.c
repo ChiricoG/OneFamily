@@ -54,6 +54,7 @@ void daemon_config_init_defaults(DaemonConfig *cfg) {
     cfg->dualsense_search = 1;
     cfg->more_bluetooth = 0;
     cfg->dualsense_edge = 0;
+    cfg->dualsense_usb_pair = 1;
 }
 
 void config_init_defaults(PluginConfig *cfg) {
@@ -279,6 +280,8 @@ void daemon_config_load(DaemonConfig *cfg) {
             } else if (str_case_eq(key, "more_bluetooth")) {
                 int more = parse_int(val, 0);
                 cfg->more_bluetooth = (more >= 1 && more <= 4) ? more : 0;
+            } else if (str_case_eq(key, "dualsense_usb_pair")) {
+                cfg->dualsense_usb_pair = parse_int(val, 1) ? 1 : 0;
             }
         }
 

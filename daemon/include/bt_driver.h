@@ -46,6 +46,16 @@ bool bt_driver_is_supported(void);
 bool bt_driver_is_connected(void);
 
 /**
+ * Firmware of this console, for example 0x0900. Valid after bt_driver_init.
+ */
+uint32_t bt_driver_firmware(void);
+
+/**
+ * Check if the DualSense with this Bluetooth address is connected.
+ */
+bool bt_driver_address_connected(uint64_t address);
+
+/**
  * Number of DualSense controllers currently connected over Bluetooth.
  */
 int bt_driver_connected_count(void);

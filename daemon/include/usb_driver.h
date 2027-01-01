@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include "controller_detect.h"
 #include "ds4.h"
+#include "usb_pair.h"
 
 typedef struct {
     bool connected;
@@ -36,5 +37,7 @@ void usb_driver_reload_remap(void);
 void usb_driver_load_remap_for_bt(void);
 // pid 0 = the model is not known (Safe mode)
 void usb_driver_apply_bt_remap(OrbisPadData* ds4, uint16_t vid, uint16_t pid);
+// Functions of libSceUsbd for usb_pair.c, all NULL before usb_driver_init
+void usb_driver_pair_api(UsbPairApi *api);
 
 #endif // DAEMON_USB_DRIVER_H

@@ -103,6 +103,8 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 `reconnect_fix.c` checks the reconnection fix of Issue #120 in the same way: only the padding between functions and four places change, everything comes back, any other code is refused, and the crash guard stays until a DualSense has worked. It also checks the comparison below 9.00, which changes nothing. Run it also with `-`, `p`, `c`, `po`, `cr`, `crx`, `r`, `b` and `bx`: the files left on the disk by the last start. It does not run the new code. Build it like `pairing_test.c`.
 
+`usb_pair.c` checks the DualSense on the cable: without PS only the Bluetooth of a controller from another console is turned off, one press pairs it and turns it on, a controller in use over Bluetooth is left alone, and the kernel change is refused on any other code and comes back. The controller and the registration in the kernel are simulated. Build it like `pairing_test.c`, without `translator.c`.
+
 `vpad_connection.c` checks the virtual pads next to other controllers (Issues #152 and #157): `scePadSetConnection` is used only for a lone pad. It includes `daemon/src/vpad.c` and needs no other file.
 
 ## Bluetooth Low Energy controllers host test (Issue #154)
