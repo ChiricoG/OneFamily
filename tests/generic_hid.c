@@ -107,6 +107,14 @@ static void test_axes(void) {
         o = report((uint8_t[]){ 128, 128, 200, 128, 128, 0 }, 6); assert(o.rightStick.x == 128 && o.analogButtons.l2 == 200 && o.buttons == DS4_BUTTON_L2);
     }
     ini = "rx = ry\nry = rx\n"; generic_hid_reload(0x1111, 0x3333); assert(IS(report((uint8_t[]){ 128, 128, 0, 255, 128, 0 }, 6), 128, 128, 128, 255)); ini = NULL;
+    // No right stick, Accelerator and Brake are the triggers. "none" stays, also next to the right stick of the shipped profile,
+    // and the last line for an axis counts
+    static const uint8_t no_right[] = { 0x05,0x01, 0x09,0x05, 0xA1,0x01, 0x15,0x00, 0x26,0xFF,0x00, 0x75,0x08, 0x95,0x02, 0x09,0x30, 0x09,0x31, 0x81,0x02,
+        0x05,0x02, 0x09,0xC4, 0x09,0xC5, 0x81,0x02, 0x05,0x09, 0x19,0x01, 0x29,0x08, 0x25,0x01, 0x75,0x01, 0x95,0x08, 0x81,0x02, 0xC0 };
+    ini = "rx = z\nry = rz\nr2 = none\n"; assert(setup(0x1111, 0x4444, no_right, sizeof no_right));
+    OrbisPadData one = report((uint8_t[]){ 128, 128, 255, 200, 0 }, 5); assert(!one.analogButtons.r2 && one.analogButtons.l2 == 200);
+    ini = "r2 = rz\nrx = z\nrx = none\nl2 = accel\n"; generic_hid_reload(0x1111, 0x4444);
+    one = report((uint8_t[]){ 128, 128, 255, 200, 0 }, 5); assert(one.analogButtons.l2 == 255 && one.analogButtons.r2 == 255);
     // The triggers of this one are Accelerator and Brake
     assert(setup(0x1111, 0x2222, android_pad, sizeof android_pad)); ANDROID(0, 0, 128, 200, 7);
     uint8_t raw[APP_LINK_AXES]; assert(generic_hid_axes(raw) == 0x327 && raw[9] == 200 && raw[8] == 7 && raw[0] == 128);

@@ -88,7 +88,7 @@ static int parse_int(const char *str, int default_val) {
     int has_digits = 0;
     while (*str >= '0' && *str <= '9') {
         has_digits = 1;
-        val = val * 10 + (*str - '0');
+        if (val < 1000000) val = val * 10 + (*str - '0'); // no setting is that large
         str++;
     }
     return has_digits ? (val * sign) : default_val;

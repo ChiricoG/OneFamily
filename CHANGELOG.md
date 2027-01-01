@@ -6,6 +6,11 @@ All notable changes to the OneFamily project are documented in this file.
 
 ### Fixed
 - **Switch Controllers by Bluetooth on FW 5.05**: The code that lets the PS4 accept a Switch Pro Controller or Joy-Con is there, but one comparison is written in another way, so OneFamily did not recognise it. Found in the report of @ilkekaratas ([#161](https://github.com/ChiricoG/OneFamily/issues/161)) and checked with the code in it. Nobody has tried it on a console yet, and it needs a firmware where the DualSense works by Bluetooth.
+- **Generic USB Controllers**: Three cases where a profile file edited by hand did something else than what the Companion App shows:
+  - A trigger turned off with `none` could come back on a controller without a right stick.
+  - `none` after the name of an axis that the controller does not have was ignored for the right stick.
+  - The D-pad (`hat`) was accepted as a trigger. Now the line is ignored.
+- **Settings File**: A number with too many digits is now limited like the other values that are too large.
 
 ### Added
 - **Low Energy Check Below FW 9.00**: The log tells if the PS4 has what Xbox controllers need by Bluetooth: the commands, the list of the devices that were found, and a chip with Low Energy. It only reads, and changes nothing. These controllers still need a cable there. Addresses are never written.

@@ -30,6 +30,8 @@ int main(void) {
     ini = "[DualSense]\ndualsense_game_audio = 1\n[Advanced]\ndualsense_pairing_fix = 0\ndualsense_reconnect_fix = 0\n"; DaemonConfig o; daemon_config_load(&o);
     assert(o.dualsense_game_audio == 1 && o.dualsense_pairing_fix == 0 && o.dualsense_reconnect_fix == 0); g_config = c;
 
+    ini = "stick_deadzone = 99999999999999999999\nback_button_action = -99999999999\n"; daemon_config_load(&old); assert(old.stick_deadzone == 127); g_config = c; // no overflow
+
     // The app is rewriting the file: nothing changes, Safe Mode stays on
     ini = ""; daemon_config_check_reload(&c);
     assert(c.dualsense_bt_mode == 0 && g_config.dualsense_bt_mode == 0 && refreshed == 0);

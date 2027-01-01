@@ -477,12 +477,16 @@ static int parse_ini_line(GenericHidContext *g, char *line) {
     // 3. role = axis_source (e.g. lx = x, l2 = rx)
     for (size_t i = 0; i < ROLE_N; i++) {
         if (!iequals(key, k_roles[i])) continue;
-        if (iequals(val, "none")) { g->role[i] = AX_NONE; return 1; }
-        for (size_t a = 0; a < AX_N; a++) {
+        if (iequals(val, "none")) {
+            g->role[i] = AX_NONE;
+            g->roles_missing &= ~(1u << i);
+            return 1;
+        }
+        for (size_t a = 0; a < AX_HAT; a++) { // the D-pad cannot be a stick
             if (!iequals(val, k_axes[a])) continue;
             // The shipped profiles are not always right: an axis that the controller does not have
             // would leave the trigger at 0, keep the one found in the descriptor
-            if (s_configured ? (a < AX_HAT && g->axis[a].present) : (i >= ROLE_L2 || is_plain_axis((int)a))) {
+            if (s_configured ? g->axis[a].present : (i >= ROLE_L2 || is_plain_axis((int)a))) {
                 g->role[i] = (uint8_t)a;
                 g->roles_missing &= ~(1u << i);
             } else {
@@ -743,7 +747,7 @@ static void load_mapping(uint16_t vid, uint16_t pid) {
         s_ctx.role[ROLE_RX] = given[ROLE_RX];
         s_ctx.role[ROLE_RY] = given[ROLE_RY];
         for (int i = ROLE_L2; i <= ROLE_R2; i++) {
-            if (s_ctx.role[i] == given[ROLE_RX] || s_ctx.role[i] == given[ROLE_RY]) s_ctx.role[i] = given[i];
+            if (s_ctx.role[i] != AX_NONE && (s_ctx.role[i] == given[ROLE_RX] || s_ctx.role[i] == given[ROLE_RY])) s_ctx.role[i] = given[i];
         }
     }
 
