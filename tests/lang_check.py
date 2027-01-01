@@ -24,7 +24,7 @@ Start|Select|Create|Options|Share|View|Menu|Guide|Minus|Plus|Home|Capture|Esc|En
 OK|NOTE|PROBLEM|none|hidden|User |Checks|Crash guards|OneFamily report|exit|There is no log.|address |GoldHEN |Accept|Location:|location:|-pre|
 OneFamily Companion is up to date (|New update available: |Downloading | PKG...|
 Package downloaded to /data/pkg/onefamily_companion.pkg!|[... | KB left out ...]|===|{}|invert |button%u|Older|0x31, 78 bytes|0x01, 10 bytes|
-no input for|Pairing fix: the console stopped|Pairing fix|no reports in Extended mode|does not take 78-byte reports|code for 78-byte reports was not|
+no input for|USB pairing: the console stopped|USB pairing|Pairing fix: the console stopped|Pairing fix|no reports in Extended mode|does not take 78-byte reports|code for 78-byte reports was not|
 stopped right after the first try|EP_IN error|
 interrupt transfer returned|15s cooldown|0 buttons and 0 axes|report descriptor|recognized but|detached during|no virtual pad slot|libSceUsbd|
 initialize USB|Bluetooth search: OneFamily or|Bluetooth search|DualSense Edge:|allowlist patch failed|DualSense search|is off after a crash|

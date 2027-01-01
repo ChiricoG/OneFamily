@@ -4,6 +4,12 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
+## [v1.4.0-beta7] - Pre-release (2027-01-01)
+
+> Pair a DualSense with its cable, and Extended mode on firmware 5.05.
+>
+> This is a beta. Pairing by cable was tested on a console with firmware 12.50 in its first form. Everything else new was checked with simulated controllers only.
+
 ### Fixed
 - **Extended Mode on FW 5.05 ([#161](https://github.com/ChiricoG/OneFamily/issues/161))**: The kernel of 5.05 allows the reports of Extended mode too, but chooses their size in a register, so OneFamily did not recognise the code and used Safe Mode. Found by @ilkekaratas. Nobody has tried Extended mode there yet, and the crash guard is the same as before.
 

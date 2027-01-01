@@ -21,7 +21,7 @@ No Diagnostics page in your version? Attach /data/onefamily/onefamily.log
 If applicable, add screenshots to help explain your problem.
 
 **Versions:**
-- OneFamily: [e.g. 1.4.0-beta6, shown in the Info page of the Companion App]
+- OneFamily: [e.g. 1.4.0-beta7, shown in the Info page of the Companion App]
 - PS4 firmware: [e.g. 9.00, 11.00]
 - GoldHEN: [e.g. 2.4b18.10. Older versions cannot start OneFamily by themselves]
 

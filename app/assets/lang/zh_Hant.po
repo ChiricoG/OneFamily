@@ -2359,9 +2359,6 @@ msgstr "這裡檢查沒有接線的 DualSense。"
 msgid "%d connected, Safe Mode"
 msgstr "已連接 %d 個，安全模式"
 
-msgid "After pairing this is a known problem. Its fix is only for firmware 9.00 and later. Please create a report."
-msgstr "配對後出現這種情況是已知問題。修正只適用於韌體 9.00 和更新版本。請建立報告。"
-
 msgid "Take the line dualsense_pairing_fix out of onefamily.ini, then restart the PS4."
 msgstr "請從 onefamily.ini 刪除 dualsense_pairing_fix 那一行，然後重新啟動 PS4。"
 
@@ -2832,3 +2829,36 @@ msgstr "關閉：PS4 在上次嘗試擴充模式後當機。"
 
 msgid "the PS4 stopped after the last try of Extended mode. The DualSense uses Safe Mode."
 msgstr "PS4 在上次嘗試擴充模式後當機。DualSense 使用安全模式。"
+
+msgid "Pair DualSense by Cable"
+msgstr "用連接線配對 DualSense"
+
+msgid "Connect the cable and press PS. One from another console has its Bluetooth off until then."
+msgstr "接上連接線並按 PS 鍵。如果來自其他主機，在那之前它的藍牙會保持關閉。"
+
+msgid "Turn it on to pair a DualSense with its cable. Now the cable only charges it."
+msgstr "開啟後可用連接線配對 DualSense。現在連接線只能充電。"
+
+msgid "Connect its cable to the PS4 and press PS. Or, in the PS4: Settings > Devices > Bluetooth Devices."
+msgstr "把它的連接線接到 PS4，然後按 PS 鍵。或在 PS4 上：設定 > 周邊機器 > Bluetooth周邊機器。"
+
+msgid "the PS4 stopped with the pairing by cable, so it is off."
+msgstr "PS4 在使用連接線配對時當機，所以已關閉。"
+
+msgid "a DualSense could not be paired by cable."
+msgstr "無法用連接線配對 DualSense。"
+
+msgid "Pairing by cable is off, because the PS4 stopped with it. In the PS4 settings a DualSense can still be paired."
+msgstr "連接線配對已關閉，因為 PS4 在使用時當機。仍然可以在 PS4 的設定中配對 DualSense。"
+
+msgid "Create a report. To try again, turn Pair DualSense by Cable off and on in Settings."
+msgstr "請建立報告。要再試一次，請在「設定」中把「用連接線配對 DualSense」關閉再開啟。"
+
+msgid "To pair one, connect its cable to the PS4 and press PS."
+msgstr "要配對 DualSense，請把它的連接線接到 PS4，然後按 PS 鍵。"
+
+msgid "To pair one, use the PS4: Settings > Devices > Bluetooth Devices. Pairing by cable is not possible on this PS4."
+msgstr "要配對 DualSense，請使用 PS4：設定 > 周邊機器 > Bluetooth周邊機器。這台 PS4 無法用連接線配對。"
+
+msgid "This happens right after pairing. Hold PS for 10 seconds until its light turns off, then press PS once. If it stays like this, create a report."
+msgstr "這會在剛配對後發生。按住 PS 鍵 10 秒直到燈光熄滅，然後按一下 PS 鍵。如果還是一樣，請建立報告。"

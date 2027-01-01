@@ -2359,9 +2359,6 @@ msgstr "Aquí se comprueba un DualSense sin cable."
 msgid "%d connected, Safe Mode"
 msgstr "%d conectados, seguro"
 
-msgid "After pairing this is a known problem. Its fix is only for firmware 9.00 and later. Please create a report."
-msgstr "Después de vincularlo es un problema conocido. Su corrección es solo para el firmware 9.00 y posteriores. Crea un informe."
-
 msgid "Take the line dualsense_pairing_fix out of onefamily.ini, then restart the PS4."
 msgstr "Quita la línea dualsense_pairing_fix de onefamily.ini y reinicia la PS4."
 
@@ -2832,3 +2829,36 @@ msgstr "Desactivado: la PS4 se bloqueó en el último intento del modo extendido
 
 msgid "the PS4 stopped after the last try of Extended mode. The DualSense uses Safe Mode."
 msgstr "la PS4 se bloqueó en el último intento del modo extendido. El DualSense usa el modo seguro."
+
+msgid "Pair DualSense by Cable"
+msgstr "Vincular DualSense por cable"
+
+msgid "Connect the cable and press PS. One from another console has its Bluetooth off until then."
+msgstr "Conecta el cable y pulsa PS. Si es de otra consola, su Bluetooth queda apagado hasta entonces."
+
+msgid "Turn it on to pair a DualSense with its cable. Now the cable only charges it."
+msgstr "Actívalo para vincular un DualSense con su cable. Ahora el cable solo lo carga."
+
+msgid "Connect its cable to the PS4 and press PS. Or, in the PS4: Settings > Devices > Bluetooth Devices."
+msgstr "Conecta su cable a la PS4 y pulsa PS. O, en la PS4: Ajustes > Dispositivos > Dispositivos Bluetooth."
+
+msgid "the PS4 stopped with the pairing by cable, so it is off."
+msgstr "la PS4 se bloqueó con la vinculación por cable, así que está desactivada."
+
+msgid "a DualSense could not be paired by cable."
+msgstr "no se pudo vincular un DualSense por cable."
+
+msgid "Pairing by cable is off, because the PS4 stopped with it. In the PS4 settings a DualSense can still be paired."
+msgstr "La vinculación por cable está desactivada, porque la PS4 se bloqueó con ella. En los ajustes de la PS4 todavía se puede vincular un DualSense."
+
+msgid "Create a report. To try again, turn Pair DualSense by Cable off and on in Settings."
+msgstr "Crea un informe. Para probar otra vez, desactiva y activa Vincular DualSense por cable en Ajustes."
+
+msgid "To pair one, connect its cable to the PS4 and press PS."
+msgstr "Para vincular uno, conecta su cable a la PS4 y pulsa PS."
+
+msgid "To pair one, use the PS4: Settings > Devices > Bluetooth Devices. Pairing by cable is not possible on this PS4."
+msgstr "Para vincular uno, usa la PS4: Ajustes > Dispositivos > Dispositivos Bluetooth. En esta PS4 no se puede vincular por cable."
+
+msgid "This happens right after pairing. Hold PS for 10 seconds until its light turns off, then press PS once. If it stays like this, create a report."
+msgstr "Ocurre justo después de vincularlo. Mantén PS durante 10 segundos hasta que se apague la luz y pulsa PS una vez. Si sigue así, crea un informe."

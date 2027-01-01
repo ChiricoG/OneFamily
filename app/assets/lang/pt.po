@@ -2359,9 +2359,6 @@ msgstr "Aqui é verificado um DualSense sem cabo."
 msgid "%d connected, Safe Mode"
 msgstr "%d conectados, seguro"
 
-msgid "After pairing this is a known problem. Its fix is only for firmware 9.00 and later. Please create a report."
-msgstr "Depois do emparelhamento é um problema conhecido. A correção é só para o firmware 9.00 e posteriores. Crie um relatório."
-
 msgid "Take the line dualsense_pairing_fix out of onefamily.ini, then restart the PS4."
 msgstr "Tire a linha dualsense_pairing_fix de onefamily.ini e reinicie o PS4."
 
@@ -2832,3 +2829,36 @@ msgstr "Desligado: o PS4 travou na última tentativa do modo estendido."
 
 msgid "the PS4 stopped after the last try of Extended mode. The DualSense uses Safe Mode."
 msgstr "o PS4 travou na última tentativa do modo estendido. O DualSense usa o modo seguro."
+
+msgid "Pair DualSense by Cable"
+msgstr "Emparelhar DualSense por cabo"
+
+msgid "Connect the cable and press PS. One from another console has its Bluetooth off until then."
+msgstr "Conecte o cabo e aperte PS. Se for de outro console, o Bluetooth dele fica desligado até lá."
+
+msgid "Turn it on to pair a DualSense with its cable. Now the cable only charges it."
+msgstr "Ative para emparelhar um DualSense com o cabo. Agora o cabo só carrega o controle."
+
+msgid "Connect its cable to the PS4 and press PS. Or, in the PS4: Settings > Devices > Bluetooth Devices."
+msgstr "Conecte o cabo dele ao PS4 e aperte PS. Ou, no PS4: Configurações > Dispositivos > Dispositivos Bluetooth."
+
+msgid "the PS4 stopped with the pairing by cable, so it is off."
+msgstr "o PS4 travou com o emparelhamento por cabo, por isso ele está desligado."
+
+msgid "a DualSense could not be paired by cable."
+msgstr "não foi possível emparelhar um DualSense por cabo."
+
+msgid "Pairing by cable is off, because the PS4 stopped with it. In the PS4 settings a DualSense can still be paired."
+msgstr "O emparelhamento por cabo está desligado, porque o PS4 travou com ele. Nas configurações do PS4 ainda é possível emparelhar um DualSense."
+
+msgid "Create a report. To try again, turn Pair DualSense by Cable off and on in Settings."
+msgstr "Crie um relatório. Para tentar de novo, desative e ative Emparelhar DualSense por cabo em Configurações."
+
+msgid "To pair one, connect its cable to the PS4 and press PS."
+msgstr "Para emparelhar um, conecte o cabo dele ao PS4 e aperte PS."
+
+msgid "To pair one, use the PS4: Settings > Devices > Bluetooth Devices. Pairing by cable is not possible on this PS4."
+msgstr "Para emparelhar um, use o PS4: Configurações > Dispositivos > Dispositivos Bluetooth. Neste PS4 não é possível emparelhar por cabo."
+
+msgid "This happens right after pairing. Hold PS for 10 seconds until its light turns off, then press PS once. If it stays like this, create a report."
+msgstr "Isso acontece logo depois do emparelhamento. Segure PS por 10 segundos até a luz apagar, depois aperte PS uma vez. Se continuar assim, crie um relatório."
