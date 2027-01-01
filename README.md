@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.4.0--beta5-blueviolet?style=for-the-badge" alt="Version v1.4.0-beta5"/>
+  <img src="https://img.shields.io/badge/Version-v1.4.0--beta6-blueviolet?style=for-the-badge" alt="Version v1.4.0-beta6"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -60,7 +60,7 @@
 | <img src="assets/screenshots/10_controllers.jpg" alt="List of the connected controllers"/> | <img src="assets/screenshots/06_buttons.jpg" alt="Buttons of an Xbox controller"/> |
 
 > [!NOTE]
-> **This is v1.4.0-beta5, a test version.** The functions marked **New** are complete, but most of them were checked only with simulated controllers, not on a real PS4. If one does not work, please open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App. The latest stable version is on the [Releases](../../releases/latest) page.
+> **This is v1.4.0-beta6, a test version.** The functions marked **New** are complete, but most of them were checked only with simulated controllers, not on a real PS4. If one does not work, please open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App. The latest stable version is on the [Releases](../../releases/latest) page.
 
 ---
 
@@ -494,7 +494,7 @@ If it stays in Safe Mode on firmware 9.00 or later, please open an issue with th
 - **Found:** pair the DualSense in the PS4 Bluetooth settings. Buttons, sticks and triggers should work. If OneFamily also recognises the code that allows larger messages, it tries Extended mode, with vibration and motion sensors. Otherwise the controller stays in Safe Mode.
 - **Not found:** nothing is changed, and the DualSense cannot be used. Other controllers work by USB. The Diagnostics page of the Companion App says it.
 
-On 5.05 the search of v1.4.0-beta4 stopped too early. A report from a console shows that the code is there ([#161](https://github.com/ChiricoG/OneFamily/issues/161)), and v1.4.0-beta5 looks for it in the right way. Nobody has used a DualSense there yet.
+On 5.05 the search of v1.4.0-beta4 stopped too early. A report from a console shows that the code is there ([#161](https://github.com/ChiricoG/OneFamily/issues/161)), and OneFamily looks for it in the right way since v1.4.0-beta5. Nobody has used a DualSense there yet.
 
 The PS4 may stop, as it did with an early version on 5.05, so **do not start OneFamily while a game is open**. If it stops, turn it on again: OneFamily starts without Bluetooth, and tries once more at the next restart. After a second time it stays off. If it stops within 30 seconds after the DualSense connects, OneFamily uses Safe Mode from the next start. To try Extended mode again, choose **Safe Mode** and then **Extended** in its settings. To turn the search off yourself, add `dualsense_search = 0` to `/data/onefamily/onefamily.ini`.
 

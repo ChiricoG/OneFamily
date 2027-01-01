@@ -4,6 +4,12 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
+## [v1.4.0-beta6] - Pre-release (2027-01-01)
+
+> Two-player arcade sticks such as the X-Arcade Tankstick, and up to four controllers on the Xbox 360 wireless receiver.
+>
+> This is a beta. Everything new was checked with simulated controllers, not on a console yet.
+
 ### Fixed
 - **Switch Controllers by Bluetooth on FW 5.05**: The code that lets the PS4 accept a Switch Pro Controller or Joy-Con is there, but one comparison is written in another way, so OneFamily did not recognise it. Found in the report of @ilkekaratas ([#161](https://github.com/ChiricoG/OneFamily/issues/161)) and checked with the code in it. Nobody has tried it on a console yet, and it needs a firmware where the DualSense works by Bluetooth.
 - **Generic USB Controllers**: Three cases where a profile file edited by hand did something else than what the Companion App shows:
