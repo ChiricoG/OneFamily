@@ -356,7 +356,7 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
     }
     const std::string inSafeMode = format("%d connected, Safe Mode", count);
     if (silent || waiting) {
-        const char* todo = st.pairing_fix == 0 ? "After pairing this is a known problem. Its fix is only for firmware 9.00 and later. Please create a report." :
+        const char* todo = st.pairing_fix == 0 ? "This happens right after pairing. Hold PS for 10 seconds until its light turns off, then press PS once. If it stays like this, create a report." :
                            st.pairing_fix == 2 ? "Take the line dualsense_pairing_fix out of onefamily.ini, then restart the PS4." :
                            st.pairing_fix == 3 ? "Restart the PS4: the pairing fix is tried again." :
                            st.pairing_fix == 5 ? "Please create a report. The pairing fix is tried again with the next version." :

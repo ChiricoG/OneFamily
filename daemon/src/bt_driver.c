@@ -305,6 +305,10 @@ static void bt_check_silence(BtDevice *dev, uint64_t now_us) {
                dev->extended_mode, dev->out_ok, dev->out_busy, dev->out_error, dev->last_out_rc,
                dev->calibration_valid, probe ? ", asking again" : "");
     extended_silent(dev);
+    // Right after pairing. The pairing fix is not for these firmwares, but the next connection works (Issue #161)
+    if (s_current_fw_bcd < 0x0900 && dev->silence_count == 1 && pairing_opened_twice(dev->address)) {
+        daemon_notify("OneFamily: hold PS for 10 seconds, then press it again");
+    }
     if (probe) {
         dev->silence_probed = true;
         dev->calibration_requested = false;
@@ -1486,6 +1490,7 @@ static int search_allowlist(void) {
 
 // Below 9.00: is the code that sets the largest report of a connection beside the first place, as on 9.00? It tests the
 // two data rates of the controller and stores 78, 49 or 22 in the same field. Registers and field can be others.
+// On 5.05 the value is chosen in a register and stored once (Issue #161).
 #define LIMIT_WINDOW 0x180 // on 9.00 the last of the three is at +0xED
 
 static uint32_t limit_store(const uint8_t *c, uint32_t *value) { // mov dword [register + field], value
@@ -1499,6 +1504,23 @@ static bool limit_rate(const uint8_t *c, uint32_t bit) { // test register, bit
     return (c[0] == 0xF7 && (c[1] & 0xF8) == 0xC0 && code_u32(c + 2) == bit) || (c[0] == 0xA9 && code_u32(c + 1) == bit);
 }
 
+// mov a, 78 | mov b, 49 | mov a, 22 | cmovne a, b | mov [register + field], a. "at" = the last one
+#define LIMIT_CHOICE 0x30 // the whole choice fits before it, on 5.05 it takes 0x20 bytes
+static uint32_t limit_chosen(const uint8_t *c, uint32_t at) {
+    uint32_t rex = c[at] == 0x41, a = (c[at + rex + 1] >> 3) & 7, sib = (c[at + rex + 1] & 7) == 4;
+    if (c[at + rex] != 0x89 || (c[at + rex + 1] & 0xC0) != 0x80 || (sib && c[at + rex + 2] != 0x24) || at < LIMIT_CHOICE) return 0;
+    const uint8_t *choice = c + at - 3;
+    if (choice[0] != 0x0F || choice[1] != 0x45 || (choice[2] & 0xF8) != (0xC0 | a << 3)) return 0;
+    uint32_t b = choice[2] & 7, found = 0;
+    for (const uint8_t *p = c + at - LIMIT_CHOICE; p + 5 <= choice; ++p) {
+        uint32_t value = code_u32(p + 1);
+        if (p[0] == (0xB8 | a) && value == 78) found |= 1;
+        if (p[0] == (0xB8 | b) && value == 49) found |= 2;
+        if (p[0] == (0xB8 | a) && value == 22 && (found & 1)) found |= 4;
+    }
+    return a != b && found == 7 ? code_u32(c + at + rex + 2 + sib) : 0;
+}
+
 static uint32_t find_limit_field(const uint8_t *c, uint32_t size) {
     uint32_t value = 0;
     bool fast = false, medium = false;
@@ -1507,7 +1529,9 @@ static uint32_t find_limit_field(const uint8_t *c, uint32_t size) {
         medium |= limit_rate(c + i, 0x2000000);
     }
     for (uint32_t i = 0; fast && medium && i + 11 <= size; ++i) {
-        uint32_t field = limit_store(c + i, &value);
+        uint32_t field = limit_chosen(c, i);
+        if (field) return field;
+        field = limit_store(c + i, &value);
         if (!field || value != 78) continue;
         bool two = false, one = false;
         for (uint32_t k = 0; k + 11 <= size; ++k) {

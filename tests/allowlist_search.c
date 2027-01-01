@@ -173,6 +173,12 @@ static void limit(uint32_t field) {
     kernel[at + 0x44] = kernel[at + 0x4C] = 0xF7; kernel[at + 0x45] = kernel[at + 0x4D] = 0xC1; put32(at + 0x46, 0x4000000); put32(at + 0x4E, 0x2000000);
     store(at + 0x58, field, 22); store(at + 0xA7, field, 78); store(at + 0xED, field, 49);
 }
+// The same choice as on 5.05: in a register, then stored once (Issue #161)
+static void limit_register(uint32_t field) {
+    static const uint8_t code[] = { 0xF7, 0xC2, 0, 0, 0, 4, 0x75, 0x13, 0xF7, 0xC2, 0, 0, 0, 2, 0xBA, 49, 0, 0, 0, 0xB9, 22, 0, 0, 0, 0x0F, 0x45, 0xCA, 0x41, 0x89, 0x8E };
+    uint32_t at = want[0] + 0x79;
+    kernel[at] = 0xB9; put32(at + 1, 78); memcpy(kernel + at + 5, code, sizeof code); put32(at + 5 + sizeof code, field);
+}
 // Signs of Low Energy, laid out as on 9.00 around the place at "base", with other distances
 static const uint8_t chip[8] = { 0xFF, 0xFE, 0x8F, 0xFE, 0xD8, 0x3F, 0x5B, 0x87 };
 static void mov(uint32_t at, uint32_t v) { kernel[at - 1] = 0xBE; put32(at, v); }
@@ -253,6 +259,12 @@ int main(void) {
         accepted(); assert(s_ext_limit == (bad < 0) && ext_state() == (bad < 0 ? 0 : 3) && has(bad < 0 ? "field 0x1574" : "Safe Mode only"));
     }
     fresh(0x672); group(0x4A0000, 0, 5); limit(0x13A8); put32(want[0] + 0xA7 + 3, 0x13AC); accepted(); assert(!s_ext_limit); // another field
+    for (int bad = -1; bad < 10; ++bad) { // the bit of a rate, a value, a register or an instruction is another one
+        fresh(0x505); group(0x5A0937, 0, 5); limit_register(0x1574);
+        static const uint8_t parts[10] = { 1, 7, 10, 15, 20, 25, 0, 31, 29, 33 };
+        if (bad >= 0) kernel[want[0] + 0x79 + parts[bad]] ^= bad == 7 ? 1 : bad == 9 ? 0x40 : 2;
+        accepted(); assert(s_ext_limit == (bad < 0) && ext_state() == (bad < 0 ? 0 : 3) && has(bad < 0 ? "field 0x1574" : "Safe Mode only"));
+    }
     fresh(0x672); group(0x4A0000, 0, 5); accepted(); assert(!s_ext_limit && ext_state() == 3);
     fresh(0x672); group(TEXT - 0x56C0, 0, 5); limit(0x1574); accepted(); assert(s_ext_limit);
     fresh(0x1001); group(0x5A0000, 0, 5); accepted(); assert(!s_ext_limit && ext_state() == 0 && !has("78-byte")); // not needed from 9.00 on

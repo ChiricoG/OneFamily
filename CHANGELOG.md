@@ -4,7 +4,11 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Extended Mode on FW 5.05 ([#161](https://github.com/ChiricoG/OneFamily/issues/161))**: The kernel of 5.05 allows the reports of Extended mode too, but chooses their size in a register, so OneFamily did not recognise the code and used Safe Mode. Found by @ilkekaratas. Nobody has tried Extended mode there yet, and the crash guard is the same as before.
+
 ### Added
+- **Message After Pairing Below FW 9.00**: A DualSense can send nothing right after it is paired. There the pairing fix is not available, but the next connection works: a message now says to hold PS for 10 seconds, then press it again. Diagnostics says the same.
 - **Pair a DualSense by Cable ([#164](https://github.com/ChiricoG/OneFamily/issues/164))**: Connect the DualSense to the PS4 with a cable and press PS: it is paired with this PS4 and connects by Bluetooth. Found, written and tested on FW 12.50 by @ezecernadas.
   - The PS4 blocks the cable of a DualSense in its USB code. OneFamily leaves this one controller out, then uses the function of the PS4 that pairs a DualShock 4 by cable. Everything is restored when it is turned off.
   - Known places for FW 9.00 and 12.50. On the other firmwares from 9.00 on, OneFamily searches for the same code: if something is different, or is there twice, nothing is changed. Checked on the kernel of FW 9.00 and with simulated controllers, not on a console yet, except for 12.50.

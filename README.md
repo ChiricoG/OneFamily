@@ -144,7 +144,7 @@ It works with more than one DualSense, each with its own **PS** button. If nothi
 2. On the PS4 open **Settings > Devices > Bluetooth Devices**, choose **Wireless Controller** and confirm.
 3. Press a button on it and choose a user. The next time, just press **PS**.
 
-**Vibration, motion sensors, touchpad, lights and adaptive triggers** need **Extended** mode: Companion App > **Controllers** > **Triangle** > **Bluetooth Mode**. It is made for firmware **9.00 or later**. Below 9.00 it is **New** and nobody has tried it yet: [read this first](#dualsense-by-bluetooth-below-firmware-900).
+**Vibration, motion sensors, touchpad, lights and adaptive triggers** need **Extended** mode: Companion App > **Controllers** > **Triangle** > **Bluetooth Mode**. It is made for firmware **9.00 or later**. Below 9.00 it is **New** and nobody has used it yet: [read this first](#dualsense-by-bluetooth-below-firmware-900).
 
 <p align="center">
   <img src="assets/screenshots/08_dualsense_tab.jpg" width="75%" alt="DualSense page of the Companion App"/>
@@ -380,7 +380,7 @@ The other buttons stay as they are: with Cross on the Share button, the Cross bu
 | **Xbox Series X\|S, Xbox One, Elite 2** | Bluetooth | Yes | — | **New.** Firmware 9.00 and later. [Guide](#xbox-controllers-by-bluetooth) |
 | **Xbox One S with its first software** | Bluetooth | Yes, from 9.00 | — | **New.** Also controllers that connect as one. [Guide](#xbox-controllers-by-bluetooth) |
 | **Xbox 360** | USB | Yes | — | Wired, and the wireless receiver (up to four controllers, **New**) |
-| **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later. Below 9.00: **New**, not confirmed yet. [Guide](#dualsense) |
+| **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later. Below 9.00: **New**, confirmed on 5.05 in Safe Mode. [Guide](#dualsense) |
 | **DualSense Edge** | Bluetooth | Extended mode | Extended mode | **New.** [Guide](#dualsense-edge) |
 | **DualShock 3** | USB | Yes | — | |
 | **Third-party PS4 controllers** | USB | Yes | Yes | Hori, Nacon, Razer, Brook, Qanba and others |
@@ -410,7 +410,7 @@ By USB everything works the same on every supported firmware. Bluetooth depends 
 | :--- | :--- | :--- | :--- |
 | 9.00, 10.01, 11.00, 12.50, 13.02, 13.04, 13.50, 13.52 | All functions (Extended mode) | Yes (New) | Buttons and sticks, then motion and vibration if the PS4 allows it (New) |
 | Other versions from 9.00 to 14.02 | All functions (New). If they do not work on your PS4, [Safe Mode](#dualsense-stays-in-safe-mode-even-when-extended-is-saved): buttons, sticks, triggers and touchpad click | The same | The same |
-| 5.05 to 8.52 | Only if OneFamily finds what it needs: Extended mode or Safe Mode (New). [Read this first](#dualsense-by-bluetooth-below-firmware-900) | No, use a cable | Only where the DualSense works too: no motion and no vibration (New) |
+| 5.05 to 8.52 | Only if OneFamily finds what it needs: Extended mode or Safe Mode (New). Safe Mode is confirmed on 5.05. [Read this first](#dualsense-by-bluetooth-below-firmware-900) | No, use a cable | Only where the DualSense works too: no motion and no vibration (New) |
 
 OneFamily changes the Bluetooth of the PS4 only if it finds everything it needs in the system, otherwise nothing is changed. The **Diagnostics** page of the Companion App tells what works on your PS4.
 
@@ -506,7 +506,9 @@ If it stays in Safe Mode on firmware 9.00 or later, please open an issue with th
 - **Found:** pair the DualSense in the PS4 Bluetooth settings. Buttons, sticks and triggers should work. If OneFamily also recognises the code that allows larger messages, it tries Extended mode, with vibration and motion sensors. Otherwise the controller stays in Safe Mode.
 - **Not found:** nothing is changed, and the DualSense cannot be used. Other controllers work by USB. The Diagnostics page of the Companion App says it.
 
-On 5.05 the search of v1.4.0-beta4 stopped too early. A report from a console shows that the code is there ([#161](https://github.com/ChiricoG/OneFamily/issues/161)), and OneFamily looks for it in the right way since v1.4.0-beta5. Nobody has used a DualSense there yet.
+**On 5.05** two DualSense worked at the same time on a PS4 Pro, in Safe Mode ([#161](https://github.com/ChiricoG/OneFamily/issues/161)). Extended mode can start there since v1.4.0-beta7, and nobody has tried it yet.
+
+**No buttons right after pairing?** Hold **PS** for 10 seconds until the light turns off, then press **PS** once. On 5.05 this is needed only the first time.
 
 The PS4 may stop, as it did with an early version on 5.05, so **do not start OneFamily while a game is open**. If it stops, turn it on again: OneFamily starts without Bluetooth, and tries once more at the next restart. After a second time it stays off. If it stops within 30 seconds after the DualSense connects, OneFamily uses Safe Mode from the next start. To try Extended mode again, choose **Safe Mode** and then **Extended** in its settings. To turn the search off yourself, add `dualsense_search = 0` to `/data/onefamily/onefamily.ini`.
 
