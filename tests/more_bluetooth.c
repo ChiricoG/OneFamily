@@ -681,9 +681,9 @@ int main(int argc, char **argv) {
     stop(); assert(original());
     for (int i = 0; i < 5; i++) for (int bad = 0; bad < 3; bad++) { // another register, another number, a sign extension
         install_505(); uint32_t c = limit_at(i) - 5; if (bad == 0) kernel[c + 2] ^= 8; if (bad == 1) kernel[c + 5] = 3; if (bad == 2) kernel[c + 1] = 0xBF;
-        start(); assert(state() == MORE_MISSING && !sw_entries); stop();
+        uint8_t before[0x10000]; memcpy(before, kernel + 0x5A5000, sizeof before);
+        start(); assert(state() == MORE_MISSING && !sw_entries && !memcmp(before, kernel + 0x5A5000, sizeof before)); install(); stop();
     }
-    install();
     firmware = 0x1001; start(); assert(state() == MORE_ON); stop(); firmware = 0x0900;
 
     // Crash guard, as in a new process: off after a crash, on again when the user turns it off and on
