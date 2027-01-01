@@ -838,17 +838,11 @@ static bool code_is(const uint8_t *code, const char *expected, uint32_t size) {
 }
 #define CODE_IS(at, text) code_is(base + (at), text, sizeof(text) - 1)
 
-static int find_bthid_context(const uint8_t *base, struct ContextRequest *r) {
-    r->ctx_off = r->lookup_off = r->found = 0;
-    if (r->anchor < AOB_SAFE_SCAN_START + CTX_CODE_WINDOW || r->cluster_end < r->anchor ||
-        r->cluster_end + 0x1000 > AOB_SAFE_SCAN_END) return 22;
-
-    uint32_t start = r->anchor - CTX_CODE_WINDOW;
-    for (uint32_t i = 0; i < CTX_CODE_WINDOW; ++i) r->code[i] = base[start + i];
-
+// The instructions before the first place that read the context and call the lookup function. c = CTX_CODE_WINDOW bytes
+// from "start", low and high = where code can be. Returns how many times they are there
+static unsigned context_code(const uint8_t *c, uint32_t start, uint32_t low, uint32_t high, uint32_t *context, uint32_t *function) {
     unsigned matches = 0;
     for (uint32_t lea = 0; lea + 0x30 <= CTX_CODE_WINDOW; ++lea) {
-        const uint8_t *c = r->code;
         if (c[lea] != 0x48 || c[lea + 1] != 0x8D || c[lea + 2] != 0x05) continue;
         int64_t ctx = (int64_t)start + lea + 7 + (int32_t)code_u32(c + lea + 3);
         // The global lives in the kernel data segment and is a pointer
@@ -859,15 +853,27 @@ static int find_bthid_context(const uint8_t *base, struct ContextRequest *r) {
             for (uint32_t call = mov + 3; call <= mov + 0xB; ++call) {
                 if (c[call] != 0xE8) continue;
                 int64_t lookup = (int64_t)start + call + 5 + (int32_t)code_u32(c + call + 1);
-                if (lookup < (int64_t)AOB_SAFE_SCAN_START || lookup + 0x200 > (int64_t)AOB_SAFE_SCAN_END) continue;
-                r->ctx_off = (uint32_t)ctx;
-                r->lookup_off = (uint32_t)lookup;
+                if (lookup < (int64_t)low || lookup + 0x200 > (int64_t)high) continue;
+                *context = (uint32_t)ctx;
+                *function = (uint32_t)lookup;
                 ++matches;
                 break;
             }
             break;
         }
     }
+    return matches;
+}
+
+static int find_bthid_context(const uint8_t *base, struct ContextRequest *r) {
+    r->ctx_off = r->lookup_off = r->found = 0;
+    if (r->anchor < AOB_SAFE_SCAN_START + CTX_CODE_WINDOW || r->cluster_end < r->anchor ||
+        r->cluster_end + 0x1000 > AOB_SAFE_SCAN_END) return 22;
+
+    uint32_t start = r->anchor - CTX_CODE_WINDOW;
+    for (uint32_t i = 0; i < CTX_CODE_WINDOW; ++i) r->code[i] = base[start + i];
+
+    unsigned matches = context_code(r->code, start, (uint32_t)AOB_SAFE_SCAN_START, (uint32_t)AOB_SAFE_SCAN_END, &r->ctx_off, &r->lookup_off);
     if (matches != 1) {
         r->ctx_off = r->lookup_off = 0;
         return 2;
@@ -1123,6 +1129,58 @@ static bool is_copyout(const uint8_t *c, uint32_t size) {
 static uint32_t s_check_places[CHECK_PLACES], s_check_count;
 static void check_older_firmware(uint32_t fw_version);
 
+// Signs of Bluetooth Low Energy below 9.00, found while all the code is read. See check_low_energy()
+#define LE_KINDS    4
+#define LE_COMMANDS 24
+#define LE_TABLES   4
+static const uint16_t s_le_codes[LE_KINDS] = { 0x1003, 0x200B, 0x200C, 0x200D }; // HCI: features, scan settings, scan, connect
+static struct {
+    uint32_t count[LE_KINDS], first[LE_KINDS];
+    uint32_t commands, command[LE_COMMANDS], command_at[LE_COMMANDS]; // of /dev/bt, as they are compared
+    uint32_t tables, table[LE_TABLES], table_size[LE_TABLES], table_at[LE_TABLES];
+    uint32_t vendors, vendor[8]; // comparisons with Guillemot 06F8
+} s_le;
+static void check_low_energy(void);
+
+static void low_energy_code(const uint8_t *p, uint32_t at) { // p = a number of 32 bits in the code, with 60 bytes before it
+    uint32_t value = code_u32(p);
+    bool mov = (p[-1] & 0xF8) == 0xB8;
+    if (mov && value < 0x10000) {
+        for (int i = 0; i < LE_KINDS; ++i) {
+            if (value != s_le_codes[i]) continue;
+            if (!s_le.count[i]++) s_le.first[i] = at;
+        }
+    }
+    if (value == 0x06F8 && aob_is_cmp_imm(p)) {
+        if (s_le.vendors < 8) s_le.vendor[s_le.vendors] = at;
+        s_le.vendors++;
+    }
+    // Commands 0x200462xx to 0xC02062xx: letter 'b', at most 64 bytes
+    if (p[1] == 0x62 && p[2] >= 4 && p[2] <= 64 && (p[3] == 0x20 || p[3] == 0x40 || p[3] == 0x80 || p[3] == 0xC0) && (mov || aob_is_cmp_imm(p))) {
+        if (s_le.commands < LE_COMMANDS) {
+            s_le.command[s_le.commands] = value;
+            s_le.command_at[s_le.commands] = at;
+        }
+        s_le.commands++;
+    }
+    // Devices that were found, 16 entries and then the number of the next one: movsxd r, [context + end], and soon after
+    // it lea r, [context + entry + start]
+    if (!p[3] && p[2] && p[-3] == 0x8D && (p[-2] & 0xC7) == 0x84) {
+        for (int back = 8; back <= 48; ++back) {
+            const uint8_t *q = p - back;
+            uint32_t size = code_u32(q) - value;
+            if (q[-3] != 0x48 || q[-2] != 0x63 || (q[-1] & 0xC0) != 0x80 || size < 0x200 || size > 0x1000 || size % 0x80) continue;
+            if (s_le.tables < LE_TABLES) {
+                s_le.table[s_le.tables] = value;
+                s_le.table_size[s_le.tables] = size;
+                s_le.table_at[s_le.tables] = at;
+            }
+            s_le.tables++;
+            break;
+        }
+    }
+}
+
 // The instructions around the jump of the pairing fix, see there. c = the jump
 static bool refresh_shape(const uint8_t *c) {
     return c[-7] == 0xF6 && c[-6] == 0x40 && c[-5] == 0x36 && c[-4] == 0x01 && c[-3] == 0x8B && c[-2] == 0x4D &&
@@ -1173,6 +1231,7 @@ static bool search_open(uint32_t fw_version) {
     memset(&s_kernel_read, 0, sizeof(s_kernel_read));
     memset(&s_window_read, 0, sizeof(s_window_read));
     s_check_count = 0;
+    memset(&s_le, 0, sizeof(s_le));
     if (fw_version >= 0x0900) {
         s_search_start = (uint32_t)AOB_SAFE_SCAN_START;
         s_search_end = (uint32_t)AOB_SAFE_SCAN_END;
@@ -1319,6 +1378,7 @@ static bool search_scan(struct SearchHits *lists, uint32_t count) {
                 if (s_check_count < CHECK_PLACES) s_check_places[s_check_count] = at + i - SEARCH_OVERLAP - 22;
                 s_check_count++;
             }
+            if (s_kernel_read.copyout_off) low_energy_code(p, at + i - SEARCH_OVERLAP);
             if (p[2] || p[3] || !p[1] || !aob_is_cmp_imm(p)) continue;
             uint32_t value = code_u16(p);
             for (uint32_t l = 0; l < count; ++l) {
@@ -1517,7 +1577,10 @@ static bool search_start(uint32_t fw_version) {
     if (!search_guard_arm(fw_version)) return false;
     s_search_state = search_open(fw_version) ? search_allowlist() : SEARCH_UNKNOWN;
     if (fw_version < 0x0900 && s_search_state == SEARCH_FOUND) search_limit();
-    if (fw_version < 0x0900 && s_search_state != SEARCH_UNKNOWN) check_older_firmware(fw_version);
+    if (fw_version < 0x0900 && s_search_state != SEARCH_UNKNOWN) {
+        check_older_firmware(fw_version);
+        check_low_energy();
+    }
     if (s_search_state != SEARCH_FOUND) search_guard_done(); // it only read, and the console is still here
     else if (s_search_guard_us) daemon_syscall(SYS_SYNC, 0L, 0L, 0L); // keep the log if the console stops now
     return s_search_state == SEARCH_FOUND;
@@ -3783,10 +3846,12 @@ static uint32_t second_vendor_at(const uint8_t *code, const struct SecondEntry *
         if (entry[k].vendor != vendor || !aob_is_cmp_imm(code)) continue;
         for (uint32_t p = 4; p < SECOND_NEAR; ++p) {
             if (code_u32(code + p) != entry[k].product) continue;
-            // cmp r16, count right after it
+            // cmp r16, count right after it. On FW 5.05 (Issue #161) movzx r32, r16 and cmp r32, count: the same
             uint32_t found = 0;
             for (uint32_t c = p + 4; c < p + 0x14; ++c) {
                 if (code[c] == 0x66 && code[c + 1] == 0x83 && (code[c + 2] & 0xF8) == 0xF8 && code[c + 3] == entry[k].count) found = c + 3;
+                if (code[c] == 0x0F && code[c + 1] == 0xB7 && code[c + 2] >= 0xC0 && code[c + 3] == 0x83 && (code[c + 4] & 0xF8) == 0xF8 &&
+                    ((code[c + 2] >> 3) & 7) == (code[c + 4] & 7) && code[c + 5] == entry[k].count) found = c + 5;
             }
             if (!found) continue;
             *product = p;
@@ -3891,6 +3956,102 @@ static uint32_t find_save_place(const struct SecondRequest *r) {
                matches, known, found, sure ? "" : ": not as expected");
     if (sure) s_found = found;
     return s_found;
+}
+
+// Low Energy below 9.00: only a check, for the log. Nobody has seen these kernels, so nothing is changed and no command is
+// sent. It tells if this firmware has the same parts as 9.00: the six places that accept a model, the commands of /dev/bt
+// for the search, the table of the devices that were found, and a chip that can do it.
+#define LE_CONTEXT 0x80 // on 9.00 the features of the chip are at +0x18
+
+struct ContextDataRequest {
+    uint32_t copyout_off, context;
+    uint64_t pointer;            // Output
+    uint8_t  data[LE_CONTEXT];   // Output
+};
+
+struct ContextDataArgs {
+    void* function;
+    struct ContextDataRequest* request;
+};
+
+static int read_context_data(void* thread, struct ContextDataArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct ContextDataRequest* r = args->request;
+    if (!r->copyout_off || !r->context || r->context > 0x3000000) return 22;
+    int (*kernel_copyout)(const void*, void*, uint64_t) = (void*)(base + r->copyout_off);
+    int rc = kernel_copyout((const void*)(base + r->context), &r->pointer, sizeof(r->pointer));
+    if (rc) return rc;
+    uint64_t pointer = r->pointer;
+    if ((pointer >> 47) != 0x1FFFF || (pointer & 7)) return 2; // Bluetooth has not started yet
+    return kernel_copyout((const void*)pointer, r->data, sizeof(r->data));
+}
+
+// Every chip that can drive a DualShock 4 has these: if not, they are not the features. As in ble_search.c
+static bool chip_features(const uint8_t *f) {
+    return (f[0] & 0x27) == 0x27 && (f[3] & 0x06) && (f[6] & 0x08);
+}
+
+static void check_low_energy(void) {
+    enum { AFTER = 0x100, ERROR_TOO_MANY = 0x802F3401, ERROR_MODEL = 0x802F3403 };
+    struct SecondEntry entry[BRAND_COUNT];
+    for (int i = 0; i < BRAND_COUNT; ++i) entry[i] = (struct SecondEntry){ s_brands[i].vendor, (0x10000U - s_brands[i].first) & 0xFFFFU, s_brands[i].count };
+    char text[256];
+    int used = 0;
+    uint32_t known = 0, keys = 0;
+    for (uint32_t i = 0; i < s_le.vendors && i < 8; ++i) {
+        uint32_t product, limit;
+        const uint8_t *code = s_le.vendor[i] >= 4 ? search_read(s_le.vendor[i] - 4, AFTER + 4) : NULL;
+        if (!code || second_vendor_at(code + 4, entry, &product, &limit) == BRAND_COUNT) continue;
+        known++;
+        bool many = false, model = false;
+        for (uint32_t e = limit; e + 4 <= AFTER; ++e) {
+            many |= code_u32(code + 4 + e) == ERROR_TOO_MANY;
+            model |= code_u32(code + 4 + e) == ERROR_MODEL;
+        }
+        if (many && model) keys = s_le.vendor[i];
+    }
+    daemon_log(LOG_LEVEL_INFO, "Low Energy check: second vendor %u times, %u recognised, keys at 0x%X; HCI 1003: %u (0x%X), 200B: %u (0x%X), 200C: %u (0x%X), 200D: %u (0x%X)",
+               s_le.vendors, known, keys, s_le.count[0], s_le.first[0], s_le.count[1], s_le.first[1], s_le.count[2], s_le.first[2], s_le.count[3], s_le.first[3]);
+    text[0] = 0;
+    for (uint32_t i = 0; i < s_le.commands && i < LE_COMMANDS && used < (int)sizeof(text) - 24; ++i) {
+        used += snprintf(text + used, sizeof(text) - used, " %08X@%X", s_le.command[i], s_le.command_at[i]);
+    }
+    daemon_log(LOG_LEVEL_INFO, "Low Energy check: %u commands%s", s_le.commands, text);
+    text[0] = 0;
+    used = 0;
+    for (uint32_t i = 0; i < s_le.tables && i < LE_TABLES; ++i) {
+        used += snprintf(text + used, sizeof(text) - used, " 0x%X+0x%X@%X", s_le.table[i], s_le.table_size[i], s_le.table_at[i]);
+    }
+    daemon_log(LOG_LEVEL_INFO, "Low Energy check: %u tables%s", s_le.tables, text);
+
+    if (s_search_state != SEARCH_FOUND || s_search_places[0] < CTX_CODE_WINDOW) return;
+    static struct ContextDataRequest data; // written from Ring 0: its pages must already be resident
+    memset(&data, 0, sizeof(data));
+    uint32_t start = s_search_places[0] - CTX_CODE_WINDOW, lookup = 0;
+    const uint8_t *code = search_read(start, CTX_CODE_WINDOW);
+    unsigned matches = code ? context_code(code, start, s_search_start, s_search_end, &data.context, &lookup) : 0;
+    if (matches != 1) {
+        daemon_log(LOG_LEVEL_INFO, "Low Energy check: the context was not found (%u)", matches);
+        return;
+    }
+    data.copyout_off = s_kernel_read.copyout_off;
+    long rc = daemon_syscall(SYS_KEXEC, (long)read_context_data, (long)&data, 0);
+    uint32_t found = 0, at = 0;
+    for (uint32_t i = 0; rc == 0 && i + 8 <= LE_CONTEXT; i += 8) { // the rest is not shown: it can hold addresses
+        if (!chip_features(data.data + i)) continue;
+        if (!found++) at = i;
+    }
+    const uint8_t *f = data.data + at;
+    if (found == 1) {
+        daemon_log(LOG_LEVEL_INFO, "Low Energy check: context 0x%X, lookup 0x%X, chip at +0x%X: %02X %02X %02X %02X %02X %02X %02X %02X, Low Energy %s",
+                   data.context, lookup, at, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[4] & 0x40 ? "yes" : "no");
+    } else {
+        daemon_log(LOG_LEVEL_INFO, "Low Energy check: context 0x%X, lookup 0x%X, features of the chip not found (%ld, %u)", data.context, lookup, rc, found);
+    }
 }
 
 static long more_change_kernel(int brand) {

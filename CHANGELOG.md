@@ -4,6 +4,12 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Switch Controllers by Bluetooth on FW 5.05**: The code that lets the PS4 accept a Switch Pro Controller or Joy-Con is there, but one comparison is written in another way, so OneFamily did not recognise it. Found in the report of @ilkekaratas ([#161](https://github.com/ChiricoG/OneFamily/issues/161)) and checked with the code in it. Nobody has tried it on a console yet, and it needs a firmware where the DualSense works by Bluetooth.
+
+### Added
+- **Low Energy Check Below FW 9.00**: The log tells if the PS4 has what Xbox controllers need by Bluetooth: the commands, the list of the devices that were found, and a chip with Low Energy. It only reads, and changes nothing. These controllers still need a cable there. Addresses are never written.
+
 ## [v1.4.0-beta5] - Pre-release (2027-01-01)
 
 > The DualSense works by Bluetooth again on the firmwares where the v1.4.0 betas refused it, for example 12.00 and 13.04, and it can now be found on 5.05.

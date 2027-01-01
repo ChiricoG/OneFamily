@@ -183,7 +183,16 @@ static void install(void) {
         assert(get32(layout_900[i][2]) == 0x06F8 && get32(layout_900[i][3]) == 0x1FAF);
     }
 }
-static uint32_t limit_at(int i) { uint32_t c = layout_900[i][3] + 4; while (kernel[c] != 0x66 || kernel[c + 1] != 0x83) c++; return c + 3; }
+static uint32_t limit_at(int i) { uint32_t c = layout_900[i][3] + 4; while (!(kernel[c] == 0x66 && kernel[c + 1] == 0x83) && !(kernel[c] == 0x0F && kernel[c + 1] == 0xB7 && kernel[c + 3] == 0x83)) c++; return c + (kernel[c] == 0x66 ? 3 : 5); }
+// FW 5.05 (Issue #161) compares 32 bits: movzx r, r16 and cmp r, 2, in place of cmp r16, 2
+static void install_505(void) {
+    install();
+    for (int i = 0; i < 5; i++) {
+        uint32_t c = limit_at(i) - 3; uint8_t reg = kernel[c + 2] & 7;
+        uint8_t code[6] = { 0x0F, 0xB7, 0xC0 | reg << 3 | reg, 0x83, 0xF8 | reg, 2 };
+        memmove(kernel + c + 6, kernel + c + 4, 8); memcpy(kernel + c, code, 6); assert(limit_at(i) == c + 5);
+    }
+}
 static bool original(void) { for (int i = 0; i < 5; i++) if (get32(layout_900[i][2]) != 0x06F8 || get32(layout_900[i][3]) != 0x1FAF || kernel[limit_at(i)] != 2) return false; return saves(0x06F8, 0xE051) && saves(0x06F8, 0xE052) && !saves(0x06F8, 0xE053); }
 static bool accepts(uint16_t vid, uint16_t pid) { // what the changed code does, at all five places
     for (int i = 0; i < 5; i++) if (vid != get32(layout_900[i][2]) || (uint16_t)(pid + get32(layout_900[i][3])) >= kernel[limit_at(i)]) return false;
@@ -668,6 +677,13 @@ int main(int argc, char **argv) {
     s_search_end = 0x5A8000; start(); assert(state() == MORE_MISSING && !sw_entries && original()); stop(); // two places are past the end
     s_search_end = 0; start(); assert(state() == MORE_MISSING && original()); stop();
     s_search_end = 0xA00000; put32(layout_900[3][3], 0x1234); start(); assert(state() == MORE_MISSING && !sw_entries); put32(layout_900[3][3], 0x1FAF); stop();
+    install_505(); assert(original()); start(); assert(state() == MORE_ON && sw_entries == 8 && accepts(0x057E, 0x2009) && accepts(0x057E, 0x2006) && !accepts(0x057E, 0x2005) && !accepts(0x057E, 0x200A));
+    stop(); assert(original());
+    for (int i = 0; i < 5; i++) for (int bad = 0; bad < 3; bad++) { // another register, another number, a sign extension
+        install_505(); uint32_t c = limit_at(i) - 5; if (bad == 0) kernel[c + 2] ^= 8; if (bad == 1) kernel[c + 5] = 3; if (bad == 2) kernel[c + 1] = 0xBF;
+        start(); assert(state() == MORE_MISSING && !sw_entries); stop();
+    }
+    install();
     firmware = 0x1001; start(); assert(state() == MORE_ON); stop(); firmware = 0x0900;
 
     // Crash guard, as in a new process: off after a crash, on again when the user turns it off and on

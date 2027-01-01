@@ -63,6 +63,7 @@ static uint8_t kernel[TEXT];
 static int entries, reads, patches, registers;
 static uint32_t bad_block;
 static long entry_rc, register_rc;
+static int contexts; static uint32_t context_at; static long context_rc; static uint8_t context_data[LE_CONTEXT];
 static bool crash; // the console stops when the kernel is changed
 
 static uint32_t get32(uint32_t at) { uint32_t v; memcpy(&v, kernel + at, 4); return v; }
@@ -99,6 +100,14 @@ long daemon_syscall(long n, ...) {
         assert(r->copyout_off && r->copyout_off + sizeof r->entry <= TEXT);
         memcpy(r->magic, kernel, 4);
         memcpy(r->entry, kernel + r->copyout_off, sizeof r->entry);
+        return 0;
+    }
+    if (a == (long)read_context_data) { // only reads, and only when the five places are there
+        struct ContextDataRequest *d = (struct ContextDataRequest *)b;
+        assert(s_search_state == SEARCH_FOUND && d->copyout_off == copyout_offset(s_current_fw_bcd) && !patches);
+        contexts++; context_at = d->context;
+        if (context_rc) return context_rc;
+        memcpy(d->data, context_data, sizeof d->data);
         return 0;
     }
     assert(a == (long)read_kernel_chunk && entries); // no other function of the kernel, ever
@@ -163,6 +172,23 @@ static void limit(uint32_t field) {
     uint32_t at = want[0];
     kernel[at + 0x44] = kernel[at + 0x4C] = 0xF7; kernel[at + 0x45] = kernel[at + 0x4D] = 0xC1; put32(at + 0x46, 0x4000000); put32(at + 0x4E, 0x2000000);
     store(at + 0x58, field, 22); store(at + 0xA7, field, 78); store(at + 0xED, field, 49);
+}
+// Signs of Low Energy, laid out as on 9.00 around the place at "base", with other distances
+static const uint8_t chip[8] = { 0xFF, 0xFE, 0x8F, 0xFE, 0xD8, 0x3F, 0x5B, 0x87 };
+static void mov(uint32_t at, uint32_t v) { kernel[at - 1] = 0xBE; put32(at, v); }
+static void low_energy(uint32_t base) {
+    for (int i = 0; i < 4; ++i) for (int n = 0; n <= i; ++n) mov(base - 0x3000 + i * 0x100 + n * 0x10, s_le_codes[i]);
+    cmp(base - 0x2000, 0x20046204); cmp(base - 0x1FF0, 0x20046205); mov(base - 0x1F00, 0x80086201);
+    memcpy(kernel + base - 0x1803, "\x48\x63\x82", 3); put32(base - 0x1800, 0x21A58 + 0x500);
+    memcpy(kernel + base - 0x17EC, "\x48\x8D\xBC\x0A", 4); put32(base - 0x17E8, 0x21A58);
+    for (int i = 0; i < 6; ++i) { // the second vendor, as on 5.05. After the last one the two errors
+        uint32_t at = (i < 5 ? want[2 * i] : base + 0x7000) + 0x10; memset(kernel + at - 2, 0x90, 0x20);
+        cmp(at, 0x06F8); kernel[at + 0xC] = 0x05; put32(at + 0xD, 0x1FAF); memcpy(kernel + at + 0x11, "\x0F\xB7\xC0\x83\xF8\x02", 6);
+        if (i == 5) { put32(at + 0x40, 0x802F3401); put32(at + 0x60, 0x802F3403); }
+    }
+    memcpy(kernel + base - 0x50, "\x48\x8D\x05", 3); put32(base - 0x4D, 0x26E8CA0 - (base - 0x49)); // lea rax, [context]
+    memcpy(kernel + base - 0x40, "\x48\x8B\x38\xE8", 4); put32(base - 0x3C, 0x10);               // mov rdi, [rax] and call
+    memset(context_data, 0, sizeof context_data); memcpy(context_data + 0x20, chip, 8); context_data[1] = 0xA7; // an address, never shown
 }
 static int ext_state(void) { AppLinkBluetooth b; memset(&b, 0, sizeof b); bt_driver_app_state(&b); return b.extended; }
 static int boot(void) { // the console starts, and OneFamily with it. -1 = Bluetooth is off
@@ -231,6 +257,22 @@ int main(void) {
     fresh(0x672); group(TEXT - 0x56C0, 0, 5); limit(0x1574); accepted(); assert(s_ext_limit);
     fresh(0x1001); group(0x5A0000, 0, 5); accepted(); assert(!s_ext_limit && ext_state() == 0 && !has("78-byte")); // not needed from 9.00 on
 
+    // Low Energy below 9.00 is only looked at. The places that bt_driver.c changes are compared by accepted()
+    fresh(0x672); group_505(0x4A0000); low_energy(0x4A0000); contexts = 0; accepted();
+    assert(has("second vendor 6 times, 6 recognised, keys at 0x4A7010; HCI 1003: 1 (0x49D000), 200B: 2 (0x49D100), 200C: 3 (0x49D200), 200D: 4 (0x49D300)"));
+    assert(has("3 commands 20046204@49E000 20046205@49E010 80086201@49E100") && has("1 tables 0x21A58+0x500@49E818") && contexts == 1 && context_at == 0x26E8CA0);
+    assert(has("context 0x26E8CA0, lookup 0x49FFD8, chip at +0x20: FF FE 8F FE D8 3F 5B 87, Low Energy yes") && !has(" A7"));
+    for (int bad = 0; bad < 4; ++bad) { // no Low Energy, two candidates, no answer yet, no context
+        fresh(0x672); group_505(0x4A0000); low_energy(0x4A0000); context_rc = 0;
+        if (bad == 0) context_data[0x24] = 0x98;
+        if (bad == 1) memcpy(context_data + 0x40, chip, 8);
+        if (bad == 2) context_rc = 2;
+        if (bad == 3) kernel[0x4A0000 - 0x4E] = 0x0D;
+        contexts = 0; accepted(); assert(contexts == (bad < 3) && has(bad == 0 ? "Low Energy no" : bad == 1 ? "not found (0, 2)" : bad == 2 ? "not found (2, 0)" : "the context was not found (0)"));
+    }
+    context_rc = 0;
+    fresh(0x672); low_energy(0x4A0000); contexts = 0; refused(SEARCH_MISSING); assert(!contexts); // without the five places no more is read
+    fresh(0x1001); group(0x5A0000, 0, 5); accepted(); assert(!has("Low Energy check"));             // not from 9.00 on
     // FW 5.05: the distances are others, the jumps tell which product belongs to each vendor
     fresh(0x505); group_505(0x5A0937); accepted(); assert(has("by their jumps")); wait30();
     assert(boot() == 0 && has("by their jumps, already changed") && !memcmp(s_search_places, want, sizeof want));
