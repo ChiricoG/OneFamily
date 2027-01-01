@@ -126,7 +126,19 @@ For Xbox 360, One and Series, Switch Pro, Stadia, DualShock 3, third-party PS4 c
 
 ### DualSense
 
-By Bluetooth. A cable only charges it.
+You play by Bluetooth. The cable charges it and can pair it.
+
+**Pair it with the cable (New, firmware 9.00 and later)**
+
+1. Connect the DualSense to the PS4 with a USB cable that also carries data.
+2. Press **PS**. The message "DualSense paired with this PS4" appears, and the controller connects by Bluetooth.
+3. Press a button on it and choose a user. You can take the cable off.
+
+It works with more than one DualSense, each with its own **PS** button. If nothing happens, take the cable off and connect it again. It is tested on firmware 12.50 and is new on the others: if OneFamily does not find the code that it needs, nothing is changed and you can pair it without the cable.
+
+> **A DualSense of another console:** as soon as the cable is connected, OneFamily turns its Bluetooth off, so that **PS** does not turn on that console. It comes back when you press **PS**, which pairs it with the PS4, or when you take the cable off. If you only want to charge it, set **Settings > Pair DualSense by Cable** to **Off**.
+
+**Pair it without a cable**
 
 1. With the controller off, hold **Create** and **PS** until the light blinks quickly.
 2. On the PS4 open **Settings > Devices > Bluetooth Devices**, choose **Wireless Controller** and confirm.
@@ -382,7 +394,7 @@ The other buttons stay as they are: with Cross on the Share button, the Cross bu
 | **Mouse and keyboard** | USB | — | — | **New.** [Guide](#mouse-and-keyboard) |
 
 **Not supported today**
-- DualSense and DualSense Edge by USB: the cable only charges them.
+- Playing with a DualSense or DualSense Edge by USB: the cable charges them, and it can [pair the DualSense](#dualsense).
 - Other controllers by Bluetooth, and Xbox controllers by Bluetooth below firmware 9.00: use a cable.
 - Mice and keyboards by Bluetooth.
 - Joy-Con 2 and the Switch 2 Pro Controller.
@@ -459,7 +471,7 @@ Open the Companion App: if OneFamily is not running, it shows what is missing. T
 
 ### The PS4 stopped after I turned on a Bluetooth controller
 
-Turn it on again. OneFamily notices it and leaves that function off, so the PS4 starts normally. To try again, turn the setting off and on: **More Bluetooth Controllers** or **DualSense Edge**. Please also open an issue with the [report](#reporting-bugs).
+Turn it on again. OneFamily notices it and leaves that function off, so the PS4 starts normally. To try again, turn the setting off and on: **More Bluetooth Controllers**, **DualSense Edge** or **Pair DualSense by Cable**. Please also open an issue with the [report](#reporting-bugs).
 
 ### DualSense connects, but no buttons respond
 
@@ -611,7 +623,7 @@ Donations are optional and go to the maintainer, [ChiricoG](https://github.com/C
 - **[Diram1x](https://github.com/Diramix)**: **Special thanks** for the pioneering research on PS4 Bluetooth allowlist patching and DualSense wireless HID communication, which inspired and served as the technical foundation for OneFamily's native Bluetooth DualSense integration.
 - **[pedrond654](https://github.com/pedrond654)**: PS2 adapter support for two controllers.
 - **[MaCHeaMaRoBi](https://github.com/MaCHeaMaRoBi)**: DualSense speaker audio, the analysis of the pairing problem and of Bluetooth Low Energy on firmware 9.00, and many console tests.
-- **[ezecernadas](https://github.com/ezecernadas)**: found where the pairing problem happens in the kernel.
+- **[ezecernadas](https://github.com/ezecernadas)**: found where the pairing problem happens in the kernel, and wrote the pairing of a DualSense by cable.
 - **[GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK)** (MIT): used by the game audio plugin.
 - **[ItsJokerZz](https://github.com/ItsJokerZz)**: cause and first fix of the freeze under nexHEN.
 - **[IceBorz](https://github.com/IceBorz)** and **[olvlid007](https://github.com/olvlid007)**: many console tests of the DualSense connection.

@@ -606,12 +606,13 @@ int main() {
     tap(RIGHT); assert(ui.cfg.more_bluetooth == 1 && get(INI_FILE_PATH).find("more_bluetooth = 1\n") != std::string::npos);
     for (int i = 0; i < 5; i++) tap(RIGHT); assert(ui.cfg.more_bluetooth == 4 && get(INI_FILE_PATH).find("more_bluetooth = 4\n") != std::string::npos); for (int i = 0; i < 4; i++) tap(LEFT); assert(ui.cfg.more_bluetooth == 0 && ui.cfg.switch_index == 0);
     tap(DOWN); tap(RIGHT); assert(ui.cfg.dualsense_edge == 1 && get(INI_FILE_PATH).find("dualsense_edge = 1\n") != std::string::npos); tap(LEFT); assert(ui.cfg.dualsense_edge == 0);
+    tap(DOWN); assert(ui.cfg.ds_usb_pair == 1); tap(RIGHT); assert(ui.cfg.ds_usb_pair == 0 && get(INI_FILE_PATH).find("dualsense_usb_pair = 0\n") != std::string::npos); tap(LEFT); assert(ui.cfg.ds_usb_pair == 1);
     tap(DOWN); tap(RIGHT); assert(ui.cfg.notifications_index == 1); tap(LEFT); assert(ui.cfg.notifications_index == 0);
     tap(DOWN); tap(RIGHT); assert(ui.cfg.back_button_index == 1); tap(LEFT);
-    tap(DOWN); tap(RIGHT); assert(ui.card == 9 && ui.cfg.combo_modifier_index == 1); tap(LEFT);
+    tap(DOWN); tap(RIGHT); assert(ui.card == 10 && ui.cfg.combo_modifier_index == 1); tap(LEFT);
     // Language: written and used at once. "Automatic" is the language of the console
     s_console_language = 4;
-    tap(DOWN); assert(ui.card == 10 && ui.cfg.language == 0 && I18n::current() == "en"); tap(LEFT); assert(ui.cfg.language == 0);
+    tap(DOWN); assert(ui.card == 11 && ui.cfg.language == 0 && I18n::current() == "en"); tap(LEFT); assert(ui.cfg.language == 0);
     tap(RIGHT); assert(I18n::current() == "en" && get(INI_FILE_PATH).find("\nlanguage = en\n") != std::string::npos);
     tap(RIGHT); assert(ui.cfg.language == 2 && I18n::current() == "it" && get(INI_FILE_PATH).find("\nlanguage = it\n") != std::string::npos);
     for (int i = 0; i < 9; i++) tap(RIGHT); assert(I18n::current() == "zh_Hant" && ui.cfg.language == (int)I18n::LANGUAGES.size() - 1);

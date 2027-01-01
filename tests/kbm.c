@@ -77,6 +77,7 @@ int daemon_sys_unlink(const char *path) { char *f = strncmp(path, "/data/", 6) ?
 int usb_driver_app_pads(AppLinkPad *p, int count, int max) { return count; }
 int bt_driver_app_pads(AppLinkPad *p, int count, int max) { return count; }
 void bt_driver_app_state(AppLinkBluetooth *b) {}
+int usb_pair_app_state(void) { return 1; }
 void ble_search_app_state(BleSearchState *b) { memset(b, 0, sizeof *b); }
 const char *generic_hid_button_name(uint32_t bit) { return ""; }
 const char *generic_hid_axis_name(int axis) { (void)axis; return "none"; }

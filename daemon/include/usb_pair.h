@@ -17,11 +17,23 @@ typedef struct {
     int32_t (*release)(libusb_device_handle*, int32_t);
     int32_t (*interrupt)(libusb_device_handle*, uint8_t, uint8_t*, int32_t, int32_t*, uint32_t);
     int32_t (*control)(libusb_device_handle*, uint8_t, uint8_t, uint16_t, uint16_t, unsigned char*, uint16_t, uint32_t);
+    uint8_t (*bus)(libusb_device*);     // these two can be missing
+    uint8_t (*address)(libusb_device*);
 } UsbPairApi;
 
+// For the Companion App, "cable_pairing" in onefamily.controllers
+enum {
+    USB_PAIR_WAITS = 0,     // not known yet
+    USB_PAIR_READY = 1,
+    USB_PAIR_OFF = 2,       // dualsense_usb_pair = 0
+    USB_PAIR_MISSING = 3,   // the kernel is not as expected, or the DualSense cannot be used by Bluetooth
+    USB_PAIR_CRASHED = 4    // the console stopped with it
+};
+int usb_pair_app_state(void);
+
 /**
- * DualSense on the cable (FW 12.50): PS pairs it with this console if needed and turns its Bluetooth on.
- * Plugging it in only to charge changes nothing. Call it from the main loop.
+ * DualSense on the cable: PS pairs it with this console if needed and turns its Bluetooth on.
+ * Plugging it in only to charge does not change its pairing. Call it from the main loop.
  */
 void usb_pair_poll_step(void);
 

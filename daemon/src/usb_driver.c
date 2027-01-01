@@ -141,6 +141,7 @@ void usb_driver_pair_api(UsbPairApi *api) {
         .open = p_sceUsbdOpen, .close = p_sceUsbdClose, .detach = p_sceUsbdDetachKernelDriver,
         .claim = p_sceUsbdClaimInterface, .release = p_sceUsbdReleaseInterface,
         .interrupt = p_sceUsbdInterruptTransfer, .control = p_sceUsbdControlTransfer,
+        .bus = p_sceUsbdGetBusNumber, .address = p_sceUsbdGetDeviceAddress,
     };
 }
 

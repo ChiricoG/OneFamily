@@ -157,6 +157,7 @@ static AppLinkPad bt_pad;
 int bt_driver_app_pads(AppLinkPad *p, int count, int max) { if (bt_pad.name) p[count++] = bt_pad; return count; }
 #include "ble_search.h"
 static BleSearchState ble;
+int usb_pair_app_state(void) { return 1; }
 void ble_search_app_state(BleSearchState *b) { *b = ble; }
 void bt_driver_app_state(AppLinkBluetooth *b) { *b = (AppLinkBluetooth){ .fw_bcd = 0x0900, .extended = 1, .bluetooth = true, .search = 1, .pairing_fix = 3, .audio = 5 }; }
 bool bt_driver_is_connected(void) { return bt_connected; }

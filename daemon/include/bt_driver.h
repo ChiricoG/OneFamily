@@ -96,6 +96,12 @@ void bt_driver_refresh_settings(void);
 bool bt_driver_kernel_code(uint32_t offset, uint8_t *data, uint32_t size);
 
 /**
+ * The same for all the code of the kernel, with the limit that the kernel gives in its own header.
+ * @return bytes read: 0 after the end or if it cannot be read, otherwise less than "size" only at the end.
+ */
+uint32_t bt_driver_kernel_text(uint32_t offset, uint8_t *data, uint32_t size);
+
+/**
  * Places in the kernel of this console: pointer to the context of the Bluetooth driver, and its lock. 0 = not known.
  */
 void bt_driver_kernel_places(uint32_t *context, uint32_t *lock);

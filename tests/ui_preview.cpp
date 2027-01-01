@@ -162,9 +162,10 @@ int main(int argc, char** argv) {
     // Settings
     for (int option = 4; option >= 0; option--) { cfg.more_bluetooth = option; SHOW(TAB_SETTINGS, 5, 0, pad, NULL, empty, ("settings_bluetooth" + std::to_string(option)).c_str()); }
     for (int on = 1; on >= 0; on--) { cfg.dualsense_edge = on; SHOW(TAB_SETTINGS, 6, 0, pad, NULL, empty, on ? "settings_edge" : "settings_edge_off"); }
+    for (int on = 0; on <= 1; on++) { cfg.ds_usb_pair = on; SHOW(TAB_SETTINGS, 7, 0, pad, NULL, empty, on ? "settings_cable" : "settings_cable_off"); }
     SHOW(TAB_SETTINGS, 0, 0, pad, NULL, empty, "settings_top");
     cfg.back_button_index = 1; up.m_state = UPDATER_UPDATE_AVAILABLE;
-    SHOW(TAB_SETTINGS, 9, 100, pad, "Settings saved & active!", empty, "settings_bottom_toast_update");
+    SHOW(TAB_SETTINGS, 10, 100, pad, "Settings saved & active!", empty, "settings_bottom_toast_update");
     up.m_state = UPDATER_IDLE;
 
     // Tester
@@ -443,7 +444,7 @@ int main(int argc, char** argv) {
     const HealthState healths[] = { HEALTH_RUNNING, HEALTH_OLD_RUNNING, HEALTH_RESTART, HEALTH_NOT_STARTED, HEALTH_STOPPED };
     for (int fix = 0; fix <= 5; fix++) {
         for (const PadStatus& p : states) { PADS(p, p, p, twin); pads.status.pairing_fix = fix; ALL_ROWS(); }
-        pads.cards.clear(); pads.status.pads.clear(); ALL_ROWS();
+        pads.cards.clear(); pads.status.pads.clear(); pads.status.cable_pairing = fix - 1; ALL_ROWS();
         // The other choices of each check, a different one in each round
         hr.state = healths[fix % 5]; hr.runningVersion = "v1.4.0-beta12"; hr.restartKnown = false; ALL_ROWS();
         hr = running();
@@ -489,7 +490,7 @@ int main(int argc, char** argv) {
     {
         ControllersView v; SearchView& s = v.search;
         #define SSHOW(name) do { ui.render(scene, cfg, TAB_CONTROLLERS, 0, 0, pad, tester, NULL, v, page.view, &up); finish(scene, name); } while (0)
-        v.line = ControllersView::CONNECT_LINE; SSHOW("connect_line"); v.page = ControllersView::CONNECT;
+        v.line = ControllersView::CONNECT_LINE; SSHOW("connect_line"); v.status.cable_pairing = 1; SSHOW("connect_line_cable"); v.page = ControllersView::CONNECT;
         s.page = SearchView::READY; SSHOW("search"); s.stopped = true; SSHOW("search_stopped"); s.stopped = false;
         s.page = SearchView::SEARCHING; SSHOW("search_waiting"); s.seconds = 18;
         s.pads.push_back(NearbyPad{ "Xbox Wireless Controller", "Ready to connect", 1, 3 }); SSHOW("search_running");

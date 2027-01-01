@@ -204,6 +204,8 @@ bool ConfigManager::load() {
                     config.more_bluetooth = v >= 0 && v < (int)MORE_BT_OPTIONS.size() ? v : 0;
                 } else if (strcasecmp(key.c_str(), "dualsense_edge") == 0) {
                     config.dualsense_edge = atoi(val.c_str()) != 0 ? 1 : 0;
+                } else if (strcasecmp(key.c_str(), "dualsense_usb_pair") == 0) {
+                    config.ds_usb_pair = atoi(val.c_str()) != 0 ? 1 : 0;
                 } else if (strcasecmp(key.c_str(), "enable_notifications") == 0 || strcasecmp(key.c_str(), "notifications") == 0) {
                     int v = atoi(val.c_str());
                     config.notifications_index = (v != 0) ? 0 : 1; // 0=Enabled (1), 1=Disabled (0)
@@ -318,6 +320,7 @@ bool ConfigManager::save() {
         "multi_usb = %d\n"
         "more_bluetooth = %d\n"
         "dualsense_edge = %d\n"
+        "dualsense_usb_pair = %d\n"
         "\n"
         "[Remap]\n"
         "swap_triggers_bumpers = %d\n"
@@ -349,6 +352,7 @@ bool ConfigManager::save() {
         config.multi_usb ? 1 : 0,
         config.more_bluetooth,
         config.dualsense_edge ? 1 : 0,
+        config.ds_usb_pair ? 1 : 0,
         swap_val,
         switch_val,
         config.combo_modifier_index,

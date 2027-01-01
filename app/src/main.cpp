@@ -312,7 +312,7 @@ int main() {
         }
 
         if (currentTabId == TAB_SETTINGS) {
-            const int TOTAL_CARDS = 11;
+            const int TOTAL_CARDS = 12;
 
             // Navigate Cards in Settings
             if (justPressed & ORBIS_PAD_BUTTON_UP) {
@@ -340,16 +340,18 @@ int main() {
                 } else if (selectedCard == 6) {
                     cfg.dualsense_edge ^= 1; changed = true;
                 } else if (selectedCard == 7) {
-                    cfg.notifications_index ^= 1; changed = true;
+                    cfg.ds_usb_pair ^= 1; changed = true;
                 } else if (selectedCard == 8) {
-                    cfg.back_button_index ^= 1; changed = true;
+                    cfg.notifications_index ^= 1; changed = true;
                 } else if (selectedCard == 9) {
-                    if (cfg.combo_modifier_index > 0) { cfg.combo_modifier_index--; changed = true; }
+                    cfg.back_button_index ^= 1; changed = true;
                 } else if (selectedCard == 10) {
+                    if (cfg.combo_modifier_index > 0) { cfg.combo_modifier_index--; changed = true; }
+                } else if (selectedCard == 11) {
                     if (cfg.language > 0) { cfg.language--; changed = true; }
                 }
                 if (changed) {
-                    if (selectedCard == 10) I18n::use(I18n::LANGUAGES[cfg.language].code);
+                    if (selectedCard == 11) I18n::use(I18n::LANGUAGES[cfg.language].code);
                     configMgr.save();
                     notify_daemon_reload();
                 }
@@ -379,18 +381,20 @@ int main() {
                 } else if (selectedCard == 6) {
                     cfg.dualsense_edge ^= 1; changed = true;
                 } else if (selectedCard == 7) {
-                    cfg.notifications_index ^= 1; changed = true;
+                    cfg.ds_usb_pair ^= 1; changed = true;
                 } else if (selectedCard == 8) {
-                    cfg.back_button_index ^= 1; changed = true;
+                    cfg.notifications_index ^= 1; changed = true;
                 } else if (selectedCard == 9) {
+                    cfg.back_button_index ^= 1; changed = true;
+                } else if (selectedCard == 10) {
                     if (cfg.combo_modifier_index < (int)ConfigManager::COMBO_MODIFIER_OPTIONS.size() - 1) {
                         cfg.combo_modifier_index++; changed = true;
                     }
-                } else if (selectedCard == 10) {
+                } else if (selectedCard == 11) {
                     if (cfg.language < (int)I18n::LANGUAGES.size() - 1) { cfg.language++; changed = true; }
                 }
                 if (changed) {
-                    if (selectedCard == 10) I18n::use(I18n::LANGUAGES[cfg.language].code);
+                    if (selectedCard == 11) I18n::use(I18n::LANGUAGES[cfg.language].code);
                     configMgr.save();
                     notify_daemon_reload();
                 }

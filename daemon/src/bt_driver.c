@@ -998,6 +998,48 @@ bool bt_driver_kernel_code(uint32_t offset, uint8_t *data, uint32_t size) {
     return true;
 }
 
+struct TextReadRequest {
+    uint32_t offset, size;
+    uint8_t  data[BTHID_CHUNK]; // Output
+};
+
+struct TextReadArgs {
+    void* function;
+    struct TextReadRequest* request;
+};
+
+static int read_text_chunk(void* thread, struct TextReadArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct TextReadRequest* r = args->request;
+    if (r->size > BTHID_CHUNK) return 22;
+    for (uint32_t i = 0; i < r->size; ++i) r->data[i] = ((const volatile uint8_t*)base)[r->offset + i];
+    return 0;
+}
+
+static uint32_t kernel_text_size(const uint8_t *header, uint32_t size);
+
+uint32_t bt_driver_kernel_text(uint32_t offset, uint8_t *data, uint32_t size) {
+    static struct TextReadRequest read; // written from Ring 0: its pages must already be resident
+    static uint32_t end = 0;
+    memset(&read, 0, sizeof(read));
+    if (s_current_fw_bcd < 0x0900 || size > BTHID_CHUNK) return 0;
+    if (!end) {
+        read.size = 0x400;
+        if (daemon_syscall(SYS_KEXEC, (long)read_text_chunk, (long)&read, 0) != 0 || memcmp(read.data, "\x7F" "ELF", 4) != 0) return 0;
+        end = kernel_text_size(read.data, 0x400);
+    }
+    if (offset >= end) return 0;
+    read.offset = offset;
+    read.size = size < end - offset ? size : end - offset;
+    if (daemon_syscall(SYS_KEXEC, (long)read_text_chunk, (long)&read, 0) != 0) return 0;
+    memcpy(data, read.data, read.size);
+    return read.size;
+}
+
 void bt_driver_kernel_places(uint32_t *context, uint32_t *lock) {
     uint32_t verified = verified_ctx_off(s_current_fw_bcd);
     *context = verified ? verified : s_derived_ctx_off;

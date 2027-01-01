@@ -23,6 +23,7 @@ struct AppConfig {
     int disable_speaker;     // 0 = Enabled, 1 = Mute USB DS4 Speaker (INI-only)
     int more_bluetooth;    // Another brand over Bluetooth: 0 = Off, 1 = Nintendo, 2 = Nintendo, buttons and sticks only, 3 = Xbox One, 4 = Xbox Series
     int dualsense_edge;    // 1 = the DualSense Edge can connect by Bluetooth
+    int ds_usb_pair;       // 1 = PS on the cable pairs a DualSense (Issue #164). Default 1
     int multi_usb;           // 1 = Up to 4 USB controllers, 0 = First one only (INI-only)
 
     int language;            // index of I18n::LANGUAGES, 0 = the language of the PS4 (only for this app)
@@ -61,6 +62,7 @@ struct AppConfig {
         disable_speaker = 0;     // Enabled
         more_bluetooth = 0;    // Off
         dualsense_edge = 0;    // Off
+        ds_usb_pair = 1;       // On
         multi_usb = 1;           // Enabled
         language = 0;
         ds_bt_mode = 1;          // Extended Mode (78-byte Report 0x31)

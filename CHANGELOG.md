@@ -4,6 +4,16 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Pair a DualSense by Cable ([#164](https://github.com/ChiricoG/OneFamily/issues/164))**: Connect the DualSense to the PS4 with a cable and press PS: it is paired with this PS4 and connects by Bluetooth. Found, written and tested on FW 12.50 by @ezecernadas.
+  - The PS4 blocks the cable of a DualSense in its USB code. OneFamily leaves this one controller out, then uses the function of the PS4 that pairs a DualShock 4 by cable. Everything is restored when it is turned off.
+  - Known places for FW 9.00 and 12.50. On the other firmwares from 9.00 on, OneFamily searches for the same code: if something is different, or is there twice, nothing is changed. Checked on the kernel of FW 9.00 and with simulated controllers, not on a console yet, except for 12.50.
+  - More than one DualSense on the cable, each with its own PS button. One that is in use by Bluetooth is left alone, and other controllers are not slowed down.
+  - A DualSense of another console has its Bluetooth off from the moment it is connected until PS is pressed or the cable is taken off, so PS does not turn on that console.
+  - **Settings > Pair DualSense by Cable** turns it off (`dualsense_usb_pair = 0`). Diagnostics tells if it works on this PS4.
+  - If the PS4 stops, the next start goes without it. After a second time it stays off for that version.
+  - The key of the connection is never written to the log or to a file.
+
 ## [v1.4.0-beta6] - Pre-release (2027-01-01)
 
 > Two-player arcade sticks such as the X-Arcade Tankstick, and up to four controllers on the Xbox 360 wireless receiver.

@@ -60,6 +60,7 @@ void usb_driver_send_rumble(uint8_t l, uint8_t s) { vibe(0, l, s); }
 void usb_driver_send_rumble_slot(int slot, uint8_t l, uint8_t s) { vibe(slot + 1, l, s); }
 void bt_driver_send_rumble_slot(int slot, uint8_t l, uint8_t s, const uint8_t*) { vibe(slot + 11, l, s); }
 void ble_search_poll(uint64_t) {} void ble_search_shutdown() {}
+void usb_pair_poll_step() {} void usb_pair_shutdown() {}
 void app_link_poll_learn(uint64_t) {} void app_link_write_status() {}
 void vpad_check_user_rebind(int) {} void vpad_poll_rumble() {} void vpad_shutdown() {}
 }

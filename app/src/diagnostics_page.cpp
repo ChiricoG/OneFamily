@@ -209,6 +209,8 @@ static std::string explain(const std::string& text) {
         { "no input for", "a DualSense was connected, but no buttons arrived." },
         { "Pairing fix: the console stopped", "the console stopped with the pairing fix. It is off until the next restart." },
         { "Pairing fix", "the pairing fix could not be turned on." },
+        { "USB pairing: the console stopped", "the PS4 stopped with the pairing by cable, so it is off." },
+        { "USB pairing", "a DualSense could not be paired by cable." },
         { "no reports in Extended mode", "no buttons arrived in Extended mode. The DualSense uses Safe Mode." },
         { "does not take 78-byte reports", "the PS4 did not accept Extended mode. The DualSense uses Safe Mode." },
         { "code for 78-byte reports was not", "the PS4 did not accept Extended mode. The DualSense uses Safe Mode." },
@@ -343,8 +345,14 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
         return item(T, DIAG_OFF, "None by Bluetooth", "The DualSense Edge is ready to connect, and so is the DualSense.",
                     "To pair it, hold Create and PS until the light blinks, then choose it in the PS4: Settings > Devices > Bluetooth Devices.");
     }
+    if (count == 0 && st.cable_pairing == 4) {
+        return item(T, DIAG_NOTE, "None by Bluetooth", "Pairing by cable is off, because the PS4 stopped with it. In the PS4 settings a DualSense can still be paired.",
+                    "Create a report. To try again, turn Pair DualSense by Cable off and on in Settings.");
+    }
     if (count == 0) {
-        return item(T, DIAG_OFF, "None by Bluetooth", sentences("A DualSense without a cable is checked here.", fix));
+        return item(T, DIAG_OFF, "None by Bluetooth", sentences("A DualSense without a cable is checked here.", fix),
+                    st.cable_pairing == 1 ? "To pair one, connect its cable to the PS4 and press PS." :
+                    st.cable_pairing == 3 ? "To pair one, use the PS4: Settings > Devices > Bluetooth Devices. Pairing by cable is not possible on this PS4." : "");
     }
     const std::string inSafeMode = format("%d connected, Safe Mode", count);
     if (silent || waiting) {
@@ -543,7 +551,7 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const App
         "bluetooth.pending", "bluetooth.retry", "bluetooth.blocked", "pairing.pending", "pairing.retry", "pairing.blocked",
         "reconnect.pending", "reconnect.retry", "reconnect.blocked", "extended.pending", "extended.blocked", "extended.off", "extended.stopped",
         "bt_edge.pending", "bt_edge.blocked", "bt_nintendo.pending", "bt_nintendo.blocked", "bt_xbox.pending", "bt_xbox.blocked",
-        "bt_xbox_le.pending", "bt_xbox_le.blocked", "ble_search.pending", "audio.pending", "audio.retry", "audio.blocked"
+        "bt_xbox_le.pending", "bt_xbox_le.blocked", "ble_search.pending", "usbpair.pending", "usbpair.retry", "usbpair.blocked", "audio.pending", "audio.retry", "audio.blocked"
     };
     std::string markers;
     for (size_t i = 0; i < sizeof(MARKERS) / sizeof(MARKERS[0]); i++) if (read_data(MARKERS[i], text, 1)) markers += std::string(MARKERS[i]) + "\n";

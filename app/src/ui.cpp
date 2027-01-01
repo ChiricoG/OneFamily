@@ -390,9 +390,10 @@ void UI::draw_rows(Scene2D* scene, const SettingRow* rows, int count, int select
         draw_card(scene, x, rowY, w, rowH, isSelected);
         draw_icon(scene, rows[i].icon, x + PAD + 16, rowY + rowH / 2, isSelected ? COLOR_WHITE : COLOR_BLUE_BRIGHT);
         int textX = x + PAD + 56, textW = stepperX - PAD - textX;
-        draw_text(scene, rows[i].title, fontCardTitle, textX, rowY + rowH / 2 - 14, textW, COLOR_WHITE);
-        draw_text(scene, rows[i].desc, fontCardDesc, textX, rowY + rowH / 2 + 15, textW, isSelected ? COLOR_TEXT : COLOR_TEXT_DIM);
-        draw_stepper(scene, stepperX, rowY + (rowH - 48) / 2, stepperW, 48, rows[i], isSelected);
+        const int lines = rowH < 62 ? 12 : 14, stepperH = rowH < 62 ? 42 : 48; // a long list is closer together
+        draw_text(scene, rows[i].title, fontCardTitle, textX, rowY + rowH / 2 - lines, textW, COLOR_WHITE);
+        draw_text(scene, rows[i].desc, fontCardDesc, textX, rowY + rowH / 2 + lines + (rowH < 62 ? 0 : 1), textW, isSelected ? COLOR_TEXT : COLOR_TEXT_DIM);
+        draw_stepper(scene, stepperX, rowY + (rowH - stepperH) / 2, stepperW, stepperH, rows[i], isSelected);
     }
 }
 
@@ -546,13 +547,15 @@ void UI::render_settings(Scene2D* scene, const AppConfig& cfg, int selectedCard)
             "One brand at a time, together with the DualSense.", STEPS(MORE_BT_OPTIONS, cfg.more_bluetooth) },
         { ICON_DUALSENSE, "DualSense Edge", cfg.dualsense_edge ? "Pair it in the PS4 settings: Devices > Bluetooth Devices. It works like a DualSense." :
             "Turn it on to connect this model by Bluetooth. Other controllers do not change.", TOGGLE(EDGE_OPTIONS, cfg.dualsense_edge) },
+        { ICON_USB, "Pair DualSense by Cable", cfg.ds_usb_pair ? "Connect the cable and press PS. One from another console has its Bluetooth off until then." :
+            "Turn it on to pair a DualSense with its cable. Now the cable only charges it.", TOGGLE(EDGE_OPTIONS, cfg.ds_usb_pair) },
         { ICON_BELL, "System Notifications", "Pop-up messages when a controller connects or disconnects.", TOGGLE(NOTIFICATIONS_OPTIONS, cfg.notifications_index) },
         { ICON_BACK, "Back / View Button", "What the Xbox View / Back or the Switch Minus button does.", TOGGLE(BACK_BUTTON_OPTIONS, cfg.back_button_index) },
         { ICON_TOUCHPAD, "Touchpad Combo Button", "Hold it with a direction for touchpad clicks. With Deferred, Share alone still works.", STEPS(COMBO_MODIFIER_OPTIONS, cfg.combo_modifier_index) },
         { ICON_LANGUAGE, "Language", "Language of this app. Automatic follows the PS4.", I18n::LANGUAGES[cfg.language].name,
           cfg.language > 0, cfg.language < (int)I18n::LANGUAGES.size() - 1, NULL, -1 }
     };
-    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), selectedCard, CONTENT_X, CONTENT_W, 62, 340);
+    draw_rows(scene, rows, sizeof(rows) / sizeof(rows[0]), selectedCard, CONTENT_X, CONTENT_W, 58, 340);
 
     const Hint hints[] = {
         { BTN_L1, BTN_R1, "Tabs", false }, { BTN_ARROWS, BTN_NONE, "Change", true },
@@ -880,7 +883,8 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
         draw_card(scene, x, y, w, h);
         draw_card_title(scene, ICON_INFO, "Other controllers", x, y, w);
         draw_text(scene, "DualSense", fontValue, x + PAD, y + 88, w - 2 * PAD, COLOR_WHITE);
-        draw_paragraph(scene, "In the PS4: Settings > Devices > Bluetooth Devices.", fontCardDesc, x + PAD, y + 120, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_paragraph(scene, view.status.cable_pairing == 1 ? "Connect its cable to the PS4 and press PS. Or, in the PS4: Settings > Devices > Bluetooth Devices." :
+                       "In the PS4: Settings > Devices > Bluetooth Devices.", fontCardDesc, x + PAD, y + 120, w - 2 * PAD, 30, COLOR_TEXT);
         draw_text(scene, "Switch Pro, Joy-Con, first Xbox One S", fontValue, x + PAD, y + 212, w - 2 * PAD, COLOR_WHITE);
         draw_paragraph(scene, "First choose the brand in Settings > More Bluetooth Controllers of this app, then connect it in the PS4 in the same way.",
                        fontCardDesc, x + PAD, y + 244, w - 2 * PAD, 30, COLOR_TEXT);
