@@ -326,6 +326,8 @@ static void ensure_ipc_dependencies(void) {
     }
 }
 
+static uint64_t s_user_service_us = 0; // when OneFamily started the user service itself
+
 static void init_user_service(void) {
     if (g_hUserService == 0) {
         ensure_ipc_dependencies();
@@ -337,6 +339,7 @@ static void init_user_service(void) {
             daemon_sys_dlsym(g_hUserService, "sceUserServiceGetUserName", (void**)&p_sceUserServiceGetUserName);
             if (p_sceUserServiceInitialize) {
                 int r = p_sceUserServiceInitialize(NULL);
+                if (r == 0) s_user_service_us = daemon_sys_time_us();
                 daemon_log(LOG_LEVEL_INFO, "sceUserServiceInitialize() = 0x%08X", r);
             }
         } else {
@@ -408,19 +411,28 @@ static int count_user_pads(void) {
     init_user_service();
     if (!p_sceUserServiceGetLoginUserIdList || !p_scePadReadState) return 0;
     SceUserServiceLoginUserIdList list;
-    memset(&list, 0, sizeof(list));
-    if (p_sceUserServiceGetLoginUserIdList(&list) != 0) return 0;
+    int users = 0, rc = 0, open_rc = 0;
+    // On a console where OneFamily started the service itself, this function ended at once without finding the user who
+    // was there (Issue #157). On another one, where the service was already running, it worked. Give it some time
+    for (int attempt = 0; attempt < 6; attempt++) {
+        if (attempt) daemon_sys_usleep(20000);
+        memset(&list, 0, sizeof(list));
+        rc = p_sceUserServiceGetLoginUserIdList(&list);
+        for (int i = 0; rc == 0 && i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) users += real_user(list.userId[i]);
+        if (users || !s_user_service_us || daemon_sys_time_us() - s_user_service_us > 1000000ULL) break;
+    }
 
     int connected = 0;
     for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
         SceUserServiceUserId user = list.userId[i];
-        if (user == SCE_USER_SERVICE_USER_ID_INVALID || user == 0) continue;
+        if (!users || !real_user(user)) continue;
         bool opened = false;
         int32_t pad = p_scePadGetHandle ? p_scePadGetHandle(user, 0, 0) : -1;
         if (pad < 0 && p_scePadOpen && p_scePadClose) {
             pad = p_scePadOpen(user, 0, 0, NULL);
             opened = pad >= 0;
         }
+        if (pad < 0) open_rc = pad;
         if (pad < 0) continue;
         for (int attempt = 0; attempt < 3; attempt++) {
             union { OrbisPadData data; uint8_t room[256]; } state;
@@ -432,6 +444,13 @@ static int count_user_pads(void) {
             if (opened) daemon_sys_usleep(10000);
         }
         if (opened) p_scePadClose(pad);
+    }
+    static int s_last[4] = { -1 };
+    static int s_logged = 0;
+    const int seen[4] = { users, connected, rc, open_rc };
+    if (memcmp(s_last, seen, sizeof(seen)) != 0 && s_logged++ < 30) {
+        memcpy(s_last, seen, sizeof(seen));
+        daemon_log(LOG_LEVEL_INFO, "Users: %d logged in (0x%08X), %d with a connected controller (0x%08X)", users, rc, connected, open_rc);
     }
     return connected;
 }
@@ -917,6 +936,8 @@ int vpad_ensure_subsystem(void) {
         }
     }
 
+    init_user_service(); // well before the first controller, see count_user_pads()
+
     if (!p_scePadVirtualDeviceAddDevice || !p_scePadVirtualDeviceInsertData) {
         daemon_log(LOG_LEVEL_ERROR, "VirtualDevice APIs not exported by libScePad");
         return -2;
@@ -1246,7 +1267,11 @@ unsigned vpad_poll_logout(uint64_t now) {
 
     SceUserServiceLoginUserIdList list;
     for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) list.userId[i] = SCE_USER_SERVICE_USER_ID_INVALID;
-    if (p_sceUserServiceGetLoginUserIdList(&list) != 0) return 0;
+    int rc = p_sceUserServiceGetLoginUserIdList(&list);
+    static int s_last_rc = 0;
+    if (rc != s_last_rc) daemon_log(LOG_LEVEL_INFO, "Users: list of who is logged in = 0x%08X", rc);
+    s_last_rc = rc;
+    if (rc != 0) return 0;
 
     int users = 0, left = 0, joined = 0;
     for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {

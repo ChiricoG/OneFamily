@@ -25,7 +25,8 @@ int daemon_sys_dlsym(int h, const char *n, void **o) { return -1; }
 static struct { int kind, late; } user[4];
 static int users, opened, connects, disconnects, added, binds, list_rc, open_rc;
 static unsigned gone; // users who logged out, by number
-static int login_list(SceUserServiceLoginUserIdList *l) { int n = 0; for (int i = 0; i < 4; i++) l->userId[i] = -1; for (int i = 0; i < users; i++) if (!(gone >> i & 1)) l->userId[n++] = 0x10000001 + i; return list_rc; }
+static int warm_up, warm_rc;
+static int login_list(SceUserServiceLoginUserIdList *l) { int n = 0; if (warm_up > 0) { warm_up--; memset(l, 0, sizeof *l); return warm_rc; } for (int i = 0; i < 4; i++) l->userId[i] = -1; for (int i = 0; i < users; i++) if (!(gone >> i & 1)) l->userId[n++] = 0x10000001 + i; return list_rc; }
 static int32_t get_handle(int32_t u, uint32_t t, uint32_t i) { return -1; }
 static int32_t pad_open(int32_t u, int32_t t, int32_t i, void *p) { if (open_rc) return open_rc; opened++; return 0x100 + (u - 0x10000001); }
 static int32_t pad_close(int32_t h) { opened--; return 0; }
@@ -66,7 +67,7 @@ int main(void) {
     p_scePadSetConnection = set_connection; p_sceMbusBindDeviceWithUserId = bind_user;
 
     // Alone: as before
-    start(CONFIG_MODE_AUTO, 1, 0, 0); int a = open_pad(1); assert(connects == 1); user[0].kind = 2; vpad_slot_close(a); assert(disconnects == 1);
+    start(CONFIG_MODE_AUTO, 1, 0, 0); int a = open_pad(1); assert(connects == 1 && log_has("Users: 1 logged in (0x00000000), 0 with a connected controller (0x00000000)")); user[0].kind = 2; vpad_slot_close(a); assert(disconnects == 1);
     // Nobody logged in yet, or the list cannot be read: as before
     start(CONFIG_MODE_AUTO, 0, 0, 0); a = open_pad(1); assert(connects == 1); vpad_slot_close(a); assert(disconnects == 1);
     start(CONFIG_MODE_AUTO, 1, 1, 0); list_rc = -1; a = open_pad(1); assert(connects == 1); vpad_slot_close(a);
@@ -82,6 +83,14 @@ int main(void) {
     start(CONFIG_MODE_AUTO, 1, 0, 0); a = open_pad(1); assert(connects == 1); users = 2; user[0].kind = 2; user[1].kind = 1; vpad_slot_close(a); assert(!disconnects);
     // Merge mode replaces the controller of the first user: as before
     start(CONFIG_MODE_MERGE, 1, 1, 0); a = open_pad(1); assert(connects == 1 && binds == 1); vpad_slot_close(a); assert(disconnects == 1);
+
+    // The user service was just started by OneFamily: its list is empty, or an error, for a moment (Issue #157)
+    for (int error = 0; error < 2; error++) {
+        start(CONFIG_MODE_AUTO, 1, 1, 0); warm_up = 3; warm_rc = error ? -1 : 0; a = -1; now += 5000000; s_user_service_us = now;
+        assert(!vpad_slot_open_dev(VPAD_SOURCE_BT, 1, &a) && !warm_up && !connects); vpad_slot_close(a);
+    }
+    start(CONFIG_MODE_AUTO, 0, 0, 0); now += 5000000; s_user_service_us = now; uint64_t before = now; assert(!vpad_slot_open_dev(VPAD_SOURCE_BT, 1, &a) && connects == 1 && now - before < 300000); vpad_slot_close(a);
+    s_user_service_us = 0;
 
     // Issue #152: several virtual pads
     start(CONFIG_MODE_AUTO, 1, 0, 0); a = open_pad(1); int b = open_pad(2); assert(connects == 1 && a != b && log_has("another virtual pad is active"));

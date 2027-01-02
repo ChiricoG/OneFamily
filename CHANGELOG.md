@@ -10,6 +10,9 @@ All notable changes to the OneFamily project are documented in this file.
   - Below FW 9.00 turning it off was never tried, so only the virtual controller is released: press PS to use the DualSense again.
   - USB controllers and the other Bluetooth brands do not change. Checked with simulated controllers, not on a console yet.
 
+### Fixed
+- **DualShock 4 That Stops When a DualSense Joins ([#157](https://github.com/ChiricoG/OneFamily/issues/157))**: The correction of v1.3.2 and v1.4.0-beta2 did not work on every PS4. OneFamily asked who is logged in right after it had started the user service, and got no answer, so it did not see the DualShock 4. It now starts the service earlier, asks again, and writes the result in the log. To be confirmed on a console.
+
 ## [v1.4.0-beta7] - Pre-release (2027-01-01)
 
 > Pair a DualSense with its cable, and Extended mode on firmware 5.05.
