@@ -4,6 +4,12 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Log Out of PS4 with a DualSense ([#166](https://github.com/ChiricoG/OneFamily/issues/166))**: When a user logs out, the DualSense of that user turns off and its virtual controller is released, as with a DualShock 4. Before, it stayed on and its place stayed taken. Requested by @ezecernadas.
+  - With more users, only the controller of the one who left turns off. In Auto mode the PS4 does not tell who uses a controller, so OneFamily finds it out by itself. If it cannot, that controller stays on until everybody has logged out.
+  - Below FW 9.00 turning it off was never tried, so only the virtual controller is released: press PS to use the DualSense again.
+  - USB controllers and the other Bluetooth brands do not change. Checked with simulated controllers, not on a console yet.
+
 ## [v1.4.0-beta7] - Pre-release (2027-01-01)
 
 > Pair a DualSense with its cable, and Extended mode on firmware 5.05.

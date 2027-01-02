@@ -144,6 +144,8 @@ It works with more than one DualSense, each with its own **PS** button. If nothi
 2. On the PS4 open **Settings > Devices > Bluetooth Devices**, choose **Wireless Controller** and confirm.
 3. Press a button on it and choose a user. The next time, just press **PS**.
 
+**Log Out of PS4** turns off the DualSense of that user, as with a DualShock 4 (**New**). Press **PS** to turn it on and choose a user again. Below firmware 9.00 it stays on, and **PS** asks for the user.
+
 **Vibration, motion sensors, touchpad, lights and adaptive triggers** need **Extended** mode: Companion App > **Controllers** > **Triangle** > **Bluetooth Mode**. It is made for firmware **9.00 or later**. Below 9.00 it is **New** and nobody has used it yet: [read this first](#dualsense-by-bluetooth-below-firmware-900).
 
 <p align="center">

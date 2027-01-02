@@ -157,6 +157,11 @@ int main(int argc, char *argv[]) {
 
         uint64_t now_us = daemon_sys_time_us();
 
+        // Somebody chose "Log Out of PS4"
+        for (unsigned left = vpad_poll_logout(now_us), slot = 0; left; left >>= 1, ++slot) {
+            if (left & 1) bt_driver_user_left((int)slot);
+        }
+
         // Poll companion app vibration test IPC (every 50 ms)
         if ((now_us - last_vibe_check_us) >= 50000ULL) {
             last_vibe_check_us = now_us;

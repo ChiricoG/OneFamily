@@ -105,7 +105,7 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 
 `usb_pair.c` checks the DualSense on the cable, also two at once and while somebody plays with another controller: without PS only the Bluetooth of a controller from another console is turned off, one press pairs it and turns it on, a controller in use over Bluetooth is left alone, and the kernel change is refused on any other code and comes back. It checks the search for the code on firmwares without known places, where one different byte is enough to change nothing, and the crash guard. The controller and the registration in the kernel are simulated. Build it like `pairing_test.c`, without `translator.c`.
 
-`vpad_connection.c` checks the virtual pads next to other controllers (Issues #152 and #157): `scePadSetConnection` is used only for a lone pad. It includes `daemon/src/vpad.c` and needs no other file.
+`vpad_connection.c` checks the virtual pads next to other controllers (Issues #152 and #157): `scePadSetConnection` is used only for a lone pad. It also lets users log out (#166) with up to four virtual pads and original controllers: only the pads of who left are turned off. It includes `daemon/src/vpad.c` and needs no other file.
 
 ## Bluetooth Low Energy controllers host test (Issue #154)
 

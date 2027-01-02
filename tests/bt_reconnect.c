@@ -63,6 +63,7 @@ int vpad_slot_open_dev(VPadSource s, uint64_t k, int *slot) {
 }
 int vpad_send_data_slot(int s, const OrbisPadData *d) { assert(slots_open >> s & 1); last_pad = *d; sent++; return 0; }
 void vpad_slot_close(int s) { assert(slots_open >> s & 1); slots_open &= ~(1 << s); slot_closes++; }
+static uint64_t turned_off; static int offs; static long off_rc;
 long daemon_syscall(long n, ...) {
     va_list v; va_start(v, n); long a = va_arg(v, long), b = va_arg(v, long), c = va_arg(v, long); va_end(v);
     if (n == SYS_SYNC || n == SYS_FSYNC) return 0;
@@ -71,6 +72,7 @@ long daemon_syscall(long n, ...) {
     assert(n == SYS_IOCTL && a == 3 && fd_open);
     if (b == 0x8004622BL) { registered++; return 0; }
     if (b == 0x8004622CL) { registered--; return 0; }
+    if (b == 0x8008620BL) { assert(s_current_fw_bcd >= 0x0900); turned_off = *(uint64_t *)c; offs++; return off_rc; }
     struct { uint64_t address; uint8_t *d; uint64_t size, id; } *r = (void *)c;
     if (b == 0x8010622FL) { features++; return 0; } // calibration
     if (b == 0x80206232L) { assert(s_current_fw_bcd >= 0x0900 || ext_pending || s_ext_guard_us); outputs++; output_size = (int)r->size; if (out_rc) return out_rc; long_reports = true; return 0; }
@@ -86,6 +88,7 @@ static void input(uint64_t a, int x, int buttons) { // 0x01 report: length, 0xA1
     uint8_t d[12] = { 10, 0xA1, 0x01, x, 128, 128, 128, 8 | buttons, 0, 0, 0, 0 };
     reports[report_count].size = 12; reports[report_count].address = a; memcpy(reports[report_count++].data, d, 12); event(0x1F, a);
 }
+static void press_ps(uint64_t a) { input(a, 128, 0); reports[report_count - 1].data[9] = 1; }
 static void run(double s) { for (uint64_t end = now + (uint64_t)(s * 1e6); now < end; now += 4000) bt_driver_poll_step(); }
 static void stream(uint64_t a, double s) { for (int i = 0; i < s * 50; i++) { input(a, 120 + i % 16, 0); run(0.02); } }
 static void connect_pad(uint64_t a) { event(0x18, a); run(0.19); input(a, 127, 0); run(0.02); input(a, 126, 0); event(0x1A, a); run(0.01); }
@@ -243,6 +246,21 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     g_daemon_config.dualsense_bt_mode = 1; g_daemon_config.trigger_threshold = 30; g_daemon_config.guide_action = 2;
 
+    // Its user logs out of the PS4 (Issue #166): the virtual pad is given back at once and the controller turns off
+    for (int fw = 0; fw < 3; fw++) { // it works, the kernel refuses it, and below 9.00 it is not asked
+        restart(); s_current_fw_bcd = fw == 2 ? 0x0505 : 0x1250; offs = 0; off_rc = fw == 1 ? 0x802F020D : 0;
+        connect_pad(PAD_A); connect_pad(PAD_B); stream(PAD_A, 2); stream(PAD_B, 1); assert(slots_open == 3 && slot_opens == 2);
+        bt_driver_user_left(0); assert(slots_open == 2 && slot_closes == 1 && offs == (fw < 2) && (fw == 2 || turned_off == PAD_A));
+        stream(PAD_A, 0.2); assert(slot_opens == 2); // what still arrives does not ask for a user again
+        if (fw == 0) { event(0x19, PAD_A); run(5); assert(slots_open == 2 && slot_opens == 2); connect_pad(PAD_A); }
+        else { press_ps(PAD_A); run(0.02); assert(slot_opens == 2); stream(PAD_A, 40); assert(slot_opens == 2); press_ps(PAD_A); run(0.02); } // it stays on until PS
+        assert(slots_open == 3 && slot_opens == 3 && s_devices[0].connected && offs == (fw < 2));
+        bt_driver_user_left(3); bt_driver_user_left(-1); assert(slots_open == 3);
+        // Already off: only the virtual pad is released
+        event(0x19, PAD_A); run(5); assert(slots_open == 3); offs = 0; bt_driver_user_left(0); assert(slots_open == 2 && !offs);
+        connect_pad(PAD_A); assert(slots_open == 3);
+    }
+    off_rc = 0; s_current_fw_bcd = 0x1402;
     // Working controller: the virtual pad is there with the first report
     restart(); connect_pad(PAD_A); assert(slot_opens == 1); stream(PAD_A, 5);
     input(PAD_A, 127, 0x20); run(0.01); assert(last_pad.buttons == DS4_BUTTON_CROSS && s_devices[0].connected);

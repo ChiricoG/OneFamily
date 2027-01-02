@@ -41,6 +41,8 @@ void vpad_pulse_ps_button_slot(int slot);
 int  vpad_get_assigned_slot_num(int slot);
 const char* vpad_get_slot_user(int slot);
 int32_t vpad_get_slot_user_id(int slot);
+// Call it in every round. Bit mask of the virtual pads whose user has just logged out of the PS4 (Issue #166)
+unsigned vpad_poll_logout(uint64_t now_us);
 
 // Subsystem Lifecycle (initializes / unloads PRXs)
 int  vpad_init(void);

@@ -121,6 +121,11 @@ bool bt_driver_low_energy_guard(void);
  */
 int bt_driver_slot_of(uint64_t address);
 
+/**
+ * The user of this virtual pad logged out: a DualSense gives the pad back and turns off, as a DualShock 4 does.
+ */
+void bt_driver_user_left(int vpad_slot);
+
 #ifdef __cplusplus
 }
 #endif

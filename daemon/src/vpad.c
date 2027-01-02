@@ -105,6 +105,8 @@ typedef struct {
     uint8_t packet_counter;
     uint64_t device_key;
     SceUserServiceUserId bound_user_id;
+    SceUserServiceUserId owner; // Auto mode: the user who chose this pad in the menu of the PS4, 0 = not known
+    bool owner_old;             // users changed since then: look again
     bool needs_user_picker;
     uint64_t ps_pulse_until_us;
     bool ps_pulse_active;
@@ -362,6 +364,35 @@ static void init_hid_control(void) {
 
 static inline bool is_valid_dev_id(int64_t id) {
     return (id > 0 && (uint32_t)id != 0xFFFFFFFFU);
+}
+
+static void mark_stop(void);
+// Finds out whose virtual pad it is, see "Users who log out"
+static struct {
+    bool     active;
+    int      step, tries;
+    uint64_t step_us, next_us;
+    unsigned verify;          // virtual pads of somebody who logged out: turned off if no other user has them
+    int32_t  pad[SCE_USER_SERVICE_MAX_LOGIN_USERS];
+    bool     opened[SCE_USER_SERVICE_MAX_LOGIN_USERS];
+    unsigned match[SCE_USER_SERVICE_MAX_LOGIN_USERS]; // virtual pads that still follow the pattern
+} s_mark;
+
+static struct {
+    SceUserServiceUserId known[SCE_USER_SERVICE_MAX_LOGIN_USERS];
+    bool     valid, leaving;  // leaving: somebody was not in the last list, the next one must confirm it
+    uint64_t last_us;
+} s_users;
+
+static bool real_user(SceUserServiceUserId user) {
+    return user != SCE_USER_SERVICE_USER_ID_INVALID && user != 0;
+}
+
+static bool user_in(const SceUserServiceUserId *list, SceUserServiceUserId user) {
+    for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
+        if (real_user(user) && list[i] == user) return true;
+    }
+    return false;
 }
 
 static bool another_vpad_active(int slot) {
@@ -785,6 +816,10 @@ void vpad_check_user_rebind(ConfigMode mode) {
         list.userId[i] = SCE_USER_SERVICE_USER_ID_INVALID;
     }
     if (p_sceUserServiceGetLoginUserIdList(&list) == 0) {
+        // First vpad_poll_logout() releases the pads of a user who logged out
+        for (int i = 0; s_users.valid && i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
+            if (real_user(s_users.known[i]) && !user_in(list.userId, s_users.known[i])) return;
+        }
         int num_logged_in = 0;
         for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
             if (list.userId[i] != SCE_USER_SERVICE_USER_ID_INVALID && list.userId[i] != 0 && (uint32_t)list.userId[i] != 0xFFFFFFFFU) {
@@ -934,6 +969,8 @@ int vpad_slot_open_dev(VPadSource source, uint64_t device_key, int *out_slot) {
         vpad_poweroff_physical_ds4();
     }
 
+    mark_stop();
+    s_mark.tries = 0; // somebody will choose it soon
     // Before the virtual pad exists: a connected controller is certainly not this one (Issue #157)
     bool beside_other_pad = !any_prior_active && g_daemon_config.mode != CONFIG_MODE_MERGE && count_user_pads() > 0;
 
@@ -1003,6 +1040,8 @@ void vpad_slot_close(int slot) {
         return;
     }
 
+    mark_stop();
+    s_mark.verify &= ~(1u << slot);
     int handle = g_slots[slot].handle;
     daemon_log(LOG_LEVEL_INFO, "Closing Virtual Pad Slot %d (handle=0x%X, source=%d)",
                slot, handle, g_slots[slot].source);
@@ -1093,6 +1132,170 @@ bool vpad_is_active(void) {
     return g_vpad_active;
 }
 
+// -------------------------------------------------------------
+// Users who log out (Issue #166)
+// -------------------------------------------------------------
+// In Auto mode the PS4 asks who uses a controller and does not tell OneFamily the answer. With one user it does not
+// matter. With more, OneFamily finds it out: for 200 ms the lowest bit of the four stick values follows a pattern, another
+// one for each virtual pad, and OneFamily looks in whose controller the same pattern arrives. A game cannot notice it.
+#define USERS_CHECK_US   1000000ULL
+#define USERS_STALE_US   5000000ULL  // no check for so long: Rest Mode, or the console was busy. Start from the beginning
+#define MARK_STEPS       4
+#define MARK_STEP_US     50000ULL    // a pad at rest is sent every 16.6 ms
+#define MARK_TRIES       12
+static const uint8_t s_mark_codes[VPAD_MAX_SLOTS] = { 0x5, 0xA, 0x3, 0xC }; // one bit for each step
+
+static unsigned active_pads(VPadSource source) {
+    unsigned mask = 0;
+    for (int i = 0; i < VPAD_MAX_SLOTS; i++) {
+        if (g_slots[i].active && (source == VPAD_SOURCE_NONE || g_slots[i].source == source)) mask |= 1u << i;
+    }
+    return mask;
+}
+
+// Also when a virtual pad opens or closes: the next round starts again
+static void mark_stop(void) {
+    for (int i = 0; s_mark.active && i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
+        if (s_mark.opened[i] && p_scePadClose) p_scePadClose(s_mark.pad[i]);
+        s_mark.opened[i] = false;
+    }
+    s_mark.active = false;
+}
+
+static void mark_start(uint64_t now) {
+    for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
+        SceUserServiceUserId user = s_users.known[i];
+        s_mark.pad[i] = -1;
+        s_mark.opened[i] = false;
+        s_mark.match[i] = 0;
+        if (!real_user(user)) continue;
+        if (p_scePadGetHandle) s_mark.pad[i] = p_scePadGetHandle(user, 0, 0);
+        if (s_mark.pad[i] < 0 && p_scePadOpen && p_scePadClose) {
+            s_mark.pad[i] = p_scePadOpen(user, 0, 0, NULL);
+            s_mark.opened[i] = s_mark.pad[i] >= 0;
+        }
+        if (s_mark.pad[i] >= 0) s_mark.match[i] = active_pads(VPAD_SOURCE_NONE);
+    }
+    s_mark.step = 0;
+    s_mark.step_us = now;
+    s_mark.active = true;
+}
+
+static void mark_pad(int slot, OrbisPadData *data) {
+    if (!s_mark.active) return;
+    uint8_t bit = (s_mark_codes[slot] >> s_mark.step) & 1;
+    data->leftStick.x = (data->leftStick.x & 0xFE) | bit;
+    data->leftStick.y = (data->leftStick.y & 0xFE) | bit;
+    data->rightStick.x = (data->rightStick.x & 0xFE) | bit;
+    data->rightStick.y = (data->rightStick.y & 0xFE) | bit;
+}
+
+// True when all steps are done
+static bool mark_step(uint64_t now) {
+    if (now - s_mark.step_us < MARK_STEP_US) return false;
+    for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
+        if (!s_mark.match[i]) continue;
+        union { OrbisPadData data; uint8_t room[256]; } state;
+        memset(&state, 0, sizeof(state));
+        if (p_scePadReadState(s_mark.pad[i], &state) != 0 || !state.data.connected) {
+            s_mark.match[i] = 0;
+            continue;
+        }
+        for (int slot = 0; slot < VPAD_MAX_SLOTS; slot++) {
+            uint8_t bit = (s_mark_codes[slot] >> s_mark.step) & 1;
+            if ((state.data.leftStick.x & 1) != bit || (state.data.leftStick.y & 1) != bit ||
+                (state.data.rightStick.x & 1) != bit || (state.data.rightStick.y & 1) != bit) s_mark.match[i] &= ~(1u << slot);
+        }
+    }
+    s_mark.step_us = now;
+    if (++s_mark.step < MARK_STEPS) return false;
+    mark_stop();
+    for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
+        for (int slot = 0; slot < VPAD_MAX_SLOTS; slot++) {
+            if (!(s_mark.match[i] >> slot & 1) || !g_slots[slot].active) continue;
+            if (g_slots[slot].owner != s_users.known[i]) {
+                daemon_log(LOG_LEVEL_INFO, "Virtual DS4 Slot %d belongs to user 0x%X", slot, s_users.known[i]);
+            }
+            g_slots[slot].owner = s_users.known[i];
+            g_slots[slot].owner_old = false;
+            s_mark.verify &= ~(1u << slot);
+        }
+    }
+    return true;
+}
+
+unsigned vpad_poll_logout(uint64_t now) {
+    if (!p_sceUserServiceGetLoginUserIdList) return 0; // loaded with the first virtual pad
+    bool automatic = g_daemon_config.mode == CONFIG_MODE_AUTO;
+    unsigned bluetooth = active_pads(VPAD_SOURCE_BT);
+    s_mark.verify &= bluetooth;
+
+    if (s_mark.active) {
+        if (!mark_step(now)) return 0;
+        unsigned off = s_mark.verify;
+        s_mark.verify = 0;
+        return off;
+    }
+    if (s_mark.verify) {
+        mark_start(now);
+        return 0;
+    }
+    if (s_users.valid && now - s_users.last_us < USERS_CHECK_US) return 0;
+    if (now - s_users.last_us > USERS_STALE_US) s_users.valid = false;
+    s_users.last_us = now;
+
+    SceUserServiceLoginUserIdList list;
+    for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) list.userId[i] = SCE_USER_SERVICE_USER_ID_INVALID;
+    if (p_sceUserServiceGetLoginUserIdList(&list) != 0) return 0;
+
+    int users = 0, left = 0, joined = 0;
+    for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
+        users += real_user(list.userId[i]);
+        joined += real_user(list.userId[i]) && !user_in(s_users.known, list.userId[i]);
+        left += real_user(s_users.known[i]) && !user_in(list.userId, s_users.known[i]);
+    }
+    if (s_users.valid && left && !s_users.leaving) {
+        s_users.leaving = true;
+        return 0;
+    }
+    s_users.leaving = false;
+    if (!s_users.valid || left || joined) {
+        for (int i = 0; i < VPAD_MAX_SLOTS; i++) g_slots[i].owner_old = true;
+        s_mark.tries = 0;
+        s_mark.next_us = now;
+    }
+    bool was_valid = s_users.valid;
+    memcpy(s_users.known, list.userId, sizeof(s_users.known));
+    s_users.valid = true;
+
+    if (was_valid && left) {
+        unsigned off = 0;
+        for (int i = 0; i < VPAD_MAX_SLOTS; i++) {
+            SceUserServiceUserId owner = automatic ? g_slots[i].owner : g_slots[i].bound_user_id;
+            if ((bluetooth >> i & 1) && real_user(owner) && !user_in(list.userId, owner)) off |= 1u << i;
+        }
+        daemon_log(LOG_LEVEL_INFO, "Log out: %d users left, %d still here, Bluetooth pads 0x%X, of who left 0x%X", left, users, bluetooth, off);
+        if (!users) return bluetooth; // nobody is left: as with a DualShock 4, all of them
+        if (!automatic) return off;
+        s_mark.verify = off; // one of them may have moved to another user in the meantime
+        return 0;
+    }
+
+    // Whose pads are they? Only needed when there is a choice
+    unsigned unknown = 0;
+    for (int i = 0; i < VPAD_MAX_SLOTS; i++) {
+        if ((bluetooth >> i & 1) && (!g_slots[i].owner || g_slots[i].owner_old)) unknown |= 1u << i;
+    }
+    if (automatic && users > 1 && unknown && now >= s_mark.next_us && p_scePadReadState) {
+        if (s_mark.tries < MARK_TRIES && ++s_mark.tries == MARK_TRIES) {
+            daemon_log(LOG_LEVEL_INFO, "Users: nobody has the virtual pads 0x%X yet, looking once a minute", unknown);
+        }
+        s_mark.next_us = now + (s_mark.tries < MARK_TRIES ? 5000000ULL : 60000000ULL);
+        mark_start(now);
+    }
+    return 0;
+}
+
 int vpad_send_data_slot(int slot, const OrbisPadData *data) {
     if (slot < 0 || slot >= VPAD_MAX_SLOTS || !g_slots[slot].active || g_slots[slot].handle < 0 || !p_scePadVirtualDeviceInsertData || !data) {
         return -1;
@@ -1177,6 +1380,7 @@ int vpad_send_data_slot(int slot, const OrbisPadData *data) {
             daemon_log(LOG_LEVEL_INFO, "vpad_pulse_ps_button_slot(%d): PS button pulse complete, native user picker launched", slot);
         }
     }
+    mark_pad(slot, &send_data);
     // ScePadData offset 104 is connectedCount (must be 1 for valid connected state)
     send_data.count = 1;
     if (send_data.timestamp == 0) {

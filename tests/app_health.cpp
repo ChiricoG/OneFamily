@@ -62,7 +62,7 @@ void bt_driver_send_rumble_slot(int slot, uint8_t l, uint8_t s, const uint8_t*) 
 void ble_search_poll(uint64_t) {} void ble_search_shutdown() {}
 void usb_pair_poll_step() {} void usb_pair_shutdown() {}
 void app_link_poll_learn(uint64_t) {} void app_link_write_status() {}
-void vpad_check_user_rebind(int) {} void vpad_poll_rumble() {} void vpad_shutdown() {}
+void vpad_check_user_rebind(int) {} unsigned vpad_poll_logout(uint64_t) { return 0; } void bt_driver_user_left(int) {} void vpad_poll_rumble() {} void vpad_shutdown() {}
 }
 static void daemon_entry() { daemon_main(0, NULL); }
 static void start_daemon() {

@@ -100,6 +100,7 @@ typedef struct {
     bool     extended_mode;   // true once 78-byte 0x31 reports are active
     uint64_t last_input_time; // timestamp of last report
     uint64_t away_since;      // timestamp when pad went silent during grace period
+    uint64_t parked_us;       // its user logged out at this time: ignored until it connects again, or PS. 0 = no
     uint64_t last_output_time;// timestamp of last sent output report (rumble / keep-alive)
     uint8_t  last_color[3];   // cached current lightbar color for keep-alive reports
     uint8_t  last_motor_large; // latest rumble values for audio reports / keep-alive
@@ -1059,6 +1060,34 @@ int bt_driver_low_energy_state(void) {
 int bt_driver_slot_of(uint64_t address) {
     const BtDevice *dev = bt_dev_find(address);
     return dev && dev->connected ? dev->vpad_slot : -1;
+}
+
+// "Log Out of PS4" turns a DualShock 4 off and asks for the user again when it comes back (Issue #166). The request of the
+// kernel was tried on FW 9.00 (Issue #125): the DualSense was off after 164 ms, came back with PS and was still paired.
+// Nobody has tried it below 9.00, and other brands could forget the console, so there it stays on. With the virtual pad
+// gone it would ask for a user at once: it is ignored until somebody presses PS.
+#define BT_DISCONNECT 0x8008620BUL
+void bt_driver_user_left(int vpad_slot) {
+    for (int i = 0; vpad_slot >= 0 && i < BT_MAX_DEVICES; ++i) {
+        BtDevice *dev = &s_devices[i];
+        if (!dev->address || dev->vpad_slot != vpad_slot || dev->kind != KIND_DUALSENSE) continue;
+        uint64_t address = dev->address;
+        if (dev->last_ev_type == 0x19) { // already off, only the virtual pad was held for it
+            daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): its user logged out, releasing Slot %d", (unsigned long long)address, vpad_slot);
+            bt_dev_release(dev);
+            return;
+        }
+        if (address == s_audio_address) dualsense_audio_stop("log out", true);
+        vpad_slot_close(vpad_slot);
+        dev->vpad_slot = -1;
+        dev->connected = false;
+        dev->away_since = 0;
+        dev->parked_us = dev->last_input_time = daemon_sys_time_us();
+        long rc = s_current_fw_bcd >= 0x0900 ? daemon_syscall(SYS_IOCTL, (long)s_bt_fd, BT_DISCONNECT, (long)&address) : -1;
+        daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): its user logged out, Slot %d released, %s (0x%08X)", (unsigned long long)address, vpad_slot,
+                   rc == 0 ? "turning it off" : "it stays on until PS is pressed", (uint32_t)rc);
+        return;
+    }
 }
 
 // -------------------------------------------------------------
@@ -3316,6 +3345,12 @@ static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, siz
         return;
     }
 
+    if (dev->parked_us) {
+        uint64_t now = daemon_sys_time_us();
+        dev->last_input_time = now;
+        if (!(data[9] & 0x01) || now - dev->parked_us < 1000000ULL) return;
+        dev->parked_us = 0;
+    }
     if (!dev->connected) {
         int opened = bt_dev_open(dev);
         if (opened == BT_OPEN_FAILED) return;
@@ -3753,6 +3788,7 @@ void bt_driver_poll_step(void) {
                         existing->last_raw_len = 0;
                         existing->last_ev_type = ev_type;
                         if (ev_type == 0x18) {
+                            existing->parked_us = 0;
                             bt_link_diag_reset(existing);
                             bt_link_identify(existing);
                         }
