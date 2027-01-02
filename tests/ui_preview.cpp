@@ -160,12 +160,9 @@ int main(int argc, char** argv) {
     ui.set_health(running());
 
     // Settings
-    for (int option = 5; option >= 0; option--) { cfg.more_bluetooth = option; SHOW(TAB_SETTINGS, 5, 0, pad, NULL, empty, ("settings_bluetooth" + std::to_string(option)).c_str()); }
-    for (int on = 1; on >= 0; on--) { cfg.dualsense_edge = on; SHOW(TAB_SETTINGS, 6, 0, pad, NULL, empty, on ? "settings_edge" : "settings_edge_off"); }
-    for (int on = 0; on <= 1; on++) { cfg.ds_usb_pair = on; SHOW(TAB_SETTINGS, 7, 0, pad, NULL, empty, on ? "settings_cable" : "settings_cable_off"); }
     SHOW(TAB_SETTINGS, 0, 0, pad, NULL, empty, "settings_top");
-    cfg.back_button_index = 1; up.m_state = UPDATER_UPDATE_AVAILABLE;
-    SHOW(TAB_SETTINGS, 10, 100, pad, "Settings saved & active!", empty, "settings_bottom_toast_update");
+    up.m_state = UPDATER_UPDATE_AVAILABLE;
+    SHOW(TAB_SETTINGS, 5, 100, pad, NULL, empty, "settings_bottom_toast_update");
     up.m_state = UPDATER_IDLE;
 
     // Tester
@@ -185,10 +182,14 @@ int main(int argc, char** argv) {
     tester.testMode = true;
     SHOW(TAB_TESTER, 0, 0, none, NULL, empty, "tester_testmode_disconnected");
     tester.testMode = false;
-    tester.selectedSlot = 0;
+    tester.selectedSlot = 0; tester.fromPage = true; SHOW(TAB_TESTER, 0, 0, pad, NULL, empty, "tester_from_controller"); SHOW(TAB_TESTER, 0, 0, none, NULL, empty, "tester_from_controller_gone"); tester.fromPage = false;
 
     // Controllers
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, empty, "controllers_empty");
+    for (ControllersView::Line line : { ControllersView::CONNECT_LINE, ControllersView::KBM_LINE, ControllersView::DS4_LINE, ControllersView::HELP_LINE }) {
+        ControllersView v; v.line = line; PadCard c; c.native = true; v.cards.push_back(c); v.ds4.enabled = line == ControllersView::DS4_LINE;
+        SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, ("controllers_first" + std::to_string(line)).c_str());
+    }
     HealthReport stopped; stopped.state = HEALTH_STOPPED; ui.set_health(stopped);
     SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, empty, "controllers_not_running");
     ui.set_health(running());
@@ -316,30 +317,44 @@ int main(int argc, char** argv) {
     for (int i = 0; i < KBM_ACTIONS; i++) m.kbm.cfg.key[i] = i < 12 ? OF_KEYS[i + 5].key : i < 15 ? 0 : 0x5B; m.kbm.cfg.key[13] = 0x35; m.kbm.cfg.key[21] = 0x64; m.kbm.cfg.key[20] = OF_MOUSE_FORWARD; SHOW(TAB_CONTROLLERS, 0, 0, none, NULL, m, "keys_long2");
     }
 
-    // DualSense
-    view.page = ControllersView::DUALSENSE; view.status = HidStatus(); view.status.pads.push_back(ds); view.dsCard = 1;
-    SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_single");
-    { AppConfig keep = cfg; view.dsCard = 3; cfg.ds_bt_mode = 1; cfg.rumble_index = 0;
-    for (int v = 0; v <= 100; v += 25) { cfg.ds_vibration = v; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, ("dualsense_vibration" + std::to_string(v)).c_str()); }
-    cfg.rumble_index = 1; SHOW(TAB_CONTROLLERS, 0, 100, pad, "First turn on Controller Vibration in Settings", view, "dualsense_vibration_off"); cfg.rumble_index = 0;
-    cfg.ds_bt_mode = 0; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_vibration_safe"); cfg = keep; }
-    view.dsCard = 7; view.status.fw_bcd = 0x1100;
-    for (int audio = 0; audio <= 5; audio++) { view.status.audio_state = audio; SHOW(TAB_CONTROLLERS, 0, 100, pad, "On. Restart the game. Plugins must be on in the GoldHEN settings", view, ("dualsense_audio" + std::to_string(audio)).c_str()); }
-    view.status.fw_bcd = 0x0850; SHOW(TAB_CONTROLLERS, 0, 100, pad, "Game Audio needs firmware 9.00 or later", view, "dualsense_audio_old"); view.status.fw_bcd = 0; view.status.audio_state = -1; view.dsCard = 1;
-    cfg.ds_trigger_mode = 2; cfg.ds_bt_mode = 1; cfg.ds_speaker_volume = 0;
-    PadStatus safe = ds; safe.extended = false; safe.extended_refused = true; safe.charging = false; safe.battery = 15; safe.user = "Player_Name_16ch";
-    view.status.pads[0] = safe; view.status.fw_bcd = 0x1402; view.status.extended_state = 0; view.dsCard = 10;
-    SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_safe_bottom");
-    view.status.fw_bcd = 0x0672;
-    for (int state = 3; state <= 4; state++) { view.status.extended_state = state; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, state == 3 ? "dualsense_below_900" : "dualsense_stopped"); }
-    view.status.fw_bcd = 0x1402; view.status.extended_state = 0;
-    view.status.pads.clear(); view.dsCard = 8;
-    for (int i = 0; i < 4; i++) {
-        PadStatus d = safe;
-        d.slot = d.player = i + 1; d.battery = i == 3 ? -1 : 100 - 28 * i; d.charging = i == 1; d.extended = i < 2;
-        view.status.pads.push_back(d);
+    // The page of a controller: every row with its explanation, for every kind and state
+    {
+        ControllersView v; const AppConfig keep = cfg;
+        #define PAGE(p, where, name) do { v.pad = p; v.page = ControllersView::where; v.cards.clear(); v.status.pads.clear(); { PadCard c; c.pad = v.pad; c.changes = 2; v.cards.push_back(c); } v.status.pads.push_back(v.pad); \
+            const int rows = (int)v.rows(cfg).size(); for (int r = 0; r < rows; r++) { (v.page == ControllersView::PAD ? v.padRow : v.subRow) = r; \
+            SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, (std::string(name) + std::to_string(r)).c_str()); } v.padRow = v.subRow = 0; } while (0)
+        PadStatus safe = ds; safe.extended = false; safe.charging = false; safe.battery = 15; safe.user = "Player_Name_16ch";
+        cfg.ds_bt_mode = 1;
+        PAGE(ds, PAD, "pad_dualsense");
+        PadStatus edge = ds; edge.name = "DualSense Edge"; edge.pid = 0x0DF2; PAGE(edge, PAD, "pad_edge");
+        cfg.ds_bt_mode = 0; PAGE(safe, PAD, "pad_dualsense_safe");
+        v.padRow = 2; for (int i = 0; i <= 100; i += 25) { cfg.ds_vibration = i; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, ("pad_vibration" + std::to_string(i)).c_str()); }
+        cfg.rumble_index = 1; SHOW(TAB_CONTROLLERS, 0, 100, pad, "First turn on Vibration in Settings", v, "pad_vibration_off"); cfg.rumble_index = 0; v.padRow = 0;
+        cfg.ds_bt_mode = 1; v.pad = safe; v.status.fw_bcd = 0x1402;
+        for (int state = 0; state <= 5; state++) { v.status.extended_state = state; v.pad.extended_refused = state == 5; if (state == 5) v.status.extended_state = 1; SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, v, ("pad_dualsense_why" + std::to_string(state)).c_str()); }
+        v.status = HidStatus();
+        PadStatus quiet = safe; for (quiet.silent = 1; quiet.silent <= 2; quiet.silent++) PAGE(quiet, PAD, "pad_silent" + std::to_string(quiet.silent) + "_");
+        PAGE(twin, PAD, "pad_generic");
+        PadStatus s = xbox; s.bluetooth = true; s.battery = 60;
+        for (cfg.back_button_index = 0; cfg.back_button_index < 2; cfg.back_button_index++) PAGE(s, PAD, "pad_xbox" + std::to_string(cfg.back_button_index) + "_");
+        cfg.back_button_index = 0; s.type = "switch_pro"; s.name = "Switch Pro Controller"; s.vid = 0x057E; s.pid = 0x2009; s.motion = true;
+        v.status.fw_bcd = 0x0900; for (cfg.more_bluetooth = 1; cfg.more_bluetooth <= 2; cfg.more_bluetooth++) PAGE(s, PAD, "pad_switch" + std::to_string(cfg.more_bluetooth) + "_");
+        cfg.more_bluetooth = 0; s.type = "joycon_pair"; s.name = "Joy-Con (left + right)"; cfg.combo_modifier_index = 2; PAGE(s, PAD, "pad_joycon"); cfg.combo_modifier_index = 0;
+        for (const char* type : { "ds3", "stadia", "wheel" }) { PadStatus o = twin; o.type = type; PAGE(o, PAD, std::string("pad_") + type); }
+        // Lights, triggers and sound
+        for (cfg.ds_lightbar_mode = 0; cfg.ds_lightbar_mode < 4; cfg.ds_lightbar_mode++) {
+            cfg.ds_lightbar_color = cfg.ds_lightbar_mode + 2; cfg.ds_brightness = cfg.ds_player_leds = cfg.ds_lightbar_mode % 3;
+            PAGE(cfg.ds_lightbar_mode == 2 ? safe : ds, LIGHTS, "lights" + std::to_string(cfg.ds_lightbar_mode) + "_");
+        }
+        cfg.ds_lightbar_mode = 0;
+        for (cfg.ds_trigger_mode = 0; cfg.ds_trigger_mode < 5; cfg.ds_trigger_mode++) { cfg.ds_trigger_target = cfg.ds_trigger_mode % 3; PAGE(cfg.ds_trigger_mode == 2 ? safe : ds, TRIGGERS, "triggers" + std::to_string(cfg.ds_trigger_mode) + "_"); }
+        for (int audio = 0; audio <= 5; audio++) { v.status.fw_bcd = 0x1100; v.status.audio_state = audio; cfg.ds_game_audio = audio & 1; cfg.ds_mute_action = audio & 1; cfg.ds_speaker_volume = audio * 20; PAGE(ds, SOUND, "sound" + std::to_string(audio) + "_"); }
+        v.status.fw_bcd = 0x0850; PAGE(ds, SOUND, "sound_old");
+        SHOW(TAB_CONTROLLERS, 0, 100, pad, "On. Restart the game. Plugins must be on in the GoldHEN settings", v, "sound_toast");
+        SHOW(TAB_CONTROLLERS, 0, 100, pad, "Game Audio needs firmware 9.00 or later", v, "sound_toast_old");
+        cfg = keep;
+        #undef PAGE
     }
-    SHOW(TAB_CONTROLLERS, 0, 0, pad, NULL, view, "dualsense_four");
 
     // Info
     struct { UpdaterState st; const char* name; } states[] = {
@@ -490,11 +505,17 @@ int main(int argc, char** argv) {
     {
         ControllersView v; SearchView& s = v.search;
         #define SSHOW(name) do { ui.render(scene, cfg, TAB_CONTROLLERS, 0, 0, pad, tester, NULL, v, page.view, &up); finish(scene, name); } while (0)
-        v.line = ControllersView::CONNECT_LINE; SSHOW("connect_line"); v.status.bluetooth_ready = v.status.edge_state = v.status.more_bluetooth = 1;
+        v.line = ControllersView::CONNECT_LINE; { PadCard c; c.pad = xbox; v.cards.push_back(c); } SSHOW("connect_line"); v.status.bluetooth_ready = v.status.edge_state = v.status.more_bluetooth = 1;
         for (v.status.more_setting = 1; v.status.more_setting <= 5; v.status.more_setting++) { v.status.bluetooth_both = v.status.more_setting & 1; SSHOW(("connect_line" + std::to_string(v.status.more_setting)).c_str()); }
         v.page = ControllersView::CONNECT;
         static const char* const OTHER[] = { "", "Nintendo", "Older Xbox One", "Xbox" };
-        s.page = SearchView::CHOOSE; for (int i = 0; i < SearchView::KINDS; i++) s.used[i] = i % 2 || i == 4;
+        s.page = SearchView::CHOOSE;
+        for (int i = 0; i < 24; i++) { // every state of every kind
+            s.kind = i % SearchView::KINDS; s.cablePairs = i % 2; for (int k = 0; k < SearchView::KINDS; k++) { s.set[k] = i >= 5; s.trouble[k] = i >= 15 && k > 0; s.used[k] = i >= 5 && !s.trouble[k]; }
+            if (i >= 10 && i < 15) s.set[SearchView::SWITCH] = s.used[SearchView::SWITCH] = false;
+            SSHOW(("choose_state" + std::to_string(i)).c_str());
+        }
+        for (int i = 0; i < SearchView::KINDS; i++) { s.trouble[i] = false; s.set[i] = s.used[i] = i % 2 || i == 4; }
         for (s.kind = 0; s.kind < SearchView::KINDS; s.kind++) {
             SSHOW(("choose" + std::to_string(s.kind)).c_str());
             for (int o = 1; o < 4 && s.kind >= SearchView::XBOX; o++) {

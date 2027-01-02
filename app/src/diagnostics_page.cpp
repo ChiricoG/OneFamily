@@ -231,10 +231,10 @@ static std::string explain(const std::string& text) {
         { "/dev/bt", "the Bluetooth part had to stop or to start again." },
         { "allowlist patch failed", "a DualSense cannot connect on this firmware." },
         { "DualSense search", "Bluetooth is off for the DualSense on this firmware. See PS4 firmware on this page." },
-        { "is off after a crash", "More Bluetooth Controllers is off, because the PS4 stopped with it." },
-        { "More Bluetooth: OneFamily or", "More Bluetooth Controllers is off, because the PS4 stopped with it." },
+        { "is off after a crash", "Xbox or Switch controllers by Bluetooth are off, because the PS4 stopped with them." },
+        { "More Bluetooth: OneFamily or", "Xbox or Switch controllers by Bluetooth are off, because the PS4 stopped with them." },
         { "no full reports", "a Nintendo controller by Bluetooth has no motion sensors and vibration." },
-        { "More Bluetooth", "More Bluetooth Controllers had a problem." },
+        { "More Bluetooth", "Xbox or Switch controllers by Bluetooth had a problem." },
         { "DualSense audio", "Game Audio had a problem." }
     };
     for (size_t i = 0; i < sizeof(KNOWN) / sizeof(KNOWN[0]); i++) {
@@ -252,6 +252,9 @@ static std::string last_message(long long seconds, const std::string& text) {
     if (hours < 1) return format(minutes == 1 ? "The last one, %d minute ago: %s" : "The last one, %d minutes ago: %s", minutes, text.c_str());
     return format(hours == 1 ? "The last one, %d hour ago: %s" : "The last one, %d hours ago: %s", hours, text.c_str());
 }
+
+// After a crash a kind of controller stays off until the user turns it off and on
+static const char TRY_AGAIN[] = "Create a report. To try again: Controllers > Connect by Bluetooth, turn it off with Square and connect it again.";
 
 static DiagItem item(const char* title, DiagState state, const std::string& value, const std::string& found, const std::string& todo = "") {
     DiagItem i = { title, state, value, found, todo };
@@ -307,7 +310,7 @@ static DiagItem check_firmware(uint32_t fw, const HidStatus& st, bool running) {
     }
     if (fw < 0x0900 && (st.extended_state < 0 || st.extended_state == 3)) return item(T, DIAG_OK, name, "USB controllers work. A DualSense by Bluetooth is experimental below 9.00: buttons, sticks and triggers.");
     if (st.extended_state == 4) return item(T, DIAG_NOTE, name, "USB controllers work. By Bluetooth a DualSense uses Safe Mode, because the PS4 stopped after the last try of Extended mode.",
-                                            "Create a report. To try again, choose Safe Mode and then Extended in the DualSense settings.");
+                                            "Create a report. To try again, open the DualSense in Controllers: Bluetooth Mode, Safe and then Extended.");
     if (st.extended_state == 2) return item(T, DIAG_OK, name, "USB controllers work. By Bluetooth a DualSense uses Safe Mode, without vibration: no buttons arrived with Extended mode.");
     if (st.extended_state == 1) return item(T, DIAG_OK, name, "USB controllers work. Extended mode works on this firmware: a DualSense by Bluetooth has vibration and motion sensors.");
     return item(T, DIAG_OK, name, "USB controllers work. Extended mode for a DualSense by Bluetooth is new on this firmware. If no buttons arrive, Safe Mode is used.");
@@ -336,9 +339,9 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
     const std::string noEdge = count ? format("%d connected, no Edge", count) : tr(std::string("No Edge"));
     if (edgeState >= 0 && edgeState != 1 && !silent && !waiting) {
         if (edgeState == 2) return item(T, DIAG_NOTE, noEdge, "This PS4 does not have what the DualSense Edge needs for Bluetooth. Nothing was changed: the DualSense works as before.",
-                                        "Turn off DualSense Edge in Settings. Please create a report.");
+                                        "Turn it off with Square in Controllers > Connect by Bluetooth. Please create a report.");
         if (edgeState == 3) return item(T, DIAG_NOTE, noEdge, "The DualSense Edge is off, because the PS4 stopped after the last try. The DualSense works as before.",
-                                        "Create a report. To try again, turn DualSense Edge off and on in Settings.");
+                                        TRY_AGAIN);
         return item(T, DIAG_NOTE, noEdge, "The DualSense Edge could not be turned on. The DualSense works as before.", "Restart the PS4. If it stays like this, create a report.");
     }
     if (count == 0 && edgeState == 1) {
@@ -347,7 +350,7 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
     }
     if (count == 0 && st.cable_pairing == 4) {
         return item(T, DIAG_NOTE, "None by Bluetooth", "Pairing by cable is off, because the PS4 stopped with it. In the PS4 settings a DualSense can still be paired.",
-                    "Create a report. To try again, turn Pair DualSense by Cable off and on in Settings.");
+                    "Create a report. To try again, turn it off and on in Controllers > Connect by Bluetooth, with Square.");
     }
     if (count == 0) {
         return item(T, DIAG_OFF, "None by Bluetooth", sentences("A DualSense without a cable is checked here.", fix),
@@ -365,17 +368,17 @@ static DiagItem check_dualsense(uint32_t fw, const HidStatus& st, int mode, bool
                       : item(T, DIAG_NOTE, "Press a button on it", "Nothing arrived yet. Press a button on the DualSense: if this does not change, there is a problem.", todo);
     }
     if (!safe) return item(T, DIAG_OK, format("%d connected, Extended", count), sentences("Vibration, motion sensors, touchpad, lights and triggers work.", fix));
-    if (mode == 0) return item(T, DIAG_OK, inSafeMode, "Safe Mode is chosen in its settings: no vibration, motion sensors or touchpad.");
+    if (mode == 0) return item(T, DIAG_OK, inSafeMode, "Safe mode is chosen in its settings: no vibration, motion sensors or touchpad.");
     if (fw && fw < 0x0900 && (st.extended_state < 0 || st.extended_state == 3)) {
         return item(T, DIAG_OK, inSafeMode, "Buttons, sticks and triggers. OneFamily did not find what Extended mode needs on this firmware.");
     }
     if (st.extended_state == 4) {
-        return item(T, DIAG_NOTE, inSafeMode, "The PS4 stopped after the last try of Extended mode, so OneFamily uses Safe Mode.",
-                    "Create a report. To try again, choose Safe Mode and then Extended in the DualSense settings.");
+        return item(T, DIAG_NOTE, inSafeMode, "The PS4 stopped after the last try of Extended mode, so OneFamily uses Safe mode.",
+                    "Create a report. To try again, open the DualSense in Controllers: Bluetooth Mode, Safe and then Extended.");
     }
     if (st.extended_state == 2) {
-        return item(T, DIAG_NOTE, inSafeMode, "With Extended mode no buttons arrived on this PS4, so OneFamily uses Safe Mode.",
-                    "Create a report. To try again, choose Safe Mode and then Extended in the DualSense settings.");
+        return item(T, DIAG_NOTE, inSafeMode, "With Extended mode no buttons arrived on this PS4, so OneFamily uses Safe mode.",
+                    "Create a report. To try again, open the DualSense in Controllers: Bluetooth Mode, Safe and then Extended.");
     }
     if (refused) {
         return item(T, DIAG_NOTE, inSafeMode, "The PS4 did not accept Extended mode for this controller: no vibration, motion sensors or touchpad.",
@@ -404,9 +407,9 @@ static DiagItem check_controllers(const ControllersView& view, int moreBluetooth
     switch (moreBluetooth ? view.status.more_bluetooth : -1) {
         case 2: if (both) return item(T, DIAG_NOTE, onlyUsb, "This PS4 cannot use Nintendo and Xbox at the same time. Nothing was changed.", ONLY_ONE);
                 return item(T, DIAG_NOTE, onlyUsb, format("This PS4 does not have what %s controllers need for Bluetooth. Nothing was changed.", brand.c_str()),
-                            "Turn off More Bluetooth Controllers in Settings, and use a cable. Please create a report.");
+                            "Turn it off with Square in Controllers > Connect by Bluetooth, and use a cable. Please create a report.");
         case 3: return item(T, DIAG_NOTE, onlyUsb, format("%s by Bluetooth is off, because the PS4 stopped after the last try.", brand.c_str()),
-                            both ? ONLY_ONE : "Create a report. To try again, turn More Bluetooth Controllers off and on in Settings.");
+                            both ? ONLY_ONE : TRY_AGAIN);
         case 0: case 4: return item(T, DIAG_NOTE, onlyUsb, format("%s by Bluetooth could not be turned on.", brand.c_str()), "Restart the PS4. If it stays like this, create a report.");
         case 1: if (names.empty() && moreBluetooth == 4) return item(T, DIAG_OFF, "None", format("%s by Bluetooth is ready. A controller that was connected before needs only the Xbox button.", brand.c_str()),
                             "The first time: Controllers > Connect by Bluetooth.");

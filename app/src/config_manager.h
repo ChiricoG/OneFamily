@@ -90,8 +90,6 @@ public:
     static const std::vector<std::string> SWAP_OPTIONS;
     static const std::vector<std::string> RUMBLE_OPTIONS;
     static const std::vector<std::string> SWITCH_OPTIONS;
-    static const std::vector<std::string> MORE_BT_OPTIONS;
-    static const std::vector<std::string> EDGE_OPTIONS;
     static const std::vector<std::string> NOTIFICATIONS_OPTIONS;
     static const std::vector<std::string> BACK_BUTTON_OPTIONS;
     static const std::vector<std::string> COMBO_MODIFIER_OPTIONS;

@@ -221,10 +221,10 @@ int main() {
         return 0;
     }
 
-    int currentTabId = TAB_SETTINGS;
+    int currentTabId = TAB_CONTROLLERS;
     int selectedCard = 0;
     int toastFrames = 0;
-    std::string toastText = "Settings saved to /data/onefamily/onefamily.ini";
+    std::string toastText = "Saved";
     int frameID = 0;
     PadInput input;
     TesterState tester;
@@ -295,6 +295,8 @@ int main() {
             int step = ((justPressed & ORBIS_PAD_BUTTON_R1) ? 1 : 0) - ((justPressed & ORBIS_PAD_BUTTON_L1) ? 1 : 0);
             if (step != 0) {
                 currentTabId = (currentTabId + step + TAB_COUNT) % TAB_COUNT;
+                tester.fromPage = false;
+                controllers.leave();
                 justPressed = 0;
             }
         }
@@ -312,101 +314,24 @@ int main() {
         }
 
         if (currentTabId == TAB_SETTINGS) {
-            const int TOTAL_CARDS = 12;
+            if (justPressed & ORBIS_PAD_BUTTON_UP) selectedCard = (selectedCard + SETTINGS_ROWS - 1) % SETTINGS_ROWS;
+            if (justPressed & ORBIS_PAD_BUTTON_DOWN) selectedCard = (selectedCard + 1) % SETTINGS_ROWS;
 
-            // Navigate Cards in Settings
-            if (justPressed & ORBIS_PAD_BUTTON_UP) {
-                selectedCard = (selectedCard + TOTAL_CARDS - 1) % TOTAL_CARDS;
-            }
-            if (justPressed & ORBIS_PAD_BUTTON_DOWN) {
-                selectedCard = (selectedCard + 1) % TOTAL_CARDS;
-            }
-
-            // Value changes (LEFT)
-            if (justPressed & ORBIS_PAD_BUTTON_LEFT) {
-                bool changed = false;
-                if (selectedCard == 0) {
-                    if (cfg.deadzone_index > 0) { cfg.deadzone_index--; changed = true; }
-                } else if (selectedCard == 1) {
-                    if (cfg.trigger_index > 0) { cfg.trigger_index--; changed = true; }
-                } else if (selectedCard == 2) {
-                    cfg.swap_index ^= 1; changed = true;
-                } else if (selectedCard == 3) {
-                    cfg.rumble_index ^= 1; changed = true;
-                } else if (selectedCard == 4) {
-                    cfg.switch_index ^= 1; changed = true;
-                } else if (selectedCard == 5) {
-                    if (cfg.more_bluetooth > 0) { cfg.more_bluetooth--; changed = true; }
-                } else if (selectedCard == 6) {
-                    cfg.dualsense_edge ^= 1; changed = true;
-                } else if (selectedCard == 7) {
-                    cfg.ds_usb_pair ^= 1; changed = true;
-                } else if (selectedCard == 8) {
-                    cfg.notifications_index ^= 1; changed = true;
-                } else if (selectedCard == 9) {
-                    cfg.back_button_index ^= 1; changed = true;
-                } else if (selectedCard == 10) {
-                    if (cfg.combo_modifier_index > 0) { cfg.combo_modifier_index--; changed = true; }
-                } else if (selectedCard == 11) {
-                    if (cfg.language > 0) { cfg.language--; changed = true; }
-                }
-                if (changed) {
-                    if (selectedCard == 11) I18n::use(I18n::LANGUAGES[cfg.language].code);
-                    configMgr.save();
-                    notify_daemon_reload();
-                }
-            }
-
-            // Value changes (RIGHT)
-            if (justPressed & ORBIS_PAD_BUTTON_RIGHT) {
-                bool changed = false;
-                if (selectedCard == 0) {
-                    if (cfg.deadzone_index < (int)ConfigManager::DEADZONE_OPTIONS.size() - 1) {
-                        cfg.deadzone_index++; changed = true;
-                    }
-                } else if (selectedCard == 1) {
-                    if (cfg.trigger_index < (int)ConfigManager::TRIGGER_OPTIONS.size() - 1) {
-                        cfg.trigger_index++; changed = true;
-                    }
-                } else if (selectedCard == 2) {
-                    cfg.swap_index ^= 1; changed = true;
-                } else if (selectedCard == 3) {
-                    cfg.rumble_index ^= 1; changed = true;
-                } else if (selectedCard == 4) {
-                    cfg.switch_index ^= 1; changed = true;
-                } else if (selectedCard == 5) {
-                    if (cfg.more_bluetooth < (int)ConfigManager::MORE_BT_OPTIONS.size() - 1) {
-                        cfg.more_bluetooth++; changed = true;
-                    }
-                } else if (selectedCard == 6) {
-                    cfg.dualsense_edge ^= 1; changed = true;
-                } else if (selectedCard == 7) {
-                    cfg.ds_usb_pair ^= 1; changed = true;
-                } else if (selectedCard == 8) {
-                    cfg.notifications_index ^= 1; changed = true;
-                } else if (selectedCard == 9) {
-                    cfg.back_button_index ^= 1; changed = true;
-                } else if (selectedCard == 10) {
-                    if (cfg.combo_modifier_index < (int)ConfigManager::COMBO_MODIFIER_OPTIONS.size() - 1) {
-                        cfg.combo_modifier_index++; changed = true;
-                    }
-                } else if (selectedCard == 11) {
-                    if (cfg.language < (int)I18n::LANGUAGES.size() - 1) { cfg.language++; changed = true; }
-                }
-                if (changed) {
-                    if (selectedCard == 11) I18n::use(I18n::LANGUAGES[cfg.language].code);
-                    configMgr.save();
-                    notify_daemon_reload();
-                }
-            }
-
-            // Save on CROSS (X)
-            if (justPressed & ORBIS_PAD_BUTTON_CROSS) {
-                if (configMgr.save()) {
-                    notify_daemon_reload();
-                    toastText = "Settings saved & active!";
-                    toastFrames = 180; // ~3 seconds toast feedback
-                }
+            const int step = ((justPressed & ORBIS_PAD_BUTTON_RIGHT) ? 1 : 0) - ((justPressed & ORBIS_PAD_BUTTON_LEFT) ? 1 : 0);
+            const struct { int* value; int count; } settings[SETTINGS_ROWS] = { // same order as UI::render_settings
+                { &cfg.deadzone_index, (int)ConfigManager::DEADZONE_OPTIONS.size() },
+                { &cfg.trigger_index, (int)ConfigManager::TRIGGER_OPTIONS.size() },
+                { &cfg.swap_index, 2 }, { &cfg.rumble_index, 2 }, { &cfg.notifications_index, 2 },
+                { &cfg.language, (int)I18n::LANGUAGES.size() }
+            };
+            int& value = *settings[selectedCard].value;
+            const int last = settings[selectedCard].count - 1;
+            const int wanted = last == 1 ? value ^ 1 : value + step < 0 ? 0 : value + step > last ? last : value + step;
+            if (step != 0 && wanted != value) {
+                value = wanted;
+                if (&value == &cfg.language) I18n::use(I18n::LANGUAGES[cfg.language].code);
+                configMgr.save();
+                notify_daemon_reload();
             }
         } else if (currentTabId == TAB_TESTER) {
             // --- TESTER & CALIBRATION TAB ---
@@ -419,6 +344,12 @@ int main() {
                     testSlotMissingFrames = 0;
                     justPressed = 0;
                 }
+            }
+
+            if (!tester.testMode && tester.fromPage && (justPressed & ORBIS_PAD_BUTTON_CIRCLE)) {
+                currentTabId = TAB_CONTROLLERS; // the page of the controller is still open
+                tester.fromPage = false;
+                justPressed = 0;
             }
 
             if (!tester.testMode) {
@@ -440,7 +371,7 @@ int main() {
                 // Square: Start Vibration Test (not during the drift check: the motors move the sticks)
                 if ((justPressed & ORBIS_PAD_BUTTON_SQUARE) && !tester.calib.active) {
                     if (cfg.rumble_index == 1 && payload_vibration_slot(tester, controllers.view.status) < 0) {
-                        toastText = "Turn on Controller Vibration in Settings first";
+                        toastText = "First turn on Vibration in Settings";
                         toastFrames = 180;
                     } else {
                         tester.rumbleFrames = 180; // 3 seconds
@@ -544,6 +475,14 @@ int main() {
                 toastText = message;
                 toastFrames = 180;
             }
+            const int tab = controllers.take_wants_tab();
+            if (tab >= 0) {
+                currentTabId = tab;
+                // "Try It" shows the controller of the page, also when another one opened it
+                const int slot = controllers.view.pad.player - 1;
+                tester.fromPage = tab == TAB_TESTER;
+                if (tester.fromPage && slot >= 0 && slot < 4 && tester.slotConnected[slot]) show_slot(padHandles, tester, slot);
+            }
         } else if (currentTabId == TAB_DIAGNOSTICS) {
             std::string message = diagnostics.update(justPressed, input.held, controllers.view, cfg, health);
             if (!message.empty()) {
@@ -567,14 +506,14 @@ int main() {
                 toastFrames = 180;
             }
 
-            // In Info tab: CROSS explains why OneFamily is not running. Otherwise CROSS or LEFT returns to Settings
+            // In Info tab: CROSS explains why OneFamily is not running. Otherwise CROSS or LEFT returns to Controllers
             if ((justPressed & ORBIS_PAD_BUTTON_CROSS) && health.state != HEALTH_RUNNING) {
                 diagnostics.cancel_check();
                 running = run_health_page(ui, scene, padHandles, userId, health, true);
                 input = PadInput();
                 if (!running) break;
             } else if ((justPressed & ORBIS_PAD_BUTTON_CROSS) || (justPressed & ORBIS_PAD_BUTTON_LEFT)) {
-                currentTabId = TAB_SETTINGS;
+                currentTabId = TAB_CONTROLLERS;
             }
         }
 

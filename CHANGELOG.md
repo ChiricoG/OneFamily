@@ -7,13 +7,21 @@ All notable changes to the OneFamily project are documented in this file.
 ### Added
 - **Choose the Controller, Not the Brand**: **Controllers > Connect by Bluetooth** now asks which controller you want to connect: DualSense, DualSense Edge, Xbox, Switch Pro and Joy-Con, or an older Xbox One S. OneFamily turns on what the PS4 needs, shows the steps to pair it and says when the buttons arrive.
   - If the new brand takes the place of another one, the page says it before.
-  - **More Bluetooth Controllers** and **DualSense Edge** are still in Settings.
+  - **Square** turns off a brand that you no longer use, or the cable pairing of the DualSense. If controllers of that brand are connected, it asks for a second press.
+  - **More Bluetooth Controllers**, **DualSense Edge** and **Pair DualSense by Cable** are no longer in Settings: everything is in this page.
 - **Switch and Xbox by Bluetooth at the Same Time**: On FW 9.00 and later the PS4 can accept both brands next to the DualSense. Until now there was room for one. OneFamily rewrites the brand check of the PS4 in the same space, without adding code.
   - It is used only when you add a second brand. With one brand everything stays as before.
   - If the code of the PS4 is not exactly what OneFamily expects, nothing is changed and one brand at a time is used. If the PS4 stops twice, this function stays off.
   - The new check was executed on a PC with all the possible brands, from the code of FW 9.00. It was not tried on a console yet.
 
 ### Changed
+- **Companion App, New Order of the Pages**: The app opens on **Controllers**. Each controller has its own page with everything that is about it, and Settings keeps only what is the same for all.
+  - Without a controller the first page shows the two ways to connect one: by Bluetooth or with a cable.
+  - **Cross** opens a controller: buttons, layout, Back or Minus button, touchpad shortcut, and for the DualSense also lights, vibration, adaptive triggers and sound. The selected row is explained on the right.
+  - **Try It** opens the Input Tester on that controller, and **Circle** comes back.
+  - After a connection the new controller is the selected one in the list.
+  - Settings went from 12 rows to 6. The DualSense page went from 12 rows to 8, with pages for lights, triggers and sound. **Triangle** is no longer needed.
+  - Texts are larger and shorter on every page.
 - **Message After Pairing on Every Firmware**: When a DualSense sends nothing right after it is paired and the pairing fix is not on, a PS4 notification says to hold PS for 10 seconds, then press it again. Until now it appeared only below FW 9.00. From 9.00 on it is for the PS4 where OneFamily does not recognise the code, or where the fix was turned off.
 - **Second Chance After a Stop**: Xbox, Switch and DualSense Edge by Bluetooth stay off only after the PS4 stopped twice in a row. Until now once was enough, also when the PS4 was simply turned off within 30 seconds.
 

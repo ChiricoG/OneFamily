@@ -30,6 +30,8 @@ struct PadStatus {
                   builtin(false), axis_l2(false), axis_r2(false), model_unknown(false) {}
     bool is_generic() const { return type == "generic_hid"; }
     bool is_dualsense() const { return type == "dualsense"; }
+    bool is_xbox() const { return type == "xbox360" || type == "xboxone"; }
+    bool is_nintendo() const { return type.compare(0, 6, "switch") == 0 || type.compare(0, 6, "joycon") == 0; }
     bool waits_for_grip() const { return type == "joycon_wait"; } // one Joy-Con: nobody chose yet how to hold it
     bool same_as(const PadStatus& o) const { return slot == o.slot && vid == o.vid && pid == o.pid && type == o.type && name == o.name && bluetooth == o.bluetooth; }
 };
@@ -190,7 +192,7 @@ void notify_daemon_reload();
 
 // Search for Bluetooth Low Energy controllers. The answer is in HidStatus: ble_id is the number of the request
 void ask_for_search(int id, bool start);
-// Connects a controller that the search found. More Bluetooth Controllers has to be "Xbox Series"
+// Connects a controller that the search found. more_bluetooth has to be 4 or 5
 void ask_for_connection(int id, int pick);
 
 // "Press the button you want": the payload answers with the number of the button. Slot 0 cancels the request.

@@ -147,7 +147,7 @@ g++ -std=c++14 -g -w -fsanitize=address,undefined -DAPP_ROOT='"app"' -Itests/hos
 
 ## Companion App buttons
 
-`app_input.cpp` runs the real main loop of the app with simulated controllers. It checks that no button controls the app in Test Mode, that tests do not disturb each other and that pages do not change by themselves. It also goes through the Controllers and Buttons pages and the sticks of a generic gamepad, with a controller that disappears, a held button and no answer in every dialog. The Diagnostics page is tested with real files: the checks, a long log, a report that cannot be saved, that no name of a PS4 user and no Bluetooth address gets into the report, and that the report stays in English.
+`app_input.cpp` runs the real main loop of the app with simulated controllers. It checks that no button controls the app in Test Mode, that tests do not disturb each other and that pages do not change by themselves. It also goes through the page of every kind of controller, its buttons, "Try It" and the sticks of a generic gamepad, with a controller that disappears, a held button and no answer in every dialog. The Diagnostics page is tested with real files: the checks, a long log, a report that cannot be saved, that no name of a PS4 user and no Bluetooth address gets into the report, and that the report stays in English.
 
 On a console, check that Square makes the right controller vibrate with two controllers connected, that "press the button you want" does not open a PS4 menu with the PS button, and that the old buttons come back without an answer.
 

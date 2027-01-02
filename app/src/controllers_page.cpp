@@ -59,15 +59,17 @@ void ControllersPage::poll(int connectedPads, bool running) {
     int native = connectedPads > used ? connectedPads - used : 0, shown = 0;
     for (size_t i = 0; i < view.cards.size(); i++) shown += view.cards[i].native ? 1 : 0;
     extraPads = native > shown ? extraPads + 1 : 0;
+    const bool first = view.first_time();
     rebuild_cards(native > shown && extraPads < 4 ? shown : native);
+    // The first controller of OneFamily arrives: it is the selected one, not "Connect Another"
+    if (first && !view.first_time() && view.page == ControllersView::LIST) view.line = ControllersView::PADS;
 
     // The controller of the open page went away
     bool found = view.page == ControllersView::LIST || view.page == ControllersView::CONNECT || is_kbm();
     for (size_t i = 0; i < view.cards.size() && !found; i++) {
         const PadCard& card = view.cards[i];
         if (view.page == ControllersView::DUALSHOCK || is_ds4_buttons()) found = card.native;
-        else if (view.page == ControllersView::BUTTONS) found = !card.native && card.pad.same_as(view.pad);
-        else found = card.pad.is_dualsense() && card.pad.bluetooth;
+        else if ((found = !card.native && card.pad.same_as(view.pad)) && view.page != ControllersView::BUTTONS) view.pad = card.pad; // battery, mode
     }
     goneReads = found ? 0 : goneReads + 1;
     if (goneReads < 3) return;
@@ -134,6 +136,12 @@ void ControllersPage::close_page() {
     settleFrames = SETTLE_FRAMES / 2;
 }
 
+void ControllersPage::leave() {
+    if (!is_open()) return;
+    close_page();
+    settleFrames = 0;
+}
+
 void ControllersPage::vibrate(int slot, bool on) {
     findFrames = on ? FIND_FRAMES : 0;
     send_vibe_to_daemon(on ? 255 : 0, on ? 255 : 0, (uint8_t)slot);
@@ -173,7 +181,7 @@ std::string ControllersPage::update(uint32_t pressed, PadInput& input, int& leav
     if (view.page == ControllersView::LIST) result = update_list(pressed, config.getConfig());
     else if (view.page == ControllersView::CONNECT) update_connect(pressed, config);
     else if (is_kbm()) result = view.dialog != ControllersView::NO_DIALOG ? update_kbm_dialog(pressed) : update_kbm(pressed, input, leaveFrames);
-    else if (view.page == ControllersView::DUALSENSE) result = update_dualsense(pressed, config);
+    else if (view.page >= ControllersView::PAD && view.page <= ControllersView::SOUND) result = update_pad(pressed, config);
     else if (view.page == ControllersView::DUALSHOCK) result = view.dialog != ControllersView::NO_DIALOG ? update_ds4_dialog(pressed) : update_dualshock(pressed);
     else if (view.dialog == ControllersView::STICK || view.dialog == ControllersView::KEEP_STICK) result = update_stick(pressed);
     else if (view.dialog != ControllersView::NO_DIALOG) result = update_dialog(pressed);
@@ -181,54 +189,56 @@ std::string ControllersPage::update(uint32_t pressed, PadInput& input, int& leav
     return result.empty() ? message : result;
 }
 
+// The controller shows which one it is
+std::string ControllersPage::find(const PadStatus& pad, const AppConfig& cfg) {
+    if (cfg.rumble_index == 1) return "First turn on Vibration in Settings";
+    if (pad.is_dualsense() && cfg.ds_vibration == 0) return "The vibration of the DualSense is off";
+    if (pad.slot == 0 || !pad.vibration) return "This controller cannot vibrate now";
+    if (findFrames > 0) vibrate(0, false);
+    vibrate(pad.slot, true);
+    return "";
+}
+
 std::string ControllersPage::update_list(uint32_t pressed, const AppConfig& cfg) {
-    int count = (int)view.cards.size(), lines = count + 2, line = view.line == ControllersView::PADS && count ? view.selected : count + (view.line == ControllersView::KBM_LINE);
+    static const ControllersView::Line LINES[] = { ControllersView::CONNECT_LINE, ControllersView::KBM_LINE, ControllersView::DS4_LINE, ControllersView::HELP_LINE };
+    const bool first = view.first_time();
+    view.line = view.shown_line();
+    const int pads = first ? 0 : (int)view.cards.size(), lines = pads + (first ? 4 : 2);
+    int line = view.selected;
+    for (int i = 0; i < 4; i++) if (LINES[i] == view.line) line = pads + i;
     if (pressed & ORBIS_PAD_BUTTON_UP) line = (line + lines - 1) % lines;
     if (pressed & ORBIS_PAD_BUTTON_DOWN) line = (line + 1) % lines;
-    if (pressed & PAD_VERTICAL) {
-        view.line = line < count ? ControllersView::PADS : line == count ? ControllersView::CONNECT_LINE : ControllersView::KBM_LINE;
-        if (line < count) view.selected = line;
-    }
-    if (view.line == ControllersView::CONNECT_LINE && (pressed & ORBIS_PAD_BUTTON_CROSS)) {
+    view.line = line < pads ? ControllersView::PADS : LINES[line - pads];
+    if (line < pads) view.selected = line;
+
+    const PadCard* card = view.line == ControllersView::PADS ? view.current() : NULL;
+    if (card && !card->native && (pressed & ORBIS_PAD_BUTTON_SQUARE)) return find(card->pad, cfg);
+    if (!(pressed & ORBIS_PAD_BUTTON_CROSS)) return "";
+    if (view.line == ControllersView::CONNECT_LINE) {
         open_connect(cfg);
-    } else if (view.line == ControllersView::KBM_LINE && (pressed & ORBIS_PAD_BUTTON_CROSS)) {
+    } else if (view.line == ControllersView::KBM_LINE) {
         load_kbm();
         view.kbm.card = 0;
         view.testMode = false;
         view.page = ControllersView::KBM;
-    }
-    if (view.line != ControllersView::PADS || count == 0) return "";
-
-    const PadCard card = *view.current();
-    if (card.native) {
-        if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-            load_ds4();
-            ds4Back = ControllersView::LIST;
-            open_ds4_buttons();
-        } else if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
-            load_ds4();
-            view.ds4Card = 0;
-            view.page = ControllersView::DUALSHOCK;
-        }
-        return "";
-    }
-    if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-        if (card.pad.waits_for_grip()) return "First choose how to hold it: L + R, or SL + SR";
-        open_buttons(card);
-    } else if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
-        if (card.pad.slot == 0 || !card.pad.vibration) return "This controller cannot vibrate now";
-        if (findFrames > 0) vibrate(0, false);
-        vibrate(card.pad.slot, true);
-    } else if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) && card.pad.is_dualsense() && card.pad.bluetooth) {
-        view.page = ControllersView::DUALSENSE;
+    } else if (view.line == ControllersView::HELP_LINE) {
+        wantsTab = TAB_DIAGNOSTICS;
+    } else if (view.line == ControllersView::DS4_LINE || (card && card->native)) {
+        load_ds4();
+        view.ds4Card = 0;
+        view.page = ControllersView::DUALSHOCK;
+    } else if (card) {
+        if (card->pad.waits_for_grip()) return "First choose how to hold it: L + R, or SL + SR";
+        view.pad = card->pad;
+        view.padRow = view.subRow = 0;
+        view.page = ControllersView::PAD;
     }
     return "";
 }
 
-void ControllersPage::open_buttons(const PadCard& card) {
-    view.pad = card.pad;
+void ControllersPage::open_buttons() {
     view.profile = ButtonProfile();
-    view.profile.load(card.pad, view.status);
+    view.profile.load(view.pad, view.status);
     view.row = 0;
     view.testMode = false;
     view.dialog = ControllersView::NO_DIALOG;
@@ -255,7 +265,7 @@ std::string ControllersPage::update_buttons(uint32_t pressed, PadInput& input, i
     if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
         if (is_ds4_buttons()) return save_ds4_buttons();
         if (!view.profile.edited()) {
-            close_page();
+            view.page = ControllersView::PAD;
             return "";
         }
         if (!view.profile.save()) return "The buttons could not be saved";
@@ -302,8 +312,10 @@ std::string ControllersPage::update_dialog(uint32_t pressed) {
     bool keep = (pressed & ORBIS_PAD_BUTTON_CROSS) != 0;
     if (!keep && !(pressed & ORBIS_PAD_BUTTON_CIRCLE) && view.dialogFrames > 0) return "";
     if (!keep) view.profile.restore();
-    close_page();
-    if (!keep) settleFrames = SETTLE_FRAMES;
+    view.dialog = ControllersView::NO_DIALOG;
+    view.page = ControllersView::PAD;
+    reloadCards = true;
+    settleFrames = keep ? SETTLE_FRAMES / 2 : SETTLE_FRAMES;
     return keep ? "New buttons saved" : "The old buttons are back";
 }
 
@@ -369,71 +381,94 @@ static uint8_t next_value(const int* list, int count, int value, int step) {
     return (uint8_t)value;
 }
 
-std::string ControllersPage::update_dualsense(uint32_t pressed, ConfigManager& config) {
-    AppConfig& cfg = config.getConfig();
-    enum { VIBRATION = 3, GAME_AUDIO = 7, VOLUME = 8, MUTE_BUTTON = 9, CARDS = 11 };
-    static const int STRENGTHS[] = { 0, 25, 50, 75, 100 };
+// The page of one controller, and Lights, Adaptive Triggers and Sound of a DualSense
+std::string ControllersPage::update_pad(uint32_t pressed, ConfigManager& config) {
+    const bool sub = view.page != ControllersView::PAD;
     if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
-        close_page();
+        if (sub) view.page = ControllersView::PAD;
+        else close_page();
         return "";
     }
-    if (pressed & ORBIS_PAD_BUTTON_UP) view.dsCard = (view.dsCard + CARDS - 1) % CARDS;
-    if (pressed & ORBIS_PAD_BUTTON_DOWN) view.dsCard = (view.dsCard + 1) % CARDS;
+    const std::vector<PadRow> rows = view.rows(config.getConfig());
+    const int count = (int)rows.size();
+    int& selected = sub ? view.subRow : view.padRow;
+    if (selected >= count) selected = count - 1; // one row less after a change of the settings
+    if (pressed & ORBIS_PAD_BUTTON_UP) selected = (selected + count - 1) % count;
+    if (pressed & ORBIS_PAD_BUTTON_DOWN) selected = (selected + 1) % count;
 
-    int step = ((pressed & ORBIS_PAD_BUTTON_RIGHT) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_LEFT) ? 1 : 0);
-    if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && view.dsCard == VIBRATION) {
-        // The controller that opened this page
-        const PadCard* card = view.selected >= 0 && view.selected < (int)view.cards.size() ? &view.cards[view.selected] : NULL;
-        if (cfg.rumble_index == 1) return "First turn on Controller Vibration in Settings";
-        if (cfg.ds_vibration == 0) return "The vibration of the DualSense is off";
-        if (!card || !card->pad.is_dualsense() || card->pad.slot == 0 || !card->pad.vibration) return "This controller cannot vibrate now";
-        if (findFrames > 0) vibrate(0, false);
-        vibrate(card->pad.slot, true);
-        return "";
+    const PadRow row = rows[selected];
+    const int step = ((pressed & ORBIS_PAD_BUTTON_RIGHT) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_LEFT) ? 1 : 0);
+    if (!sub && (pressed & ORBIS_PAD_BUTTON_SQUARE)) return find(view.pad, config.getConfig());
+    if ((pressed & ORBIS_PAD_BUTTON_CROSS) || step > 0) {
+        view.subRow = sub ? view.subRow : 0;
+        if (row == ROW_BUTTONS) { open_buttons(); return ""; }
+        if (row == ROW_LIGHTS) { view.page = ControllersView::LIGHTS; return ""; }
+        if (row == ROW_TRIGGERS) { view.page = ControllersView::TRIGGERS; return ""; }
+        if (row == ROW_SOUND) { view.page = ControllersView::SOUND; return ""; }
+        if (row == ROW_TRY) {
+            if (view.pad.slot == 0) return "This controller is not used by a player yet";
+            wantsTab = TAB_TESTER;
+            return "";
+        }
     }
-    bool mute = (pressed & ORBIS_PAD_BUTTON_SQUARE) && view.dsCard == VOLUME;
-    if (step == 0 && !mute) return "";
+    const bool mute = row == ROW_VOLUME && (pressed & ORBIS_PAD_BUTTON_SQUARE);
+    return step || mute ? change_row(row, step, mute, config) : std::string();
+}
 
-    struct { int* value; int count; } options[CARDS] = { // same order as UI::render_dualsense
-        { &cfg.ds_lightbar_mode, (int)ConfigManager::DS_LIGHTBAR_OPTIONS.size() },
-        { &cfg.ds_lightbar_color, (int)ConfigManager::DS_COLOR_OPTIONS.size() },
-        { &cfg.ds_brightness, (int)ConfigManager::DS_BRIGHTNESS_OPTIONS.size() },
-        { &cfg.ds_vibration, 101 },
-        { &cfg.ds_trigger_mode, (int)ConfigManager::DS_TRIGGER_OPTIONS.size() },
-        { &cfg.ds_trigger_target, (int)ConfigManager::DS_TRIGGER_TARGET_OPTIONS.size() },
-        { &cfg.ds_player_leds, (int)ConfigManager::DS_PLAYER_LEDS_OPTIONS.size() },
-        { &cfg.ds_game_audio, 0 },
-        { &cfg.ds_speaker_volume, 101 },
-        { &cfg.ds_mute_action, 0 },
-        { &cfg.ds_bt_mode, (int)ConfigManager::DS_BT_MODE_OPTIONS.size() }
-    };
-    int& value = *options[view.dsCard].value;
-    int old = value;
-    if (view.dsCard == GAME_AUDIO) {
+std::string ControllersPage::change_row(PadRow row, int step, bool mute, ConfigManager& config) {
+    static const int STRENGTHS[] = { 0, 25, 50, 75, 100 };
+    AppConfig& cfg = config.getConfig();
+    int* option = NULL;
+    int count = 2;
+    #define CHOICE(field, list) option = &cfg.field; count = (int)ConfigManager::list.size()
+    switch (row) {
+        case ROW_LIGHTBAR:       CHOICE(ds_lightbar_mode, DS_LIGHTBAR_OPTIONS); break;
+        case ROW_COLOR:          CHOICE(ds_lightbar_color, DS_COLOR_OPTIONS); break;
+        case ROW_BRIGHTNESS:     CHOICE(ds_brightness, DS_BRIGHTNESS_OPTIONS); break;
+        case ROW_PLAYER_LIGHTS:  CHOICE(ds_player_leds, DS_PLAYER_LEDS_OPTIONS); break;
+        case ROW_TRIGGER_EFFECT: CHOICE(ds_trigger_mode, DS_TRIGGER_OPTIONS); break;
+        case ROW_TRIGGER_TARGET: CHOICE(ds_trigger_target, DS_TRIGGER_TARGET_OPTIONS); break;
+        case ROW_MUTE_BUTTON:    CHOICE(ds_mute_action, DS_MUTE_OPTIONS); break;
+        case ROW_BT_MODE:        CHOICE(ds_bt_mode, DS_BT_MODE_OPTIONS); break;
+        case ROW_LAYOUT:         CHOICE(switch_index, SWITCH_OPTIONS); break;
+        case ROW_BACK_BUTTON:    CHOICE(back_button_index, BACK_BUTTON_OPTIONS); break;
+        case ROW_SHORTCUT:       CHOICE(combo_modifier_index, COMBO_MODIFIER_OPTIONS); break;
+        case ROW_VIBRATION:      option = &cfg.ds_vibration; break;
+        case ROW_VOLUME:         option = &cfg.ds_speaker_volume; break;
+        case ROW_GAME_AUDIO:     option = &cfg.ds_game_audio; break;
+        case ROW_SIMPLE:         option = &cfg.more_bluetooth; break;
+        default:                 return ""; // it opens a page
+    }
+    #undef CHOICE
+    int& value = *option;
+    const int old = value;
+    std::string message;
+    if (row == ROW_GAME_AUDIO) {
         uint32_t fw = view.status.fw_bcd;
         if (!value && fw != 0 && fw < 0x0900) return "Game Audio needs firmware 9.00 or later";
         if (!value && !Installer::setAudioPluginEnabled(true)) return "The game audio plugin could not be installed";
         if (value) Installer::setAudioPluginEnabled(false);
         value ^= 1;
-        config.save();
-        notify_daemon_reload();
-        return value ? "On. Restart the game. Plugins must be on in the GoldHEN settings" : "Game Audio is off";
-    }
-    if (mute) {
-        value = value > 0 ? 0 : 80;
-    } else if (view.dsCard == VIBRATION) {
+        message = value ? "On. Restart the game. Plugins must be on in the GoldHEN settings" : "Game Audio is off";
+    } else if (row == ROW_SIMPLE) {
+        value = value == 2 ? 1 : 2;
+    } else if (row == ROW_VIBRATION) {
         value = next_value(STRENGTHS, 5, value, step);
-    } else if (view.dsCard == MUTE_BUTTON) {
+    } else if (row == ROW_VOLUME) {
+        value = mute ? (value > 0 ? 0 : 80) : value + step * 5;
+        if (value < 0) value = 0;
+        if (value > 100) value = 100;
+    } else if (count == 2) {
         value ^= 1;
     } else {
-        value += view.dsCard == VOLUME ? step * 5 : step;
+        value += step;
         if (value < 0) value = 0;
-        if (value > options[view.dsCard].count - 1) value = options[view.dsCard].count - 1;
+        if (value > count - 1) value = count - 1;
     }
     if (value == old) return "";
     config.save();
     notify_daemon_reload();
-    return "";
+    return message;
 }
 
 // =============================================================================
@@ -490,13 +525,9 @@ std::string ControllersPage::save_ds4_buttons() {
             return "The buttons could not be saved";
         }
     }
-    if (ds4Back == ControllersView::LIST && (!edited || view.ds4.enabled)) {
-        close_page();
-    } else {
-        view.page = ControllersView::DUALSHOCK;
-        settleFrames = SETTLE_FRAMES / 4;
-        if (edited && !view.ds4.enabled && !view.ds4Conflict) view.dialog = ControllersView::TURN_ON;
-    }
+    view.page = ControllersView::DUALSHOCK;
+    settleFrames = SETTLE_FRAMES / 4;
+    if (edited && !view.ds4.enabled && !view.ds4Conflict) view.dialog = ControllersView::TURN_ON;
     reloadCards = true;
     return !edited ? "" : view.ds4.enabled ? "Saved. Restart the game to use the new buttons" : "Saved. They work when the changes in games are on";
 }
@@ -527,7 +558,6 @@ std::string ControllersPage::update_dualshock(uint32_t pressed) {
 
     int step = ((pressed & ORBIS_PAD_BUTTON_RIGHT) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_LEFT) ? 1 : 0);
     if (view.ds4Card == BUTTONS && ((pressed & ORBIS_PAD_BUTTON_CROSS) || step > 0)) {
-        ds4Back = ControllersView::DUALSHOCK;
         open_ds4_buttons();
         return "";
     }

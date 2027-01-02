@@ -18,15 +18,15 @@ const std::vector<int> ConfigManager::DEADZONE_VALUES = {
 };
 
 const std::vector<std::string> ConfigManager::SWAP_OPTIONS = {
-    "Disabled", "Enabled"
+    "Off", "On"
 };
 
 const std::vector<std::string> ConfigManager::RUMBLE_OPTIONS = {
-    "Enabled", "Disabled"
+    "On", "Off"
 };
 
 const std::vector<std::string> ConfigManager::TRIGGER_OPTIONS = {
-    "15 (6%)", "30 (12%)", "45 (18%)", "60 (24%)", "80 (31%)"
+    "6%", "12%", "18%", "24%", "31%"
 };
 
 const std::vector<int> ConfigManager::TRIGGER_VALUES = {
@@ -34,19 +34,11 @@ const std::vector<int> ConfigManager::TRIGGER_VALUES = {
 };
 
 const std::vector<std::string> ConfigManager::SWITCH_OPTIONS = {
-    "Positional", "By Letter"
-};
-
-const std::vector<std::string> ConfigManager::MORE_BT_OPTIONS = {
-    "Off", "Nintendo", "Nintendo, Simple", "Xbox One", "Xbox Series", "Nintendo and Xbox"
-};
-
-const std::vector<std::string> ConfigManager::EDGE_OPTIONS = {
-    "Off", "On"
+    "By Position", "By Letter"
 };
 
 const std::vector<std::string> ConfigManager::NOTIFICATIONS_OPTIONS = {
-    "Enabled", "Disabled"
+    "On", "Off"
 };
 
 const std::vector<std::string> ConfigManager::BACK_BUTTON_OPTIONS = {
@@ -54,15 +46,15 @@ const std::vector<std::string> ConfigManager::BACK_BUTTON_OPTIONS = {
 };
 
 const std::vector<std::string> ConfigManager::COMBO_MODIFIER_OPTIONS = {
-    "Share (Deferred)", "L3 Click", "Disabled"
+    "Share", "L3", "Off"
 };
 
 const std::vector<std::string> ConfigManager::DS_BT_MODE_OPTIONS = {
-    "Safe Mode (10-Byte)", "Extended (78-Byte)"
+    "Safe", "Extended"
 };
 
 const std::vector<std::string> ConfigManager::DS_LIGHTBAR_OPTIONS = {
-    "Game Sync", "Static Color", "Battery Status", "Off"
+    "From the Game", "One Color", "Battery", "Off"
 };
 
 const std::vector<std::string> ConfigManager::DS_COLOR_OPTIONS = {
@@ -74,7 +66,7 @@ const std::vector<std::string> ConfigManager::DS_BRIGHTNESS_OPTIONS = {
 };
 
 const std::vector<std::string> ConfigManager::DS_TRIGGER_OPTIONS = {
-    "Standard / Off", "Hair Trigger (Click)", "Continuous Resistance", "Vibration / Bow", "End-Stop Resistance"
+    "Off", "Hair Trigger", "Resistance", "Vibration", "Stop at the End"
 };
 
 const std::vector<std::string> ConfigManager::DS_TRIGGER_TARGET_OPTIONS = {
@@ -82,7 +74,7 @@ const std::vector<std::string> ConfigManager::DS_TRIGGER_TARGET_OPTIONS = {
 };
 
 const std::vector<std::string> ConfigManager::DS_PLAYER_LEDS_OPTIONS = {
-    "Player Slot", "All On", "Off"
+    "Player Number", "All On", "Off"
 };
 
 const std::vector<std::string> ConfigManager::DS_GAME_AUDIO_OPTIONS = { "Off", "On" };
@@ -201,7 +193,7 @@ bool ConfigManager::load() {
                     config.switch_index = (v != 0) ? 0 : 1; // 0=Positional (1), 1=By Letter (0)
                 } else if (strcasecmp(key.c_str(), "more_bluetooth") == 0) {
                     int v = atoi(val.c_str());
-                    config.more_bluetooth = v >= 0 && v < (int)MORE_BT_OPTIONS.size() ? v : 0;
+                    config.more_bluetooth = v >= 0 && v <= 5 ? v : 0;
                 } else if (strcasecmp(key.c_str(), "dualsense_edge") == 0) {
                     config.dualsense_edge = atoi(val.c_str()) != 0 ? 1 : 0;
                 } else if (strcasecmp(key.c_str(), "dualsense_usb_pair") == 0) {

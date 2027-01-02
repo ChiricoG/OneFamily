@@ -9,6 +9,7 @@
 // - The others are paired in the PS4 settings: a guide follows what happens.
 
 static const int ANSWER_FRAMES = 300;
+static const int CONFIRM_FRAMES = 240;
 enum { NINTENDO = 1, NINTENDO_SIMPLE, OLD_XBOX, XBOX_LE, BOTH }; // more_bluetooth
 enum { MORE_ON = 1, MORE_MISSING, MORE_CRASHED, MORE_FAILED };   // status.more_bluetooth
 
@@ -44,6 +45,13 @@ void ControllersPage::show_choices(const AppConfig& cfg) {
     v.used[SearchView::XBOX] = on && (now == XBOX_LE || now == BOTH);
     v.used[SearchView::SWITCH] = on && (now == NINTENDO || now == NINTENDO_SIMPLE || now == BOTH);
     v.used[SearchView::OLD_XBOX] = on && (now == OLD_XBOX || now == BOTH);
+    const int state = st.more_setting == now ? st.more_bluetooth : 0;
+    v.set[SearchView::EDGE] = cfg.dualsense_edge != 0;
+    v.set[SearchView::XBOX] = now == XBOX_LE || now == BOTH;
+    v.set[SearchView::SWITCH] = now == NINTENDO || now == NINTENDO_SIMPLE || now == BOTH;
+    v.set[SearchView::OLD_XBOX] = now == OLD_XBOX || now == BOTH;
+    for (int i = SearchView::EDGE; i < SearchView::KINDS; i++) v.trouble[i] = v.set[i] && (i == SearchView::EDGE ? st.edge_state : state) > MORE_ON;
+    v.cablePairs = cfg.ds_usb_pair != 0;
     const int next = brand ? brand_for(v.kind, cfg, st) : now;
     v.otherBrand = next != now && next != BOTH ? brand_name(now) : "";
     v.addsTo = next != now && next == BOTH ? brand_name(now) : "";
@@ -57,16 +65,6 @@ void ControllersPage::set_brand(ConfigManager& config, int brand) {
     notify_daemon_reload();
 }
 
-void ControllersPage::open_connect(const AppConfig& cfg) {
-    const int kind = view.search.kind; // the one of the last time
-    view.search = SearchView();
-    view.search.kind = kind;
-    view.search.page = SearchView::CHOOSE;
-    searchId = 0;
-    view.page = ControllersView::CONNECT;
-    show_choices(cfg);
-}
-
 static bool is_kind(const PadStatus& p, int kind) {
     if (!p.bluetooth) return false;
     if (kind == SearchView::DUALSENSE) return p.is_dualsense() && p.pid != 0x0DF2;
@@ -78,6 +76,45 @@ static int count_kind(const HidStatus& st, int kind) {
     int n = 0;
     for (size_t i = 0; i < st.pads.size(); i++) n += is_kind(st.pads[i], kind) ? 1 : 0;
     return n;
+}
+
+// Square in the list. A DualSense is always possible: for it the button is about the cable
+void ControllersPage::turn_off(ConfigManager& config) {
+    SearchView& v = view.search;
+    AppConfig& cfg = config.getConfig();
+    if (v.kind == SearchView::DUALSENSE) {
+        cfg.ds_usb_pair ^= 1;
+        config.save();
+        notify_daemon_reload();
+        return;
+    }
+    if (!v.set[v.kind]) return;
+    const bool both = cfg.more_bluetooth == BOTH;
+    if (confirmKind != v.kind && (count_kind(view.status, v.kind) || (both && count_kind(view.status, SearchView::XBOX) && v.kind != SearchView::SWITCH))) {
+        confirmKind = v.kind;
+        confirmFrames = CONFIRM_FRAMES;
+        pending = "Press Square again: the connected ones turn off";
+        return;
+    }
+    confirmKind = -1;
+    if (v.kind == SearchView::EDGE) {
+        cfg.dualsense_edge = 0;
+        config.save();
+        notify_daemon_reload();
+    } else {
+        set_brand(config, !both ? 0 : v.kind == SearchView::SWITCH ? (int)XBOX_LE : (int)NINTENDO);
+    }
+    pending = "Turned off";
+}
+
+void ControllersPage::open_connect(const AppConfig& cfg) {
+    const int kind = view.search.kind; // the one of the last time
+    view.search = SearchView();
+    view.search.kind = kind;
+    view.search.page = SearchView::CHOOSE;
+    searchId = 0;
+    view.page = ControllersView::CONNECT;
+    show_choices(cfg);
 }
 
 void ControllersPage::start_kind(ConfigManager& config) {
@@ -170,14 +207,21 @@ void ControllersPage::update_guide(uint32_t pressed, ConfigManager& config) {
         wantsReport = true;
     } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
         const bool done = g.step == GuideView::DONE;
+        const int player = g.player;
         if (g.error && v.kind >= SearchView::XBOX) set_brand(config, guideBefore); // nothing was gained: what worked before is on again
         g = GuideView();
         v.page = SearchView::CHOOSE;
         if (!done) return;
         v.page = SearchView::CLOSED;
-        view.line = ControllersView::PADS;
-        close_page();
+        show_player(player);
     }
+}
+
+// It is connected: back to the list, where the new one is selected
+void ControllersPage::show_player(int player) {
+    for (size_t i = 0; i < view.cards.size(); i++) if (!view.cards[i].native && view.cards[i].pad.slot > 0 && view.cards[i].pad.player == player) view.selected = (int)i;
+    view.line = ControllersView::PADS;
+    close_page();
 }
 
 void ControllersPage::show_nearby() {
@@ -229,13 +273,13 @@ void ControllersPage::update_link(uint32_t pressed, ConfigManager& config) {
     }
     if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
         const bool done = v.step == LinkView::DONE;
+        const int player = v.player;
         if (v.runs()) ask_for_search(searchId, false);
         v = LinkView();
         searchId = 0;
         if (!done) return;
         view.search.page = SearchView::CLOSED;
-        view.line = ControllersView::PADS;
-        close_page();
+        show_player(player);
     } else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && v.error) {
         connect(config);
     } else if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && v.needs_report()) {
@@ -251,6 +295,7 @@ void ControllersPage::update_connect(uint32_t pressed, ConfigManager& config) {
     if (v.page != SearchView::SEARCHING) show_choices(config.getConfig());
     if (v.page == SearchView::CHOOSE || v.page == SearchView::CANNOT) {
         const int move = ((pressed & ORBIS_PAD_BUTTON_DOWN) ? 1 : 0) - ((pressed & ORBIS_PAD_BUTTON_UP) ? 1 : 0);
+        if (confirmFrames <= 0 || --confirmFrames == 0 || move || (pressed & (ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_CROSS))) confirmKind = -1;
         if (move) {
             v.kind = (v.kind + move + SearchView::KINDS) % SearchView::KINDS;
             v.page = SearchView::CHOOSE;
@@ -264,6 +309,9 @@ void ControllersPage::update_connect(uint32_t pressed, ConfigManager& config) {
             close_page();
         } else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && v.page == SearchView::CHOOSE) {
             start_kind(config);
+        } else if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && v.page == SearchView::CHOOSE) {
+            turn_off(config);
+            show_choices(config.getConfig());
         }
         return;
     }

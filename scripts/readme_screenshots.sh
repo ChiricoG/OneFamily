@@ -28,7 +28,7 @@ settings_top 04_settings_tab
 tester 05_tester_calibration
 extra_xbox 06_buttons
 info_uptodate 07_info_tab
-dualsense_single 08_dualsense_tab
+pad_dualsense2 08_dualsense_tab
 health_not_started 09_not_running
 controllers_dualsense 10_controllers
 search_running 14_connect_bluetooth
@@ -36,7 +36,8 @@ link_done 15_connected
 ds4_all_users 11_dualshock4_tab
 diagnostics_problems 12_diagnostics
 kbm_test 13_mouse_keyboard
-settings_edge 16_dualsense_edge
+choose1 16_dualsense_edge
 controllers_joycon3 17_joycon
+controllers_empty 19_no_controller
 it/settings_top 18_italian
 LIST
