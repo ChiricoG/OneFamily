@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/GoldHEN-≥%202.4b18.10-0070D1?style=for-the-badge&logo=playstation" alt="GoldHEN >= 2.4b18.10"/>
-  <img src="https://img.shields.io/badge/Version-v1.4.0--beta7-blueviolet?style=for-the-badge" alt="Version v1.4.0-beta7"/>
+  <img src="https://img.shields.io/badge/Version-v1.4.0--beta8-blueviolet?style=for-the-badge" alt="Version v1.4.0-beta8"/>
   <img src="https://img.shields.io/badge/Polling-250%20Hz%20(4ms)-brightgreen?style=for-the-badge" alt="250 Hz Polling"/>
   <img src="https://img.shields.io/badge/Platform-PlayStation%204-blue?style=for-the-badge" alt="Platform PS4"/>
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License MIT"/>
@@ -60,7 +60,7 @@
 | <img src="assets/screenshots/10_controllers.jpg" alt="List of the connected controllers"/> | <img src="assets/screenshots/06_buttons.jpg" alt="Buttons of an Xbox controller"/> |
 
 > [!NOTE]
-> **This is v1.4.0-beta7, a test version.** The functions marked **New** are complete, but most of them were checked only with simulated controllers, not on a real PS4. If one does not work, please open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App. The latest stable version is on the [Releases](../../releases/latest) page.
+> **This is v1.4.0-beta8, a test version.** The functions marked **New** are complete, but most of them were checked only with simulated controllers, not on a real PS4. If one does not work, please open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs) of the Companion App. The latest stable version is on the [Releases](../../releases/latest) page.
 
 ---
 

@@ -4,6 +4,12 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
+## [v1.4.0-beta8] - Pre-release (2027-01-02)
+
+> The DualSense turns off when its user logs out, and a DualShock 4 should keep working next to it.
+>
+> This is a beta. Both were checked with simulated users and controllers only.
+
 ### Added
 - **Log Out of PS4 with a DualSense ([#166](https://github.com/ChiricoG/OneFamily/issues/166))**: When a user logs out, the DualSense of that user turns off and its virtual controller is released, as with a DualShock 4. Before, it stayed on and its place stayed taken. Requested by @ezecernadas.
   - With more users, only the controller of the one who left turns off. In Auto mode the PS4 does not tell who uses a controller, so OneFamily finds it out by itself. If it cannot, that controller stays on until everybody has logged out.
