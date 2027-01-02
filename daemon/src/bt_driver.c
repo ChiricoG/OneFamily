@@ -223,8 +223,28 @@ static const char *xbox_le_name(const BtDevice *dev) {
     return dev->link_pid == XBOXONE_PID_ELITE2_LE ? "Xbox Elite 2 Controller" : dev->link_pid == XBOXONE_PID_2021 ? "Xbox One Controller" : "Xbox Series Controller";
 }
 
+// Below 9.00 two things were only done for the DualSense, or not at all: reports to the other brands, and turning a
+// controller off. See older_try()
+typedef struct {
+    const char *name, *pending, *retry, *blocked, *proven; // files of the crash guard
+    uint64_t guard_us;  // how long the console must survive
+    uint64_t since_us;  // the guard was written at this time, 0 = it is not there
+    bool checked, off, works;
+} OlderTry;
+static OlderTry s_older_output = { .name = "reports to other controllers", .guard_us = 30000000ULL,
+    .pending = "/data/onefamily/bt_output.pending", .retry = "/data/onefamily/bt_output.retry",
+    .blocked = "/data/onefamily/bt_output.blocked", .proven = "/data/onefamily/bt_output.ok" };
+// The controller is off after 0.2 s. Longer is not good: many people turn the console off right after they log out
+static OlderTry s_older_off = { .name = "turning a controller off", .guard_us = 3000000ULL,
+    .pending = "/data/onefamily/bt_off.pending", .retry = "/data/onefamily/bt_off.retry",
+    .blocked = "/data/onefamily/bt_off.blocked", .proven = "/data/onefamily/bt_off.ok" };
+static bool older_allows(OlderTry *t);
+static bool older_try(OlderTry *t);
+static void older_poll(uint64_t now_us);
+static void older_cancel(void);
+
 static bool xbox_can_vibrate(const BtDevice *dev) {
-    return s_current_fw_bcd >= 0x0900 && !dev->output_unsupported; // below 9.00 only the DualSense gets reports
+    return older_allows(&s_older_output) && !dev->output_unsupported;
 }
 static bool switch_can_vibrate(const BtDevice *dev) {
     return dev->sw_full && dev->sw_step >= SW_SETUP_STEPS && !dev->output_unsupported;
@@ -1076,9 +1096,11 @@ uint32_t bt_driver_kernel_text(uint32_t offset, uint8_t *data, uint32_t size) {
     return read.size;
 }
 
+static uint32_t low_energy_context(void);
+
 void bt_driver_kernel_places(uint32_t *context, uint32_t *lock) {
     uint32_t verified = verified_ctx_off(s_current_fw_bcd);
-    *context = verified ? verified : s_derived_ctx_off;
+    *context = verified ? verified : s_derived_ctx_off ? s_derived_ctx_off : low_energy_context();
     *lock = s_discovered_lock;
 }
 
@@ -1096,8 +1118,8 @@ int bt_driver_slot_of(uint64_t address) {
 
 // "Log Out of PS4" turns a DualShock 4 off and asks for the user again when it comes back (Issue #166). The request of the
 // kernel was tried on FW 9.00 (Issue #125): the DualSense was off after 164 ms, came back with PS and was still paired.
-// Nobody has tried it below 9.00, and other brands could forget the console, so there it stays on. With the virtual pad
-// gone it would ask for a user at once: it is ignored until somebody presses PS.
+// Other brands could forget the console, so they stay on. Below 9.00 it is done if the commands of the driver are the
+// same, see older_try(). When it stays on, it would ask for a user at once: it is ignored until somebody presses PS.
 #define BT_DISCONNECT 0x8008620BUL
 void bt_driver_user_left(int vpad_slot) {
     for (int i = 0; vpad_slot >= 0 && i < BT_MAX_DEVICES; ++i) {
@@ -1115,7 +1137,7 @@ void bt_driver_user_left(int vpad_slot) {
         dev->connected = false;
         dev->away_since = 0;
         dev->parked_us = dev->last_input_time = daemon_sys_time_us();
-        long rc = s_current_fw_bcd >= 0x0900 ? daemon_syscall(SYS_IOCTL, (long)s_bt_fd, BT_DISCONNECT, (long)&address) : -1;
+        long rc = older_try(&s_older_off) ? daemon_syscall(SYS_IOCTL, (long)s_bt_fd, BT_DISCONNECT, (long)&address) : -1;
         daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): its user logged out, Slot %d released, %s (0x%08X)", (unsigned long long)address, vpad_slot,
                    rc == 0 ? "turning it off" : "it stays on until PS is pressed", (uint32_t)rc);
         return;
@@ -1240,12 +1262,20 @@ static void check_older_firmware(uint32_t fw_version);
 #define LE_KINDS    4
 #define LE_COMMANDS 24
 #define LE_TABLES   4
+#define LE_VENDORS  32
+// Commands that the function of /dev/bt compares one by one, in this order, on 9.00 and on 5.05 (Issue #161). The others
+// are between them, in tables of jumps
+static const uint32_t s_le_commands[] = { 0x8004622A, 0x80106207, 0x80186200, 0x80086201, 0x80046208, 0x20046204, 0x20046205, 0x20046226, 0xC0106206 };
+#define LE_COMMANDS_NEAR 0x1000 // 0x316 bytes on 9.00, 0x2F6 on 5.05
 static const uint16_t s_le_codes[LE_KINDS] = { 0x1003, 0x200B, 0x200C, 0x200D }; // HCI: features, scan settings, scan, connect
 static struct {
     uint32_t count[LE_KINDS], first[LE_KINDS];
     uint32_t commands, command[LE_COMMANDS], command_at[LE_COMMANDS]; // of /dev/bt, as they are compared
     uint32_t tables, table[LE_TABLES], table_size[LE_TABLES], table_at[LE_TABLES];
-    uint32_t vendors, vendor[8]; // comparisons with Guillemot 06F8
+    uint32_t vendors, vendor[LE_VENDORS]; // comparisons with Guillemot 06F8, or with the brand that OneFamily put there
+    // What check_low_energy() makes of them
+    uint32_t context, keys;     // places in the kernel, 0 = not as on 9.00
+    bool same_commands;         // /dev/bt has the commands of 9.00
 } s_le;
 static void check_low_energy(void);
 
@@ -1258,8 +1288,8 @@ static void low_energy_code(const uint8_t *p, uint32_t at) { // p = a number of 
             if (!s_le.count[i]++) s_le.first[i] = at;
         }
     }
-    if (value == 0x06F8 && aob_is_cmp_imm(p)) {
-        if (s_le.vendors < 8) s_le.vendor[s_le.vendors] = at;
+    if ((value == 0x06F8 || value == XBOX_VID || value == SWITCH_PRO_VID) && aob_is_cmp_imm(p)) {
+        if (s_le.vendors < LE_VENDORS) s_le.vendor[s_le.vendors] = at;
         s_le.vendors++;
     }
     // Commands 0x200462xx to 0xC02062xx: letter 'b', at most 64 bytes
@@ -2408,6 +2438,7 @@ void bt_driver_app_state(AppLinkBluetooth *state) {
     state->search = s_search_state;
     state->more = s_more_state;
     state->more_setting = s_more_setting;
+    state->low_energy = s_current_fw_bcd >= 0x0900 || bt_driver_low_energy_older();
     state->both = s_current_fw_bcd < 0x0900 || s_both_blocked ? 0 : s_both_possible;
     state->edge = s_edge_state;
     state->pairing_fix = s_refresh.active ? 1 : !pairing_fix_firmware() ? 0 : !g_daemon_config.dualsense_pairing_fix ? 2 :
@@ -2810,9 +2841,8 @@ static long switch_command(BtDevice *dev, uint8_t command, uint8_t value) {
     return switch_send(dev, out, sizeof(out));
 }
 
-// Below 9.00 only the DualSense gets reports: only listen
 static bool switch_only_listen(void) {
-    return g_daemon_config.more_bluetooth == 2 || s_current_fw_bcd < 0x0900;
+    return g_daemon_config.more_bluetooth == 2 || !older_try(&s_older_output);
 }
 
 static void switch_setup(BtDevice *dev, uint64_t now_us) {
@@ -3323,6 +3353,7 @@ static void xbox_send_rumble(BtDevice *dev, uint8_t large, uint8_t small) {
     uint8_t out[9] = { 0x03, 0x03, 0, 0, (uint8_t)(large * 100 / 255), (uint8_t)(small * 100 / 255), 0xFF, 0, 0 };
     if (large && !out[4]) out[4] = 1;
     if (small && !out[5]) out[5] = 1;
+    if (!older_try(&s_older_output)) return;
     long rc = bt_send_report(dev, out, sizeof(out));
     if (rc == 0) {
         dev->xb_large = large;
@@ -3687,6 +3718,7 @@ static void bt_log_event(const uint8_t event[16], uint64_t now_us) {
 void bt_driver_poll_step(void) {
     uint64_t now_us = daemon_sys_time_us();
     search_guard_poll(now_us);
+    older_poll(now_us);
     if (!s_bt_running || s_bt_fd < 0 || s_bt_queue < 0) {
         if (s_bt_retries_left <= 0 || now_us < s_bt_retry_at_us) return;
         int left = s_bt_retries_left - 1;
@@ -4131,10 +4163,11 @@ static uint32_t find_save_place(const struct SecondRequest *r) {
     return sure ? found : 0;
 }
 
-// Low Energy below 9.00: only a check, for the log. Nobody has seen these kernels, so nothing is changed and no command is
-// sent. It tells if this firmware has the same parts as 9.00: the six places that accept a model, the commands of /dev/bt
-// for the search, the table of the devices that were found, and a chip that can do it.
+// Low Energy below 9.00. Nobody has seen these kernels, so this only reads. Xbox Series controllers can be used only if the
+// firmware has all the parts of 9.00: the six places that accept a model, the commands of /dev/bt, the table of the
+// devices that were found, and the context of the driver. On 5.05 all of them are there (Issue #161).
 #define LE_CONTEXT 0x80 // on 9.00 the features of the chip are at +0x18
+#define LE_TABLE_SIZE 0x500 // 16 entries of 0x50 bytes
 
 struct ContextDataRequest {
     uint32_t copyout_off, context;
@@ -4174,18 +4207,26 @@ static void check_low_energy(void) {
     for (int i = 0; i < BRAND_COUNT; ++i) entry[i] = (struct SecondEntry){ s_brands[i].vendor, (0x10000U - s_brands[i].first) & 0xFFFFU, s_brands[i].count };
     char text[256];
     int used = 0;
-    uint32_t known = 0, keys = 0;
-    for (uint32_t i = 0; i < s_le.vendors && i < 8; ++i) {
+    uint32_t known = 0, five = 0, keys = 0;
+    for (uint32_t i = 0; i < s_le.vendors && i < LE_VENDORS; ++i) {
         uint32_t product, limit;
         const uint8_t *code = s_le.vendor[i] >= 4 ? search_read(s_le.vendor[i] - 4, AFTER + 4) : NULL;
         if (!code || second_vendor_at(code + 4, entry, &product, &limit) == BRAND_COUNT) continue;
         known++;
-        bool many = false, model = false;
+        bool many = false, model = false, beside = false;
         for (uint32_t e = limit; e + 4 <= AFTER; ++e) {
             many |= code_u32(code + 4 + e) == ERROR_TOO_MANY;
             model |= code_u32(code + 4 + e) == ERROR_MODEL;
         }
-        if (many && model) keys = s_le.vendor[i];
+        for (uint32_t n = 0; n < SECOND_PLACES; ++n) beside |= s_le.vendor[i] > s_search_places[2 * n] && s_le.vendor[i] < s_search_places[2 * n] + SECOND_NEAR;
+        five += beside;
+        if (!beside && many && model) keys = s_le.vendor[i];
+    }
+    s_le.keys = known == ALL_PLACES && five == SECOND_PLACES && s_le.vendors <= LE_VENDORS ? keys : 0;
+    const uint32_t same = sizeof(s_le_commands) / sizeof(s_le_commands[0]);
+    for (uint32_t i = 0; i + same <= s_le.commands && i + same <= LE_COMMANDS && !s_le.same_commands; ++i) {
+        s_le.same_commands = memcmp(s_le.command + i, s_le_commands, sizeof(s_le_commands)) == 0 &&
+                             s_le.command_at[i + same - 1] - s_le.command_at[i] < LE_COMMANDS_NEAR;
     }
     daemon_log(LOG_LEVEL_INFO, "Low Energy check: second vendor %u times, %u recognised, keys at 0x%X; HCI 1003: %u (0x%X), 200B: %u (0x%X), 200C: %u (0x%X), 200D: %u (0x%X)",
                s_le.vendors, known, keys, s_le.count[0], s_le.first[0], s_le.count[1], s_le.first[1], s_le.count[2], s_le.first[2], s_le.count[3], s_le.first[3]);
@@ -4211,6 +4252,7 @@ static void check_low_energy(void) {
         daemon_log(LOG_LEVEL_INFO, "Low Energy check: the context was not found (%u)", matches);
         return;
     }
+    s_le.context = data.context;
     data.copyout_off = s_kernel_read.copyout_off;
     long rc = daemon_syscall(SYS_KEXEC, (long)read_context_data, (long)&data, 0);
     uint32_t found = 0, at = 0;
@@ -4225,6 +4267,24 @@ static void check_low_energy(void) {
     } else {
         daemon_log(LOG_LEVEL_INFO, "Low Energy check: context 0x%X, lookup 0x%X, features of the chip not found (%ld, %u)", data.context, lookup, rc, found);
     }
+    daemon_log(LOG_LEVEL_INFO, "Low Energy check: commands %s, second vendor beside %u of 5 places, keys %s, table %s: Xbox Series controllers %s",
+               s_le.same_commands ? "as on 9.00" : "not the same", five, s_le.keys ? "found" : "not found", bt_driver_low_energy_table() ? "found" : "not found", bt_driver_low_energy_older() ? "can be tried" : "need a cable");
+}
+
+uint32_t bt_driver_low_energy_table(void) {
+    return s_le.tables == 1 && s_le.table_size[0] == LE_TABLE_SIZE ? s_le.table[0] : 0;
+}
+
+bool bt_driver_low_energy_older(void) {
+    return s_current_fw_bcd < 0x0900 && s_search_state == SEARCH_FOUND && s_le.context && s_le.keys && s_le.same_commands && bt_driver_low_energy_table();
+}
+
+static uint32_t low_energy_context(void) {
+    return bt_driver_low_energy_older() ? s_le.context : 0;
+}
+
+uint32_t bt_driver_kernel_copyout(void) {
+    return s_kernel_read.copyout_off;
 }
 
 static uint32_t s_save_place = 0; // the sixth check, 0 = not known
@@ -4245,14 +4305,15 @@ static bool second_request(struct SecondRequest *req, int brand) {
     // The first of six (FW 13.52) is another check, which saves the keys of Low Energy controllers
     for (uint32_t i = 0; i < SECOND_PLACES; ++i) req->first[i] = s_allow_sites[s_allow_site_count - SECOND_PLACES + i];
     if (brand == BRAND_XBOX_LE || brand == BRAND_BOTH) {
-        if (searched) return false;
+        // Both at the same time needs code that was only seen on 9.00
+        if (searched && (brand == BRAND_BOTH || !bt_driver_low_energy_older())) return false;
+        if (searched) s_save_place = s_le.keys;
         if (!s_save_place) s_save_place = find_save_place(req);
         if (!s_save_place) return false;
     }
     // Known from the first time it was changed: the other brands put it back as it was
-    bool sixth = s_save_place && !searched;
-    req->places = sixth ? ALL_PLACES : SECOND_PLACES;
-    req->first[SAVE_PLACE] = sixth ? s_save_place - 4 : 0;
+    req->places = s_save_place ? ALL_PLACES : SECOND_PLACES;
+    req->first[SAVE_PLACE] = s_save_place ? s_save_place - 4 : 0;
     return true;
 }
 
@@ -5036,6 +5097,7 @@ int bt_driver_init(void) {
 void bt_driver_shutdown(void) {
     s_bt_retries_left = 0;
     extended_guard_done(); // closed, not a crash
+    older_cancel();
     reconnect_fix_restore();
     pairing_test_restore();
     dualsense_audio_shutdown();
@@ -6472,6 +6534,61 @@ static bool stopped_again(const char *retry, const char *blocked) {
     write_marker(twice ? blocked : retry, tag);
     if (twice) daemon_sys_unlink(retry);
     return twice;
+}
+
+// Below 9.00: on a console with 5.05 the DualSense gets reports and works (Issue #161), nobody has tried the other brands
+// or the command that turns a controller off. They are used only where Extended mode can be tried too, and the command only
+// if /dev/bt has the same ones as 9.00. If the console stops right after the first time, the next start is without it, the
+// one after tries again, and after a second time it stays off with this version.
+static bool older_allows(OlderTry *t) {
+    if (s_current_fw_bcd >= 0x0900) return true;
+    if (!t->checked) {
+        const char *tag = search_tag(s_current_fw_bcd);
+        t->checked = true;
+        if (marker_is(t->pending, tag)) {
+            bool twice = stopped_again(t->retry, t->blocked);
+            daemon_log(LOG_LEVEL_WARN, "Bluetooth below 9.00: OneFamily or the console stopped after %s, off %s", t->name, twice ? "with this version" : "until the next start");
+            t->off = true;
+        }
+        daemon_sys_unlink(t->pending);
+        tag = search_tag(s_current_fw_bcd);
+        t->off |= marker_is(t->blocked, tag);
+        t->works = marker_is(t->proven, tag);
+    }
+    return s_ext_limit && !s_ext_stopped && !t->off && (t != &s_older_off || s_le.same_commands);
+}
+
+// Just before it is done. False = do not do it
+static bool older_try(OlderTry *t) {
+    if (!older_allows(t)) return false;
+    if (s_current_fw_bcd >= 0x0900 || t->works || t->since_us) return true;
+    if (!write_marker(t->pending, search_tag(s_current_fw_bcd))) {
+        daemon_sys_unlink(t->pending);
+        return false;
+    }
+    t->since_us = daemon_sys_time_us();
+    return true;
+}
+
+static void older_poll(uint64_t now_us) {
+    OlderTry *const all[] = { &s_older_output, &s_older_off };
+    for (int i = 0; i < 2; ++i) {
+        OlderTry *t = all[i];
+        if (!t->since_us || now_us - t->since_us < t->guard_us) continue;
+        t->since_us = 0;
+        t->works = true;
+        write_marker(t->proven, search_tag(s_current_fw_bcd));
+        daemon_sys_unlink(t->pending);
+        daemon_sys_unlink(t->retry);
+        daemon_log(LOG_LEVEL_INFO, "Bluetooth below 9.00: %s works on FW 0x%04X", t->name, s_current_fw_bcd);
+    }
+}
+
+// OneFamily is closed before the time is over: this is not a crash
+static void older_cancel(void) {
+    if (s_older_output.since_us) daemon_sys_unlink(s_older_output.pending);
+    if (s_older_off.since_us) daemon_sys_unlink(s_older_off.pending);
+    s_older_output.since_us = s_older_off.since_us = 0;
 }
 
 // On by itself, once for each start of Bluetooth

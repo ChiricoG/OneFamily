@@ -13,6 +13,13 @@ All notable changes to the OneFamily project are documented in this file.
   - It is used only when you add a second brand. With one brand everything stays as before.
   - If the code of the PS4 is not exactly what OneFamily expects, nothing is changed and one brand at a time is used. If the PS4 stops twice, this function stays off.
   - The new check was executed on a PC with all the possible brands, from the code of FW 9.00. It was not tried on a console yet.
+- **More Bluetooth Functions Below FW 9.00**: Until now they were turned off there, because nobody had seen these kernels. The reports from 5.05 ([#161](https://github.com/ChiricoG/OneFamily/issues/161), [#164](https://github.com/ChiricoG/OneFamily/issues/164)) show that the Bluetooth code has the same parts as on 9.00.
+  - **Xbox Series, Xbox One and Elite 2**: They can be searched and connected from the Companion App. This needs the six places that accept a model, the commands of the Bluetooth driver, the list of the devices that were found and the data of the driver. If one is missing, nothing is changed and the app says to use a cable. On 5.05 all of them are there.
+  - **Switch Pro and Joy-Con**: Vibration and motion sensors. Before, only buttons and sticks.
+  - **Older Xbox One S**: Vibration.
+  - **Log Out of PS4**: The DualSense of that user turns off, as from 9.00 on.
+  - **Protection**: They are used only where OneFamily recognises the code. If the PS4 stops right after one of them is used for the first time, the next start is without it. After a second time in a row it stays off with that version.
+  - Switch and Xbox at the same time still needs FW 9.00 or later. Checked with simulated controllers and the numbers of the reports from 5.05, not on a console yet.
 
 ### Changed
 - **Companion App, New Order of the Pages**: The app opens on **Controllers**. Each controller has its own page with everything that is about it, and Settings keeps only what is the same for all.

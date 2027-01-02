@@ -1,6 +1,7 @@
 /*
- * Search for Bluetooth Low Energy controllers and connection of the Xbox ones, from FW 9.00 and only when the Companion
- * App asks for it.
+ * Search for Bluetooth Low Energy controllers and connection of the Xbox ones, only when the Companion App asks for it.
+ * From FW 9.00 on, and below it only if bt_driver.c has found the same parts in the kernel: there the context is read with
+ * copyout(), which returns an error instead of stopping the console.
  *
  * The normal Bluetooth driver of the PS4 can do both. From the analysis of FW 9.00 by @MaCHeaMaRoBi (Issue #154):
  *  - Commands of /dev/bt: 0x20046204 starts the search that the PS4 settings use, which also finds Low Energy devices,
@@ -86,6 +87,7 @@ enum { BLE_CHECK, BLE_READ };
 struct BleRequest {
     uint32_t what;
     uint32_t context;           // place in the kernel
+    uint32_t copyout;           // below 9.00: place of the function that copies memory, 0 = read directly
     uint32_t table_at, table_size;      // in the context
     // Output
     uint32_t wrong;             // 1 = no context
@@ -110,6 +112,7 @@ struct BleDevice {
 };
 
 static uint32_t s_firmware, s_context;  // of this console, and where its Bluetooth driver keeps its context
+static uint32_t s_exact;                // the same, when it is known before the first device is found. 0 = not known
 static uint32_t s_table;                // where the table is in the context, 0 = not found yet
 static BleSearchState s_state = { .slot = -1 };
 static struct BleDevice s_devices[BLE_DEVICES];
@@ -141,12 +144,32 @@ static int ble_kernel_work(const volatile uint8_t *context, struct BleRequest *r
     return 0;
 }
 
+// The same with copyout()
+static int ble_kernel_copy(int (*copy)(const void *, void *, uint64_t), const uint8_t *place, struct BleRequest *r) {
+    uint64_t context = 0;
+    uint8_t *pointer = r->table; // in the memory of OneFamily: copyout() does not write anywhere else
+    int rc = copy(place, pointer, sizeof(context));
+    if (rc) return rc;
+    for (int i = 0; i < 8; ++i) context |= (uint64_t)((volatile uint8_t *)pointer)[i] << (8 * i);
+    if ((context >> 47) != 0x1FFFF || (context & 7)) {
+        r->wrong = 1;
+        return 0;
+    }
+    const uint8_t *from = (const uint8_t *)context;
+    if (r->what != BLE_CHECK) return r->table_size > sizeof(r->table) ? 22 : copy(from + r->table_at, r->table, r->table_size);
+    rc = copy(from + BLE_FEATURES, r->features, sizeof(r->features));
+    return rc ? rc : copy(from, &r->state, sizeof(r->state));
+}
+
 static int ble_kernel(void *thread, struct BleArgs *args) {
     (void)thread;
     uint32_t low, high;
     __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
     uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
     if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request || !args->request->context) return 22;
+    if (args->request->copyout) {
+        return ble_kernel_copy((int (*)(const void *, void *, uint64_t))(base + args->request->copyout), (const uint8_t *)(base + args->request->context), args->request);
+    }
     const volatile uint8_t *context = *(const volatile uint8_t *volatile *)(base + args->request->context);
     if (((uint64_t)context >> 48) != 0xFFFF) {
         args->request->wrong = 1;
@@ -159,10 +182,10 @@ static long ble_call(uint32_t what) {
     memset(&s_request, 0, sizeof(s_request)); // its pages must be there before Ring 0 writes to them
     s_request.what = what;
     s_request.context = s_context;
-    // On FW 9.00 the place of the table is known, on the others there is some space around it
-    bool exact = s_firmware == BLE_FW;
-    s_request.table_at = exact ? BLE_TABLE : BLE_TABLE - BLE_AROUND;
-    s_request.table_size = exact ? BLE_TABLE_SIZE : BLE_WINDOW;
+    s_request.copyout = s_firmware < BLE_FW ? bt_driver_kernel_copyout() : 0;
+    // On FW 9.00 and below the place of the table is known, on the others there is some space around it
+    s_request.table_at = s_exact ? s_exact : BLE_TABLE - BLE_AROUND;
+    s_request.table_size = s_exact ? BLE_TABLE_SIZE : BLE_WINDOW;
     return daemon_syscall(SYS_KEXEC, (long)ble_kernel, (long)&s_request, 0);
 }
 
@@ -350,7 +373,7 @@ static void ble_read_table(void) {
     s_table_error = rc ? rc : s_request.wrong ? -1 : 0;
     if (s_table_error) return;
     s_used = 0;
-    uint32_t table = s_firmware == BLE_FW ? BLE_TABLE : ble_find_table(s_request.table);
+    uint32_t table = s_exact ? s_exact : ble_find_table(s_request.table);
     if (table) s_table = table;
     for (uint32_t i = 0; table && i < BLE_ENTRIES; ++i) {
         struct BleEntry e;
@@ -475,6 +498,7 @@ static void ble_finish(uint64_t now_us, bool now) {
 static int ble_prepare(uint32_t firmware) {
     uint32_t lock;
     s_firmware = firmware;
+    s_exact = firmware == BLE_FW ? BLE_TABLE : firmware < BLE_FW ? bt_driver_low_energy_table() : 0;
     bt_driver_kernel_places(&s_context, &lock);
     long rc = s_context ? ble_call(BLE_CHECK) : -1;
     const uint8_t *f = s_request.features;
@@ -502,7 +526,7 @@ static int ble_start(uint64_t now_us) {
     AppLinkBluetooth bt;
     memset(&bt, 0, sizeof(bt));
     bt_driver_app_state(&bt);
-    if (bt.fw_bcd < BLE_FW) {
+    if (bt.fw_bcd < BLE_FW && !bt_driver_low_energy_older()) {
         daemon_log(LOG_LEVEL_INFO, "Bluetooth search: not on FW 0x%04X, nothing was changed", bt.fw_bcd);
         return BLE_FIRMWARE;
     }

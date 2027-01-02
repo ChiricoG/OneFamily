@@ -117,6 +117,8 @@ void ControllersPage::open_connect(const AppConfig& cfg) {
     show_choices(cfg);
 }
 
+static const char* const NOT_FOUND = "OneFamily did not find what it needs in the system of this PS4. Nothing was changed. Use a cable.";
+
 void ControllersPage::start_kind(ConfigManager& config) {
     const HidStatus& st = view.status;
     SearchView& v = view.search;
@@ -126,12 +128,10 @@ void ControllersPage::start_kind(ConfigManager& config) {
     if (!payloadRuns) {
         title = "OneFamily is not running";
         text = "The Info page says what to do.";
-    } else if (v.kind == SearchView::XBOX && st.fw_bcd && st.fw_bcd < 0x0900) {
-        char fw[16];
-        snprintf(fw, sizeof(fw), "%x.%02x", st.fw_bcd >> 8, st.fw_bcd & 0xFF);
+    } else if (v.kind == SearchView::XBOX && st.low_energy == 0) { // below firmware 9.00
         title = "Not on this PS4";
-        text = format("These controllers need firmware 9.00 or later. This PS4 has %s. Use a cable.", fw);
-    } else if (v.kind == SearchView::XBOX ? st.ble_state < 0 || st.more_setting < 0 : v.kind == SearchView::EDGE ? st.edge_state < 0 : v.kind != SearchView::DUALSENSE && st.more_setting < 0) {
+        text = NOT_FOUND;
+    } else if (v.kind == SearchView::XBOX ? st.ble_state < 0 || (st.low_energy < 0 && st.fw_bcd && st.fw_bcd < 0x0900) || st.more_setting < 0 : v.kind == SearchView::EDGE ? st.edge_state < 0 : v.kind != SearchView::DUALSENSE && st.more_setting < 0) {
         title = "Restart the PS4";
         text = "The old version of OneFamily is still running. The new one starts after a restart.";
     }
@@ -323,9 +323,8 @@ void ControllersPage::update_connect(uint32_t pressed, ConfigManager& config) {
             v.others = st.ble_others;
             show_nearby();
             if (st.ble_state == 2) v.page = SearchView::FINISHED;
-            else if (st.ble_state == 3) not_possible(v, "Not on this PS4", "These controllers need firmware 9.00 or later. Use a cable.");
+            else if (st.ble_state == 3 || st.ble_state == 5) not_possible(v, "Not on this PS4", NOT_FOUND, true);
             else if (st.ble_state == 4) not_possible(v, "Not on this PS4", "The Bluetooth chip of this PS4 has no Low Energy, so it cannot find these controllers. Use a cable.");
-            else if (st.ble_state == 5) not_possible(v, "Not on this PS4", "OneFamily did not find what it needs in the system of this PS4. Nothing was changed. Use a cable.", true);
             else if (st.ble_state != 1) not_possible(v, "It did not start", "Restart the PS4 and try again.", true);
         } else if (!payloadRuns || searchFrames > ANSWER_FRAMES) {
             not_possible(v, "No answer", "OneFamily did not answer. Open Diagnostics and press Square to check it.");

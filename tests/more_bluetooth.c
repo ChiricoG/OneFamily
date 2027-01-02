@@ -33,7 +33,7 @@ static int out_count;
 static char all_log[1 << 18];
 
 // The controller: which reports it sends, and whether the link takes the long ones
-static bool full_mode, link_short, no_answers;
+static bool full_mode, link_short, no_answers, disk_full;
 static int commands[256];
 
 // Files of the crash guard
@@ -55,7 +55,7 @@ uint64_t sceKernelGetProcessTime(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
 int daemon_sys_open(const char *p, int flags, int mode) {
     if (!strcmp(p, "/dev/bt")) { assert(!fd_open); fd_open = 1; event_count = report_count = 0; return 3; }
-    int i = strstr(p, "bt_nintendo.") || strstr(p, "bt_xbox") || strstr(p, "bt_both") || strstr(p, "bt_edge") || strstr(p, "bluetooth.") ? file_index(p, flags != 0) : -1;
+    int i = strstr(p, "bt_nintendo.") || strstr(p, "bt_xbox") || strstr(p, "bt_both") || strstr(p, "bt_edge") || strstr(p, "bluetooth.") || (strstr(p, "bt_output") && !(disk_full && flags)) ? file_index(p, flags != 0) : -1;
     if (i >= 0 && flags) files[i].text[0] = 0;
     return i < 0 ? -1 : 100 + i;
 }
@@ -464,7 +464,7 @@ static void test_xbox(void) {
     assert(app_pads() == 2 && app[0].vibration); xbox_id = 0x045E02FD;
     // Already connected at the start: the length of the report tells it from a DualSense
     no_ids = true; memset(s_links, 0, sizeof s_links); start(); xbox_report("0100800080008000800000000000010000"); input(DUALSENSE, ds, 10); run(0.05); assert(slots_open == 3 && last_pad[0].buttons == DS4_BUTTON_CROSS && s_devices[0].kind == KIND_XBOX && s_devices[1].kind == KIND_DUALSENSE); no_ids = false;
-    // Below 9.00 nothing is sent
+    // Below 9.00 nothing is sent if the kernel is not known well enough. See test_older()
     g_daemon_config.touchpad_combo_modifier = 2; stop(); firmware = 0x0505; s_search_end = 0xA00000; start(); connect(XBOX); xbox_report("0100800080008000800000000000010000"); run(0.05); xbox_count = 0; bt_driver_send_rumble_slot(0, 255, 255, NULL);
     assert(state() == MORE_ON && last_pad[0].buttons == DS4_BUTTON_CROSS && !xbox_count && app_pads() == 1 && !app[0].vibration); stop(); firmware = 0x0900;
 }
@@ -526,6 +526,38 @@ static void test_edge(void) {
     g_daemon_config.dualsense_edge = 0;
 }
 
+static void low_energy_parts(bool on) { // what the search finds below 9.00, see allowlist_search.c
+    memset(&s_le, 0, sizeof s_le); if (!on) return;
+    s_le.context = 0x26E8CA0; s_le.keys = SAVE; s_le.same_commands = true; s_le.tables = 1; s_le.table[0] = 0x22AE0; s_le.table_size[0] = 0x500;
+}
+// Below 9.00 the other brands get reports too, where Extended mode can be tried. After a crash only their buttons are used
+static void older_reset(void) { s_older_output.checked = s_older_output.off = s_older_output.works = false; s_older_output.since_us = 0; }
+static void test_older(void) {
+    const char *pending = s_older_output.pending, *blocked = s_older_output.blocked, *proven = s_older_output.proven;
+    stop(); firmware = 0x0505; s_search_end = 0xA00000; memset(files, 0, sizeof files); s_ext_limit = true; older_reset();
+    g_daemon_config.more_bluetooth = 1; start(); assert(!has_file(pending)); // nothing is sent before a controller is there
+    event(0x18, SWITCH); short_report(2, 0, 8, 0x80); run(0.1); assert(has_file(pending) && out_count); full_mode = true; run(3);
+    assert(s_devices[0].sw_full && s_devices[0].sw_step == SW_SETUP_STEPS && app_pads() == 1 && app[0].motion && app[0].vibration && !has_file(proven));
+    run(30); assert(!has_file(pending) && has_file(proven)); stop();
+    older_reset(); start(); event(0x18, SWITCH); short_report(2, 0, 8, 0x80); run(0.1); assert(out_count && !has_file(pending)); stop(); // it has worked once
+    // OneFamily is closed: not a crash. The Xbox with the older software
+    memset(files, 0, sizeof files); older_reset(); g_daemon_config.more_bluetooth = 3; start(); connect(XBOX); xbox_report("0100800080008000800000000000010000"); run(0.05); xbox_count = 0;
+    assert(app_pads() == 1 && app[0].vibration && !has_file(pending)); bt_driver_send_rumble_slot(0, 255, 255, NULL); assert(xbox_count == 1 && has_file(pending)); stop(); assert(!has_file(pending) && !has_file(blocked));
+    // The console stops: off, then one more try, then off with this version
+    g_daemon_config.more_bluetooth = 1;
+    for (int crash = 0; crash < 4; crash++) {
+        if (crash != 1) write_marker(pending, search_tag(0x0505));
+        older_reset(); start(); event(0x18, SWITCH); short_report(2, 0, 8, 0x80); run(3);
+        assert((crash == 1 || last_pad[0].buttons == DS4_BUTTON_CROSS) && (out_count > 0) == (crash == 1) && has_file(blocked) == (crash > 1)); stop();
+    }
+    older_reset(); start(); event(0x18, SWITCH); short_report(2, 0, 8, 0x80); run(1); assert(!out_count); stop();
+    write_marker(blocked, "v1.0.0 0505\n"); older_reset(); start(); event(0x18, SWITCH); short_report(2, 0, 8, 0x80); run(1); assert(out_count); stop(); // of another version
+    // Extended mode is off after a crash, or the guard cannot be written: only the buttons
+    memset(files, 0, sizeof files); older_reset(); s_ext_stopped = true; start(); event(0x18, SWITCH); short_report(2, 0, 8, 0x80); run(1); assert(!out_count); stop(); s_ext_stopped = false;
+    older_reset(); start(); disk_full = true; event(0x18, SWITCH); short_report(2, 0, 8, 0x80); run(1); assert(!out_count); disk_full = false; run(1); assert(out_count); stop();
+    firmware = 0x0900; memset(files, 0, sizeof files); older_reset(); start(); event(0x18, SWITCH); short_report(2, 0, 8, 0x80); run(1); assert(out_count && !has_file(pending)); stop(); // not from 9.00 on
+    s_ext_limit = false;
+}
 static void test_low_energy(void) {
     const Brand *series = &s_brands[BRAND_XBOX_LE];
     memset(files, 0, sizeof files); code_reads = 0; s_save_place = 0; s_both_possible = 0; // the question for two brands is in test_both()
@@ -579,8 +611,15 @@ static void test_low_energy(void) {
     assert(!original()); start(); assert(state() == MORE_ON); stop();
     // FW 13.52, where the first of the six places that are searched is the one for the keys
     firmware = 0x1352; start(); assert(state() == MORE_ON && saves(0x045E, 0x0B13)); stop();
-    // Below 9.00 never
-    firmware = 0x0505; s_search_end = 0xA00000; start(); assert(state() == MORE_MISSING && original()); stop(); firmware = 0x0900;
+    // Below 9.00 only if the kernel has the same parts. Then all six places, without reading the code again
+    firmware = 0x0505; s_search_end = 0xA00000; s_save_place = 0; start(); assert(state() == MORE_MISSING && original()); stop();
+    low_energy_parts(true); int before = code_reads; start(); assert(state() == MORE_ON && bt_driver_low_energy_state() == MORE_ON && accepts(0x045E, 0x0B13) && saves(0x045E, 0x0B22) && !saves(0x06F8, 0xE051) && code_reads == before);
+    xbox_address = SERIES; connect(SERIES); xbox_report("0100800080008000800000000000010000"); run(0.05); assert(slots_open == 1 && last_pad[0].buttons == DS4_BUTTON_CROSS && app_pads() == 1 && !app[0].vibration);
+    s_ext_limit = true; xbox_count = 0; bt_driver_send_rumble_slot(0, 255, 0, NULL); assert(xbox_count == 1 && app_pads() == 1 && app[0].vibration); s_ext_limit = false; xbox_address = XBOX;
+    g_daemon_config.more_bluetooth = 1; bt_driver_refresh_settings(); assert(state() == MORE_ON && accepts(0x057E, 0x2009) && saves(0x06F8, 0xE051)); // the keys are as before
+    g_daemon_config.more_bluetooth = 5; bt_driver_refresh_settings(); assert(state() == MORE_MISSING && original()); // both at the same time: no
+    g_daemon_config.more_bluetooth = 4; s_le.keys = SAVE + 1; bt_driver_refresh_settings(); assert(state() == MORE_MISSING && original());
+    stop(); low_energy_parts(false); s_save_place = 0; firmware = 0x0900;
     g_daemon_config.touchpad_combo_modifier = 2;
 }
 
@@ -891,7 +930,7 @@ int main(int argc, char **argv) {
     kernel[0x5B683A - 1] = 0x3D; put32(0x5B683A, 0x1000);
     assert(extra_product_place(kernel, 0x1352, 0) == 0x5B683A && !extra_product_place(kernel, 0x1352, 1) && !extra_product_place(kernel, 0x1350, 0));
     put32(0x5B683A, 0x0CE6); assert(extra_product_place(kernel, 0x1352, 1) == 0x5B683A && !extra_product_place(kernel, 0x1352, 0));
-    test_joycon(); test_xbox(); test_brands(); test_low_energy(); test_edge(); test_both(); test_limits();
+    test_joycon(); test_xbox(); test_brands(); test_low_energy(); test_older(); test_edge(); test_both(); test_limits();
     puts("more_bluetooth: OK");
     return 0;
 }

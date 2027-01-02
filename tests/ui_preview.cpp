@@ -548,11 +548,11 @@ int main(int argc, char** argv) {
         ConfigManager config;
         for (int i = 0; i < 9; i++) {
             ControllersPage p; HidStatus& st = p.view.status; p.payloadRuns = i != 0;
-            st.fw_bcd = i == 1 ? 0x0852 : 0x0900; st.ble_state = i == 2 ? -1 : 0; st.ble_id = 0;
+            st.fw_bcd = i == 1 ? 0x0852 : 0x0900; st.low_energy = i != 1; st.ble_state = i == 2 ? -1 : 0; st.ble_id = 0;
             st.more_setting = 0; p.open_connect(cfg); p.view.search.kind = SearchView::XBOX; p.update_connect(ORBIS_PAD_BUTTON_CROSS, config);
             if (i <= 2) { assert(p.view.search.page == SearchView::CANNOT); s = p.view.search; SSHOW(("choose_cannot" + std::to_string(i)).c_str()); continue; }
             { p.update_connect(ORBIS_PAD_BUTTON_CROSS, config); st.ble_state = i; st.ble_id = i < 7 ? 1 : 0; for (int f = 0; f < 302; f++) p.update_connect(0, config); }
-            assert(p.view.search.page == SearchView::NOT_POSSIBLE && p.view.search.report == (i >= 5 && i < 7)); s = p.view.search; SSHOW("search_not_possible");
+            assert(p.view.search.page == SearchView::NOT_POSSIBLE && p.view.search.report == (i == 3 || i == 5 || i == 6)); s = p.view.search; SSHOW("search_not_possible");
         }
     }
     page.checking = true; page.view.logPath.clear(); ALL_ROWS(); page.shownFrames = 1; ALL_ROWS();

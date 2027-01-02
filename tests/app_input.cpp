@@ -402,7 +402,10 @@ static void test_choose(const SearchView& v) {
     }
     s_more = 1; ble(IDLE); choose(SearchView::SWITCH); tap(CROSS); frames(320); assert(g.error == GuideView::NO_PAYLOAD); tap(CROSS); assert(!g.error && g.step == 1); ble(IDLE); assert(g.step == 2); back();
     status(xbox(1)); frames(25); for (int kind = SearchView::XBOX; kind < SearchView::KINDS; kind++) { choose(kind); tap(CROSS); assert(shown(SearchView::CANNOT)); tap(DOWN); assert(shown(SearchView::CHOOSE)); leave(); }
-    ble("fw_bcd = 0x0852\nble_state = 3\n"); enter(); assert(shown(SearchView::CANNOT) && has(v.text, "8.52")); tap(CROSS); assert(shown(SearchView::CANNOT)); back();
+    // Below 9.00: only if the payload found what it needs. An older payload does not say it
+    ble("fw_bcd = 0x0505\nble_state = 0\nlow_energy = 1\n"); enter(); assert(shown(SearchView::READY)); back();
+    ble("fw_bcd = 0x0852\nble_state = 0\n"); enter(); assert(shown(SearchView::CANNOT) && has(v.title, "Restart")); back();
+    ble("fw_bcd = 0x0852\nble_state = 0\nlow_energy = 0\n"); enter(); assert(shown(SearchView::CANNOT) && has(v.text, "did not find")); tap(CROSS); assert(shown(SearchView::CANNOT)); back();
 
     // The DualSense needs no setting. The Edge turns its own on
     ble(IDLE); choose(SearchView::DUALSENSE); sceKernelUnlink(RELOAD); tap(CROSS); frames(3); assert(g.step == 2 && !g.cable && get(RELOAD) == "<none>"); ble((IDLE + dualsense_pad(0x0DF2, 0)).c_str()); assert(g.step == 2);
@@ -463,8 +466,8 @@ static void test_search() {
     // Every other answer. A report only when it should have worked
     for (int state = 3; state <= 6; state++) {
         ble("ble_state = 0\nble_id = 5\n"); enter(); tap(CROSS); assert(get(SEARCH) == "6 start\n");
-        ble(("ble_state = " + std::to_string(state) + "\nble_id = 6\n").c_str()); assert(shown(SearchView::NOT_POSSIBLE) && !v.title.empty() && !v.text.empty() && v.report == (state >= 5));
-        tap(SQUARE); assert((get(REPORT) != "<none>") == (state >= 5) && (state < 5 || has(ui.toast, "Report ready"))); back();
+        ble(("ble_state = " + std::to_string(state) + "\nble_id = 6\n").c_str()); assert(shown(SearchView::NOT_POSSIBLE) && !v.title.empty() && !v.text.empty() && v.report == (state != 4));
+        sceKernelUnlink(REPORT); tap(SQUARE); assert((get(REPORT) != "<none>") == (state != 4) && (state == 4 || has(ui.toast, "Report ready"))); back();
     }
     ble("ble_state = 0\nble_id = 5\n"); enter(); tap(CROSS); frames(320); assert(shown(SearchView::NOT_POSSIBLE) && v.title == "No answer"); back();
     ble("ble_state = 0\nble_id = 0\nble_stopped = 1\n"); enter(); assert(shown(SearchView::READY) && v.stopped); back();
@@ -760,6 +763,11 @@ int main() {
     // A Nintendo controller: the layout, and Simple Mode only by Bluetooth and only where it changes something
     status(SWITCH + SENSE); frames(80); assert(ui.view.selected == 0); tap(CROSS); assert(ui.view.pad.is_nintendo()); row(ROW_LAYOUT); tap(RIGHT); assert(ui.cfg.switch_index == 1); tap(RIGHT); assert(ui.cfg.switch_index == 0);
     for (int more = 0; more <= 5; more++) { s_cfg->more_bluetooth = more; frames(2); const std::vector<PadRow> r = ui.view.rows(ui.cfg); assert((std::find(r.begin(), r.end(), ROW_SIMPLE) != r.end()) == (more == 1 || more == 2)); }
+    for (int ext = 0; ext <= 4; ext++) { // below 9.00 only where OneFamily sends something: otherwise it listens anyway
+        s_cfg->more_bluetooth = 1; status("fw_bcd = 0x0505\nextended_state = " + std::to_string(ext) + "\n" + SWITCH + SENSE); frames(25);
+        const std::vector<PadRow> r = ui.view.rows(ui.cfg); assert((std::find(r.begin(), r.end(), ROW_SIMPLE) != r.end()) == (ext < 3));
+    }
+    status(SWITCH + SENSE); frames(25);
     s_cfg->more_bluetooth = 1; frames(2); row(ROW_SIMPLE); tap(RIGHT); assert(ui.cfg.more_bluetooth == 2 && saved("more_bluetooth = 2")); tap(RIGHT); assert(ui.cfg.more_bluetooth == 1); row(ROW_TRY); s_cfg->more_bluetooth = 0;
     frames(2); assert(ui.view.padRow == 4 && row() == ROW_TRY);              // one row less: the selection stays in the list
     tap(CIRCLE); frames(40); assert(ui.view.page == ControllersView::LIST); status(xbox(1) + SENSE); frames(80);

@@ -110,7 +110,7 @@ On a console with a verified firmware (9.00, 12.50, 13.02, 13.04, 13.50, 13.52),
 ## Bluetooth Low Energy controllers host test (Issue #154)
 
 `ble_search.c` runs the search and the connection with a simulated `/dev/bt` that has the commands, events and errors of FW 9.00.
-- **Search:** nothing starts without a request, the driver is always asked to end it, nothing is called below 9.00 or when the chip has no Low Energy, the crash guard, rest mode, how the parts that a device sends are read, and that only a real table is accepted on other firmwares.
+- **Search:** nothing starts without a request, the driver is always asked to end it, nothing is called when the chip has no Low Energy or when a kernel below 9.00 does not have the same parts, the numbers of 5.05 with the safe copy of the kernel, the crash guard, rest mode, how the parts that a device sends are read, and that only a real table is accepted on other firmwares.
 - **Connection:** the steps, each error of the driver, a busy driver, an old pairing that is removed only after a first refusal, controllers that the PS4 connects by itself, cancel, rest mode, and that only Xbox controllers with a public address can be chosen.
 - **Privacy:** names and addresses of other devices, and the address of the controller, are never in the log.
 
@@ -126,12 +126,13 @@ Build it like `bthid_context.c`, without other files, then run it alone and with
 - **Xbox One S:** both report formats, the Xbox button, the battery and vibration.
 - **Limits:** four players with pairs of Joy-Con, the virtual pad of a controller that is off, a brand that is turned off while its controller is connected, the color of the game, the swipe with a controller that sends nothing, a vibration that has to end while the link is busy.
 - **Xbox Series:** the sixth place, for the keys of Low Energy, nothing changed when there are not exactly six, the way back for the other brands, its buttons with Share and vibration.
+- **Below 9.00:** the sixth place found by the search, nothing sent when Extended mode cannot be tried, the crash guard of the reports to other brands, also when the disk is full.
 
 Build it like `bthid_context.c`, with `-fno-sanitize=alignment`, `daemon/src/translator.c` and `-lm`, then run it alone, with `crash` and with `crash again` (the first and the second time in a row). `VERBOSE=1` prints the log. It cannot tell whether a real console pairs with the controllers.
 
 ## Search of the DualSense places host test
 
-`allowlist_search.c` checks the search on firmwares without a table: it finds the places of every table on an example kernel, also below 9.00 and across two blocks, and changes nothing when one is missing, in doubt, or when the kernel is not recognized. The example kernel has as many other comparisons as the real ones (Issues #160, #161), and the layout of FW 5.05 is found by its jumps. The check of Low Energy below 9.00 must find its signs, show no addresses and only read. It also checks which kernels allow Extended mode below 9.00, the crash guard, rest mode and a start without a restart of the console. Build it like `bthid_context.c`, with `daemon/src/translator.c`. It cannot tell if a kernel below 9.00 has these places.
+`allowlist_search.c` checks the search on firmwares without a table: it finds the places of every table on an example kernel, also below 9.00 and across two blocks, and changes nothing when one is missing, in doubt, or when the kernel is not recognized. The example kernel has as many other comparisons as the real ones (Issues #160, #161), and the layout of FW 5.05 is found by its jumps. The check of Low Energy below 9.00 must find its signs, show no addresses and only read: with one part missing, twice or in another order, Xbox Series controllers stay off. It also checks which kernels allow Extended mode below 9.00, the crash guard, rest mode and a start without a restart of the console. Build it like `bthid_context.c`, with `daemon/src/translator.c`. It cannot tell if a kernel below 9.00 has these places.
 
 ## Settings host tests
 

@@ -15,7 +15,7 @@ enum {
     BLE_IDLE = 0,
     BLE_SEARCHING,
     BLE_DONE,
-    BLE_FIRMWARE,       // below 9.00 the kernel is not searched
+    BLE_FIRMWARE,       // below 9.00, and the kernel does not have the same parts
     BLE_NO_CHIP,        // the Bluetooth chip has no Low Energy
     BLE_OTHER_CODE,     // the Bluetooth driver was not found in the kernel: nothing was called
     BLE_FAILED,         // the driver refused, or a file could not be written

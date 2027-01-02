@@ -144,9 +144,9 @@ It works with more than one DualSense, each with its own **PS** button. If nothi
 2. On the PS4 open **Settings > Devices > Bluetooth Devices**, choose **Wireless Controller** and confirm.
 3. Press a button on it and choose a user. The next time, just press **PS**.
 
-**Log Out of PS4** turns off the DualSense of that user, as with a DualShock 4 (**New**). Press **PS** to turn it on and choose a user again. Below firmware 9.00 it stays on, and **PS** asks for the user.
+**Log Out of PS4** turns off the DualSense of that user, as with a DualShock 4 (**New**). Press **PS** to turn it on and choose a user again. Below firmware 9.00 it turns off only if OneFamily recognises the code of the PS4. Otherwise it stays on, and **PS** asks for the user.
 
-**Vibration, motion sensors, touchpad, lights and adaptive triggers** need **Extended** mode: Companion App > **Controllers** > **DualSense** > **Bluetooth Mode**. It is made for firmware **9.00 or later**. Below 9.00 it is **New** and nobody has used it yet: [read this first](#dualsense-by-bluetooth-below-firmware-900).
+**Vibration, motion sensors, touchpad, lights and adaptive triggers** need **Extended** mode: Companion App > **Controllers** > **DualSense** > **Bluetooth Mode**. It is made for firmware **9.00 or later**. Below 9.00 it is **New** and confirmed only on 5.05: [read this first](#dualsense-by-bluetooth-below-firmware-900).
 
 <p align="center">
   <img src="assets/screenshots/08_dualsense_tab.jpg" width="75%" alt="DualSense page of the Companion App"/>
@@ -186,7 +186,7 @@ From here it works like a [DualSense](#dualsense), also next to one. It was conf
 
 ### Xbox Controllers by Bluetooth
 
-**New.** For Xbox Series X|S, Xbox One and Elite 2, on firmware **9.00 or later**. No adapter is needed.
+**New.** For Xbox Series X|S, Xbox One and Elite 2. No adapter is needed. On firmware **below 9.00** it works only if OneFamily finds what it needs in the PS4: the app tells you when you choose **Xbox**. Nobody has tried it there yet.
 
 **The first time**
 1. Save and close your game. If the controller was never updated, update it once with the **Xbox Accessories** app on a PC.
@@ -398,8 +398,8 @@ The other buttons stay as they are: with Cross on the Share button, the Cross bu
 | Controller | Connection | Vibration | Motion | Notes |
 | :--- | :---: | :---: | :---: | :--- |
 | **Xbox Series X\|S, Xbox One, Elite** | USB | Yes | — | Official and licensed (PowerA, PDP, Razer, Hori, Nacon, GameSir and others) |
-| **Xbox Series X\|S, Xbox One, Elite 2** | Bluetooth | Yes | — | **New.** Firmware 9.00 and later. [Guide](#xbox-controllers-by-bluetooth) |
-| **Xbox One S with its first software** | Bluetooth | Yes, from 9.00 | — | **New.** Also controllers that connect as one. [Guide](#xbox-controllers-by-bluetooth) |
+| **Xbox Series X\|S, Xbox One, Elite 2** | Bluetooth | Yes | — | **New.** [Guide](#xbox-controllers-by-bluetooth) |
+| **Xbox One S with its first software** | Bluetooth | Yes | — | **New.** Also controllers that connect as one. [Guide](#xbox-controllers-by-bluetooth) |
 | **Xbox 360** | USB | Yes | — | Wired, and the wireless receiver (up to four controllers, **New**) |
 | **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later. Below 9.00: **New**, confirmed on 5.05. [Guide](#dualsense) |
 | **DualSense Edge** | Bluetooth | Extended mode | Extended mode | **New**, confirmed on 13.02. [Guide](#dualsense-edge) |
@@ -416,7 +416,7 @@ The other buttons stay as they are: with Cross on the Share button, the Cross bu
 
 **Not supported today**
 - Playing with a DualSense or DualSense Edge by USB: the cable charges them, and it can [pair the DualSense](#dualsense).
-- Other controllers by Bluetooth, and Xbox controllers by Bluetooth below firmware 9.00: use a cable.
+- Other controllers by Bluetooth: use a cable.
 - Mice and keyboards by Bluetooth.
 - Joy-Con 2 and the Switch 2 Pro Controller.
 - Paddles of the Xbox Elite controllers.
@@ -431,7 +431,7 @@ By USB everything works the same on every supported firmware. Bluetooth depends 
 | :--- | :--- | :--- | :--- |
 | 9.00, 10.01, 11.00, 12.50, 13.02, 13.04, 13.50, 13.52 | All functions (Extended mode) | Yes (New) | Buttons and sticks, then motion and vibration if the PS4 allows it (New) |
 | Other versions from 9.00 to 14.02 | All functions (New). If they do not work on your PS4, [Safe Mode](#dualsense-stays-in-safe-mode-even-when-extended-is-saved): buttons, sticks, triggers and touchpad click | The same | The same |
-| 5.05 to 8.52 | Only if OneFamily finds what it needs: Extended mode or Safe Mode (New). Both are confirmed on 5.05. [Read this first](#dualsense-by-bluetooth-below-firmware-900) | No, use a cable | Only where the DualSense works too: no motion and no vibration (New) |
+| 5.05 to 8.52 | Only if OneFamily finds what it needs: Extended mode or Safe Mode (New). Both are confirmed on 5.05. [Read this first](#dualsense-by-bluetooth-below-firmware-900) | Only if OneFamily finds what they need (New). Nobody has tried it yet | Only where the DualSense works too. Motion and vibration only where it has Extended mode (New) |
 
 OneFamily changes the Bluetooth of the PS4 only if it finds everything it needs in the system, otherwise nothing is changed. The **Diagnostics** page of the Companion App tells what works on your PS4.
 
@@ -532,6 +532,8 @@ If it stays in Safe Mode on firmware 9.00 or later, please open an issue with th
 **No buttons right after pairing?** Hold **PS** for 10 seconds until the light turns off, then press **PS** once. On 5.05 this is needed only the first time.
 
 The PS4 may stop, as it did with an early version on 5.05, so **do not start OneFamily while a game is open**. If it stops, turn it on again: OneFamily starts without Bluetooth, and tries once more at the next restart. After a second time it stays off. If it stops within 30 seconds after the DualSense connects, OneFamily uses Safe Mode from the next start. To try Extended mode again, choose **Safe Mode** and then **Extended** in its settings. To turn the search off yourself, add `dualsense_search = 0` to `/data/onefamily/onefamily.ini`.
+
+**Other Bluetooth controllers:** below 9.00 vibration and motion of Switch and Xbox controllers, and turning the DualSense off when its user logs out, are **New** and nobody has tried them yet. OneFamily uses them only where it can also try Extended mode. If the PS4 stops right after the first time, OneFamily starts once without them. After a second time in a row they stay off with that version: buttons and sticks keep working.
 
 If the DualSense is found but does not work, open an [issue](https://github.com/ChiricoG/OneFamily/issues) with the [report](#reporting-bugs).
 

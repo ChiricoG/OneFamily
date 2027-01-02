@@ -118,6 +118,14 @@ void bt_driver_kernel_places(uint32_t *context, uint32_t *lock);
 int bt_driver_low_energy_state(void);
 
 /**
+ * True below FW 9.00 if the kernel has everything that Low Energy needs, as on 9.00. The next two are then known:
+ * the table of the devices that were found, in the context, and the function of the kernel that copies memory safely.
+ */
+bool bt_driver_low_energy_older(void);
+uint32_t bt_driver_low_energy_table(void);
+uint32_t bt_driver_kernel_copyout(void);
+
+/**
  * Crash guard for the next 30 s, before a new controller is connected. False = it cannot be written, or not turned on.
  */
 bool bt_driver_low_energy_guard(void);

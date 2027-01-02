@@ -223,7 +223,7 @@ inline std::vector<PadRow> ControllersView::rows(const AppConfig& cfg) const {
     if (pad.is_nintendo() || pad.is_xbox() || pad.is_generic()) rows.push_back(ROW_BACK_BUTTON);
     rows.push_back(ROW_SHORTCUT);
     // Next to Xbox controllers it is always the normal mode, and below 9.00 always the simple one
-    if (pad.is_nintendo() && pad.bluetooth && !(status.fw_bcd && status.fw_bcd < 0x0900) && (cfg.more_bluetooth == 1 || cfg.more_bluetooth == 2)) rows.push_back(ROW_SIMPLE);
+    if (pad.is_nintendo() && pad.bluetooth && !(status.fw_bcd && status.fw_bcd < 0x0900 && status.extended_state >= 3) && (cfg.more_bluetooth == 1 || cfg.more_bluetooth == 2)) rows.push_back(ROW_SIMPLE);
     rows.push_back(ROW_TRY);
     return rows;
 }

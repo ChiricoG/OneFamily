@@ -184,7 +184,8 @@ static const uint8_t chip[8] = { 0xFF, 0xFE, 0x8F, 0xFE, 0xD8, 0x3F, 0x5B, 0x87 
 static void mov(uint32_t at, uint32_t v) { kernel[at - 1] = 0xBE; put32(at, v); }
 static void low_energy(uint32_t base) {
     for (int i = 0; i < 4; ++i) for (int n = 0; n <= i; ++n) mov(base - 0x3000 + i * 0x100 + n * 0x10, s_le_codes[i]);
-    cmp(base - 0x2000, 0x20046204); cmp(base - 0x1FF0, 0x20046205); mov(base - 0x1F00, 0x80086201);
+    for (int i = 0; i < 9; ++i) { if (i & 1) mov(base - 0x2000 + i * 0x50, s_le_commands[i]); else cmp(base - 0x2000 + i * 0x50, s_le_commands[i]); }
+    cmp(base + 0x9000, 0x80106260); // of another driver
     memcpy(kernel + base - 0x1803, "\x48\x63\x82", 3); put32(base - 0x1800, 0x21A58 + 0x500);
     memcpy(kernel + base - 0x17EC, "\x48\x8D\xBC\x0A", 4); put32(base - 0x17E8, 0x21A58);
     for (int i = 0; i < 6; ++i) { // the second vendor, as on 5.05. After the last one the two errors
@@ -272,8 +273,33 @@ int main(void) {
     // Low Energy below 9.00 is only looked at. The places that bt_driver.c changes are compared by accepted()
     fresh(0x672); group_505(0x4A0000); low_energy(0x4A0000); contexts = 0; accepted();
     assert(has("second vendor 6 times, 6 recognised, keys at 0x4A7010; HCI 1003: 1 (0x49D000), 200B: 2 (0x49D100), 200C: 3 (0x49D200), 200D: 4 (0x49D300)"));
-    assert(has("3 commands 20046204@49E000 20046205@49E010 80086201@49E100") && has("1 tables 0x21A58+0x500@49E818") && contexts == 1 && context_at == 0x26E8CA0);
+    assert(has("10 commands 8004622A@49E000 80106207@49E050 80186200@49E0A0 80086201@49E0F0 80046208@49E140 20046204@49E190") && has("1 tables 0x21A58+0x500@49E818") && contexts == 1 && context_at == 0x26E8CA0);
     assert(has("context 0x26E8CA0, lookup 0x49FFD8, chip at +0x20: FF FE 8F FE D8 3F 5B 87, Low Energy yes") && !has(" A7"));
+    // All the parts are there: bt_driver.c and ble_search.c can use them. Also if OneFamily was left on by a payload that was killed
+    AppLinkBluetooth link; uint32_t ctx, lock;
+    #define LE_READY() (memset(&link, 0, sizeof link), bt_driver_app_state(&link), bt_driver_kernel_places(&ctx, &lock), assert(link.low_energy == bt_driver_low_energy_older() && ctx == (link.low_energy ? 0x26E8CA0 : 0)), link.low_energy)
+    assert(LE_READY() && s_le.keys == 0x4A7010 && bt_driver_low_energy_table() == 0x21A58 && bt_driver_kernel_copyout() == 0x3C16B0 && has("beside 5 of 5 places, keys found, table found: Xbox Series controllers can be tried"));
+    for (int i = 0; i < 6; ++i) { uint32_t at = (i < 5 ? want[2 * i] : 0x4A7000) + 0x10; put32(at, 0x045E); put32(at + 0xD, 0x10000 - 0x0B13); kernel[at + 0x16] = 16; }
+    cmp(0x300000, 0x045E); cmp(0x300100, 0x057E); wait30(); assert(boot() == 0 && LE_READY() && s_le.keys == 0x4A7010 && s_le.vendors == 8);
+    for (int bad = 0; bad < 14; ++bad) { // one part is not as on 9.00
+        fresh(0x672); group_505(0x4A0000); low_energy(0x4A0000);
+        if (bad == 0) put32(0x4A0000 - 0x2000 + 5 * 0x50, 0x20046203);
+        if (bad == 1) kernel[0x4A0000 - 0x2001] = 0x90;                                // it is not compared
+        if (bad == 2) cmp(0x4A0000 - 0x1FE0, 0x80106260);                              // another one between them
+        if (bad == 3) { kernel[0x4A0000 - 0x2001] = 0x90; cmp(0x4A0000 - 0x4000, s_le_commands[0]); } // too far away
+        if (bad == 4) { memcpy(kernel + 0x490000, kernel + 0x4A0000 - 0x1803, 0x30); } // two tables
+        if (bad == 5) put32(0x4A0000 - 0x1800, 0x21A58 + 0x480);
+        if (bad == 6) put32(0x4A7050, 0);                                              // errors of the sixth place
+        if (bad == 7) put32(0x4A7070, 0);
+        if (bad == 8) { memcpy(kernel + 0x4A7800, kernel + 0x4A7000, 0x80); }          // seven places
+        if (bad == 9) put32(want[4] + 0x10 + 0xD, 0x1FAE);                             // one of the five
+        if (bad == 10) for (int i = 0; i < 40; ++i) cmp(0x300000 + i * 0x40, 0x06F8);  // more than it can look at
+        if (bad == 11) kernel[0x4A0000 - 0x4E] = 0x0D;                                 // context
+        if (bad == 12) put32(0x4A7010 + 0xD, 0x1FAE);
+        if (bad == 13) { put32(want[4] + 0x10 + 0xD, 0x1FAE); memcpy(kernel + 0x300000, kernel + 0x4A7000, 0x30); } // six, but one is somewhere else
+        accepted(); assert(!LE_READY() && (bad == 11 || has("need a cable")));
+    }
+    context_rc = 2; fresh(0x672); group_505(0x4A0000); low_energy(0x4A0000); accepted(); assert(LE_READY()); context_rc = 0; // Bluetooth starts later: ble_search.c looks at the chip
     for (int bad = 0; bad < 4; ++bad) { // no Low Energy, two candidates, no answer yet, no context
         fresh(0x672); group_505(0x4A0000); low_energy(0x4A0000); context_rc = 0;
         if (bad == 0) context_data[0x24] = 0x98;

@@ -10,7 +10,8 @@ static uint8_t context[BLE_TABLE + BLE_WINDOW];
 static uint32_t table_at, ctx_place;
 static char files[3][32]; // the two requests and the crash guard
 static bool there[3], stuck, readonly_disk, no_bt;
-static uint32_t fw = 0x0900;
+static uint32_t fw = 0x0900, older_table; // older_table: what bt_driver.c found below 9.00, 0 = not as on 9.00
+static int copies, copy_rc; static bool no_context;
 static int calls[2], scan_on, scan_off, scan_rc, stop_rc, opened, synced;
 static int brand = -1, slot = -1, asks, forgets, cuts, busy, connect_rc[2];
 static bool guard_ok = true, guarded;
@@ -23,6 +24,19 @@ static char all_log[1 << 16];
 
 void daemon_log(int l, const char *f, ...) { char t[1024]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); assert(strlen(all_log) + strlen(t) + 2 < sizeof all_log); strcat(strcat(all_log, t), "\n"); if (getenv("VERBOSE")) puts(t); }
 void bt_driver_kernel_places(uint32_t *c, uint32_t *l) { *c = ctx_place; *l = 0; }
+bool bt_driver_low_energy_older(void) { return fw < 0x0900 && older_table; }
+uint32_t bt_driver_low_energy_table(void) { return older_table; }
+uint32_t bt_driver_kernel_copyout(void) { return fw < 0x0900 ? 0x1EA630 : 0; }
+// copyout(): the context is at this address of the kernel, and nothing after the table can be read
+#define KERNEL_AT 0xFFFF9A0012345000ULL
+static int kernel_copy(const void *from, void *to, uint64_t size) {
+    uint64_t at = (uint64_t)from, value = no_context ? 0 : KERNEL_AT;
+    copies++; if (copy_rc) return copy_rc;
+    if (at == 0xFFFFFFFF80000000ULL + ctx_place) { assert(size == 8); memcpy(to, &value, 8); return 0; }
+    assert(at >= KERNEL_AT); at -= KERNEL_AT;
+    if (at + size > older_table + 16 * 0x50 + 4) return 14;
+    memcpy(to, context + at, size); return 0;
+}
 int bt_driver_low_energy_state(void) { return brand; }
 bool bt_driver_low_energy_guard(void) { if (guard_ok) guarded = true; return guard_ok; }
 int bt_driver_slot_of(uint64_t address) { assert(address == SERIES); return slot; }
@@ -53,9 +67,9 @@ long daemon_syscall(long n, ...) {
     if (n == SYS_KEXEC) {
         assert(a == (long)ble_kernel && there[2]);
         struct BleRequest *r = (struct BleRequest *)b;
-        assert(r->context == ctx_place && r->table_at + r->table_size <= sizeof context && (fw != 0x0900 || (r->table_at == BLE_TABLE && r->table_size == 16 * 0x50 + 4)));
+        assert(r->context == ctx_place && r->table_at + r->table_size <= sizeof context && (fw > 0x0900 || (r->table_at == (fw < 0x0900 ? older_table : BLE_TABLE) && r->table_size == 16 * 0x50 + 4)) && !!r->copyout == (fw < 0x0900));
         calls[r->what]++;
-        return ble_kernel_work(context, r);
+        return r->copyout ? ble_kernel_copy(kernel_copy, (const uint8_t *)(0xFFFFFFFF80000000ULL + r->context), r) : ble_kernel_work(context, r);
     }
     assert(n == SYS_IOCTL && a == 20 && opened == 2);
     if (b == 0x20046205) { scan_off++; assert(!c); if (!stop_rc) radio = false; return stop_rc; }
@@ -94,7 +108,7 @@ static void run(double s) { for (uint64_t end = now + (uint64_t)(s * 1e6); now <
 static void ask(const char *text, int dir) { there[dir] = true; strcpy(files[dir], text); run(0.3); }
 static void fresh(void) {
     memset(context, 0, sizeof context); memcpy(context + BLE_FEATURES, "\xFF\xF8\x8B\xFE\xDB\xFF\x7B\x87", 8); context[0] = 0x27;
-    fw = 0x0900; ctx_place = 0x2613DB0; table_at = BLE_TABLE;
+    fw = 0x0900; ctx_place = 0x2613DB0; table_at = BLE_TABLE; older_table = 0; copies = copy_rc = 0; no_context = false;
     all_log[0] = 0; queued = 0; memset(calls, 0, sizeof calls); scan_on = scan_off = scan_rc = stop_rc = synced = 0;
     brand = slot = -1; asks = forgets = cuts = busy = connect_rc[0] = connect_rc[1] = 0; guard_ok = true; guarded = false;
     stuck = readonly_disk = no_bt = false; run(4); assert(!opened && !radio && !there[2]);
@@ -254,6 +268,16 @@ int main(int argc, char **argv) {
         ask("1 stop\n", 0); assert(st().state == BLE_DONE && scan_off == 1 && !radio && !strstr(all_log, "Gianni") && !strstr(all_log, "5CBA37") && !strstr(all_log, "C3B2A1"));
         assert(!!strstr(all_log, "not the place of FW 9.00") == (table_at != BLE_TABLE));
     }
+    // Below 9.00, with the numbers of 5.05 (Issue #161): the context is read with copyout()
+    #define OLDER() (fresh(), fw = 0x0505, ctx_place = 0x26E8CA0, table_at = older_table = 0x22AE0)
+    OLDER(); ask("1 start\n", 0); assert(st().state == BLE_SEARCHING && scan_on == 1 && copies >= 3 && strstr(all_log, "state 0x27, features FF F8 8B FE DB FF 7B 87"));
+    event(0x10, RANDOM_LE(0x5A1122334455), -50); entry(0, RANDOM_LE(0x5A1122334455), "Gianni", 0, 0); event(0x10, SERIES, -50); entry(1, SERIES, "Xbox Wireless Controller", 0x1812, 0x03C4); next(2); run(1);
+    assert(st().count == 1 && st().pads[0].can_connect && st().others == 1);
+    brand = 1; ask("2 connect 2\n", 0); assert(asks == 1 && guarded); answer(0x05, 0, 0x508); answer(0x0E, 0, 0); run(0.1); slot = 0; run(0.1); assert(st().link == BLE_LINK_DONE && !st().unsaved); run(4); assert(!there[2]);
+    OLDER(); no_context = true; ask("1 start\n", 0); assert(st().state == BLE_OTHER_CODE && !scan_on && !opened && !there[2] && copies == 1); // Bluetooth has not started
+    OLDER(); copy_rc = 14; ask("1 start\n", 0); assert(st().state == BLE_OTHER_CODE && !scan_on && !opened);
+    OLDER(); context[BLE_FEATURES + 4] &= ~0x40; ask("1 start\n", 0); assert(st().state == BLE_NO_CHIP && !scan_on);
+    OLDER(); ask("1 start\n", 0); copy_rc = 14; event(0x10, SERIES, -50); run(1); ask("1 stop\n", 0); assert(!st().count && strstr(all_log, "reading failed, table 14"));
     // Something that is not a table: no details
     for (int wrong = 0; wrong < 7; wrong++) {
         fresh(); fw = 0x1100; table_at = wrong & 1 ? BLE_TABLE : BLE_TABLE - 0x400; ask("1 start\n", 0); event(0x10, LE(9), -50);

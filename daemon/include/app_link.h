@@ -47,6 +47,7 @@ typedef struct {
                                 // 4 = could not be turned on
     int more_setting;           // more_bluetooth of the INI file that "more" is about
     int both;                   // all the brands at the same time: 1 = possible, 0 = not here, or off after a crash, -1 = not known yet
+    bool low_energy;            // this firmware can use Xbox controllers with Low Energy: below 9.00 only if the kernel has the same parts
     int edge;                   // DualSense Edge, the same values as "more"
     int pairing_fix;            // 0 = not used on this firmware, 1 = on, 2 = turned off in the INI file,
                                 // 3 = off until the next start, the console stopped with it, 4 = could not be turned on,

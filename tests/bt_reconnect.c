@@ -27,10 +27,10 @@ void daemon_notify(const char *f, ...) { if (strstr(f, "Safe Mode")) notes++; if
 uint64_t sceKernelGetProcessTime(void) { return 1; }
 uint64_t daemon_sys_time_us(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
-static bool ext_pending, ext_stopped, readonly_disk;
+static bool ext_pending, ext_stopped, readonly_disk, off_pending, off_proven;
 int daemon_sys_open(const char *p, int flags, int mode) {
     bool *file = strstr(p, "extended.ok") ? &ext_ok : strstr(p, "extended.off") ? &ext_off : strstr(p, "extended.pending") ? &ext_pending :
-                 strstr(p, "extended.stopped") ? &ext_stopped : NULL;
+                 strstr(p, "extended.stopped") ? &ext_stopped : strstr(p, "bt_off.pending") ? &off_pending : strstr(p, "bt_off.ok") ? &off_proven : NULL;
     if (file && (flags & 0x0200)) { if (readonly_disk) return -1; *file = true; }
     if (file) return *file ? 7 : -1;
     if (strcmp(p, "/dev/bt")) return -1;
@@ -39,7 +39,7 @@ int daemon_sys_open(const char *p, int flags, int mode) {
 }
 int daemon_sys_close(int fd) { if (fd == 3) { assert(fd_open && !registered); fd_open = 0; } return 0; }
 int daemon_sys_write(int fd, const void *b, size_t n) { return (int)n; }
-int daemon_sys_unlink(const char *p) { if (strstr(p, "extended.off")) ext_off = false; if (strstr(p, "extended.pending")) ext_pending = false; if (strstr(p, "extended.stopped")) ext_stopped = false; return 0; }
+int daemon_sys_unlink(const char *p) { if (strstr(p, "extended.off")) ext_off = false; if (strstr(p, "extended.pending")) ext_pending = false; if (strstr(p, "extended.stopped")) ext_stopped = false; if (strstr(p, "bt_off.pending")) off_pending = false; return 0; }
 int daemon_sys_read(int fd, void *b, size_t n) { if (fd == 7) { const char *t = search_tag(s_current_fw_bcd); memcpy(b, t, strlen(t)); return (int)strlen(t); } assert(fd == 3 && fd_open); int c = event_count * 16; memcpy(b, events, c); event_count = 0; return c ? c : -35; }
 long daemon_sys_call6(long n, long a, long b, long c, long d, long e, long f) { assert(fd_open); return e ? event_count > 0 : 0; }
 int daemon_sys_usleep(uint32_t us) { return 0; }
@@ -72,7 +72,7 @@ long daemon_syscall(long n, ...) {
     assert(n == SYS_IOCTL && a == 3 && fd_open);
     if (b == 0x8004622BL) { registered++; return 0; }
     if (b == 0x8004622CL) { registered--; return 0; }
-    if (b == 0x8008620BL) { assert(s_current_fw_bcd >= 0x0900); turned_off = *(uint64_t *)c; offs++; return off_rc; }
+    if (b == 0x8008620BL) { assert(s_current_fw_bcd >= 0x0900 || (s_le.same_commands && s_ext_limit && off_pending)); turned_off = *(uint64_t *)c; offs++; return off_rc; }
     struct { uint64_t address; uint8_t *d; uint64_t size, id; } *r = (void *)c;
     if (b == 0x8010622FL) { features++; return 0; } // calibration
     if (b == 0x80206232L) { assert(s_current_fw_bcd >= 0x0900 || ext_pending || s_ext_guard_us); outputs++; output_size = (int)r->size; if (out_rc) return out_rc; long_reports = true; return 0; }
@@ -262,6 +262,17 @@ int main(int argc, char **argv) {
         event(0x19, PAD_A); run(5); assert(slots_open == 3); offs = 0; bt_driver_user_left(0); assert(slots_open == 2 && !offs);
         connect_pad(PAD_A); assert(slots_open == 3);
     }
+    // Below 9.00 it is asked where the commands of the driver are the same as on 9.00
+    off_rc = 0; s_current_fw_bcd = 0x0505;
+    for (int parts = 0; parts < 4; parts++) {
+        s_ext_limit = parts & 1; s_le.same_commands = parts & 2;
+        restart(); s_current_fw_bcd = 0x0505; offs = 0; connect_pad(PAD_A); stream(PAD_A, 1); assert(!off_pending);
+        bt_driver_user_left(0); assert(!slots_open && offs == (parts == 3) && off_pending == (parts == 3));
+    }
+    run(2); assert(off_pending && !off_proven); run(2); assert(!off_pending && off_proven);
+    event(0x19, PAD_A); run(1); connect_pad(PAD_A); stream(PAD_A, 1); assert(slots_open == 1); off_rc = 0x802F020D; s_older_off.works = false; readonly_disk = true;
+    bt_driver_user_left(0); assert(offs == 1 && !slots_open); readonly_disk = false; // the guard cannot be written: it stays on
+    run(2); press_ps(PAD_A); run(0.1); stream(PAD_A, 0.2); assert(slots_open == 1); s_ext_limit = s_le.same_commands = false; off_proven = false;
     off_rc = 0; s_current_fw_bcd = 0x1402;
     // Working controller: the virtual pad is there with the first report
     restart(); connect_pad(PAD_A); assert(slot_opens == 1); stream(PAD_A, 5);
