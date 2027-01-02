@@ -16,6 +16,8 @@ PluginConfig g_config;
 #define RIGHT     0x98B6E9000002ULL
 #define XBOX      0x5CBA37000003ULL
 #define SERIES    0x15CBA37000004ULL // Low Energy
+#define MORE_DS(n)  (0xC27569FAA00ULL + (n))
+#define MORE_JOY(n) (0x98B6E9AA0000ULL + (n)) // left, right, left, right
 #define PENDING s_brands[BRAND_NINTENDO].pending
 #define BLOCKED s_brands[BRAND_NINTENDO].blocked
 #define PROVEN  s_brands[BRAND_NINTENDO].proven
@@ -86,6 +88,8 @@ void vpad_slot_close(int s) { assert(slots_open >> s & 1); slots_open &= ~(1 << 
 static bool no_ids;                     // a console that does not tell which controller it is
 static uint32_t xbox_id = 0x045E02FD, series_id = 0x045E0B13;
 static uint32_t identity(uint64_t a) {
+    if (a >> 8 == MORE_DS(0) >> 8) return 0x054C0CE6;
+    if (a >> 8 == MORE_JOY(0) >> 8) return a & 1 ? 0x057E2007 : 0x057E2006;
     return a == DUALSENSE ? 0x054C0CE6 : a == EDGE ? 0x054C0DF2 : a == SWITCH ? 0x057E2009 : a == LEFT ? 0x057E2006 : a == RIGHT ? 0x057E2007 : a == XBOX ? xbox_id : a == SERIES ? series_id : 0;
 }
 static void event(int type, uint64_t a) { uint8_t *e = events[event_count++]; memset(e, 0, 16); e[0] = type; memcpy(e + 8, &a, 8); if ((type == 0x18 || type == 0x19) && !no_ids) { uint32_t id = identity(a); e[4] = id; e[5] = id >> 8; e[6] = id >> 16; e[7] = id >> 24; } }
@@ -139,6 +143,7 @@ static void joy_output(int side, const uint8_t *d, int size) {
     memcpy(reports[report_count - 1].data + 2 + 13, r + 13, 2);
 }
 
+static uint8_t ds_out[80];
 static uint8_t xbox_out[9]; static int xbox_count;
 static uint64_t xbox_address = XBOX;
 static void xbox_report(const char *hex) { uint8_t r[80]; int n = 0; unsigned x; while (sscanf(hex + 2 * n, "%2x", &x) == 1) r[n++] = x; input(xbox_address, r, n); }
@@ -282,7 +287,8 @@ long daemon_syscall(long n, ...) {
             assert(r->id == 3 && r->size == 8); xbox_out[0] = 3; memcpy(xbox_out + 1, r->d, 8); xbox_count++; return 0;
         }
         assert(r->id == r->d[0]);
-        if (r->address == DUALSENSE || r->address == EDGE) return 0;
+        if (r->address >> 8 == MORE_JOY(0) >> 8) return 5; // only its short reports
+        if (r->address == DUALSENSE || r->address == EDGE || r->address >> 8 == MORE_DS(0) >> 8) { memcpy(ds_out, r->d, r->size < 80 ? r->size : 80); return 0; }
         if (output_rc) return output_rc;
         if (r->address == XBOX) { assert(r->size == 9 && r->d[0] == 3); memcpy(xbox_out, r->d, 9); xbox_count++; return 0; }
         if (r->address != SWITCH) { joy_output(r->address == RIGHT, r->d, (int)r->size); return 0; }
@@ -439,7 +445,7 @@ static void test_xbox(void) {
     xbox_report("01ffff00000000ffff0000000000000000"); run(0.02); // left stick right and up, right stick left and down
     assert(last_pad[0].leftStick.x == 255 && last_pad[0].leftStick.y == 0 && last_pad[0].rightStick.x == 0 && last_pad[0].rightStick.y == 255);
     // Quiet while something is held, the Xbox button has its own report
-    run(20); assert(last_pad[0].leftStick.x == 255 && app_pads() == 1); run(15); assert(CENTERED(last_pad[0]) && app_pads() == 1);
+    run(290); assert(last_pad[0].leftStick.x == 255 && app_pads() == 1); run(15); assert(CENTERED(last_pad[0]) && app_pads() == 1);
     xbox_report("0100800080008000800000000000010000"); xbox_report("0201"); run(0.02); assert(last_pad[0].buttons == (DS4_BUTTON_CROSS | DS4_BUTTON_PS)); xbox_report("0200"); run(0.02); assert(last_pad[0].buttons == DS4_BUTTON_CROSS);
     xbox_report("0486"); run(0.02); assert(app_pads() == 1 && app[0].battery == 65 && !app[0].charging && last_pad[0].buttons == DS4_BUTTON_CROSS); xbox_report("049B"); run(0.02); assert(app_pads() == 1 && app[0].battery == 100 && app[0].charging); xbox_report("0480"); run(0.02); assert(app_pads() == 1 && app[0].battery == -1);
 
@@ -669,18 +675,98 @@ static void test_both(void) {
     install(); s_both_possible = -1; s_save_place = 0; g_daemon_config.more_bluetooth = 0;
 }
 
+// Many controllers, and what happens when something has to be tried again
+static void joy_short(uint64_t a, int shared) { uint8_t r[12] = { 0x3F, 0, shared, 8, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80 }; input(a, r, 12); }
+static void joy_join(int n) {
+    for (int k = n; k < n + 2; k++) { connect(MORE_JOY(k)); joy_short(MORE_JOY(k), 0); } run(0.1);
+    for (int pressed = 0x40; pressed >= 0; pressed -= 0x40) { joy_short(MORE_JOY(n), pressed); joy_short(MORE_JOY(n + 1), pressed); run(0.1); }
+}
+static void ds_send(int n, int buttons) { uint8_t r[10] = { 0x01, 128, 128, 128, 128, 0x08 | buttons }; input(MORE_DS(n), r, 10); }
+static void test_limits(void) {
+    const Brand *nintendo = &s_brands[BRAND_NINTENDO];
+    memset(files, 0, sizeof files); install(); firmware = 0x0900; g_daemon_config.dualsense_edge = 0; no_ids = false; xbox_id = 0x045E02FD; xbox_address = XBOX;
+    // Three pairs of Joy-Con and a DualSense are seven controllers and four players. Real ones are fewer: two pairs are registered
+    g_daemon_config.more_bluetooth = 1; start(); for (int n = 0; n < 6; n += 2) joy_join(n); assert(slots_open == 7 && app_pads() == 3);
+    event(0x18, MORE_DS(1)); ds_send(1, 0x20); run(0.1); assert(slots_open == 15 && app_pads() == 4 && last_pad[3].buttons == DS4_BUTTON_CROSS && !logged("ignoring address"));
+    // All virtual pads are taken: one half of a pair is not enough, then the one that is off the longest gives its pad back
+    event(0x19, MORE_JOY(0)); run(0.1); assert(!bt_driver_free_away_slot() && slots_open == 15);
+    event(0x19, MORE_DS(1)); run(1); event(0x19, MORE_JOY(1)); run(0.1);
+    assert(bt_driver_free_away_slot() && slots_open == 7 && !bt_dev_find(MORE_DS(1)) && bt_driver_free_away_slot() && slots_open == 6 && !bt_driver_free_away_slot() && slots_open == 6);
+    run(0.1); assert(!bt_dev_find(MORE_JOY(0)) && !bt_dev_find(MORE_JOY(1)) && bt_dev_find(MORE_JOY(2)) && bt_dev_find(MORE_JOY(5)));
+    // Eight controllers and all there: the ninth is refused, and nobody else notices
+    start(); for (int n = 0; n < 8; n += 2) joy_join(n); assert(slots_open == 15 && !bt_driver_free_away_slot()); event(0x18, MORE_DS(2)); ds_send(2, 0); run(0.1); assert(slots_open == 15 && logged("ignoring address")); stop();
+
+    // The brand is turned off while its controller is connected: it takes no entry, and it is back when the brand is
+    start(); event(0x18, SWITCH); link_short = true; short_report(0, 0, 8, 0x80); run(0.2); assert(slots_open == 1); choose(0); all_log[0] = 0;
+    for (int i = 0; i < 400; i++) { short_report(i & 1, 0, 8, 0x80); run(0.1); } assert(!bt_dev_find(SWITCH) && !slots_open && !logged("new device"));
+    event(0x18, SERIES); xbox_address = SERIES; xbox_report("01008000800080008000000000000000"); xbox_address = XBOX; run(0.1); assert(!bt_dev_find(SERIES));
+    choose(1); short_report(2, 0, 8, 0x80); run(0.1); assert(slots_open == 1 && last_pad[0].buttons == DS4_BUTTON_CROSS);
+
+    // The color of the game stays when a setting is saved
+    g_daemon_config.more_bluetooth = 0; start(); event(0x18, MORE_DS(1)); ds_send(1, 0); run(0.3);
+    uint8_t red[3] = { 255, 0, 0 }; bt_driver_send_rumble_slot(0, 0, 0, red); assert(!memcmp(ds_out + 47, red, 3)); bt_driver_refresh_settings(); assert(!memcmp(ds_out + 47, red, 3));
+    for (int i = 0; i < 60; i++) { ds_send(1, 0); run(0.1); } assert(!memcmp(ds_out + 47, red, 3));
+
+    // Share and the right stick at its end: the finger moves, also when the controller sends nothing
+    g_daemon_config.more_bluetooth = 3; g_daemon_config.touchpad_combo_modifier = CONFIG_COMBO_MOD_SHARE;
+    static const struct { const char *report; int x, y; } swipe[] = {
+        { "0100800080FFFF00800000000000000001", 1, 0 }, { "01008000800000008000000000000000" "01", -1, 0 }, { "010080008000" "80FFFF000000000000" "0001", 0, 1 }, { "010080008000" "800000000000000000" "0001", 0, -1 } };
+    for (unsigned i = 0; i < sizeof swipe / sizeof swipe[0]; i++) {
+        start(); connect(XBOX); xbox_report("0100800080008000800000000000000001"); run(0.1); xbox_report(swipe[i].report); run(0.02);
+        int moved = 0, turned = 0;
+        for (int k = 0; k < 100; k++) {
+            OrbisPadData before = last_pad[0]; run(0.008); assert(last_pad[0].touch.fingers == 1 && !last_pad[0].buttons && CENTERED(last_pad[0]));
+            int dx = last_pad[0].touch.touch[0].x - before.touch.touch[0].x, dy = last_pad[0].touch.touch[0].y - before.touch.touch[0].y;
+            if (dx * swipe[i].x > 0 || dy * swipe[i].y > 0) moved++; else turned++;
+            assert(swipe[i].x || !dx); assert(swipe[i].y || !dy);
+        }
+        assert(moved > 90 && turned <= 6);
+        xbox_report("0100800080008000800000000000000000"); run(0.1); assert(!last_pad[0].touch.fingers && !s_devices[0].swipe);
+    }
+    // Options instead of the stick: a finger that stays where it is
+    start(); connect(XBOX); xbox_report("0100800080008000800000000000000801"); run(0.1); assert(last_pad[0].buttons == DS4_BUTTON_TOUCHPAD && last_pad[0].touch.touch[0].x == 960); run(0.1); assert(last_pad[0].touch.touch[0].x == 960 && last_pad[0].touch.touch[0].y == 470);
+    event(0x19, XBOX); run(0.1); assert(!last_pad[0].touch.fingers); g_daemon_config.touchpad_combo_modifier = 2;
+
+    // The link is busy when the vibration has to end, for longer than vpad.c tries
+    g_daemon_config.more_bluetooth = 1; start(); event(0x18, SWITCH); short_report(0, 0, 8, 0x80); run(1); bt_driver_send_rumble_slot(0, 255, 0, NULL);
+    output_rc = (int)BT_BUSY; for (int i = 0; i < 4; i++) { bt_driver_send_rumble_slot(0, 0, 0, NULL); run(0.05); } run(1); output_rc = 0; out_count = 0; run(0.1);
+    assert(out_count == 1 && !memcmp(out[0] + 2, "\x00\x01\x40\x40\x00\x01\x40\x40", 8)); run(1); assert(out_count == 1);
+    output_rc = (int)BT_BUSY; bt_driver_send_rumble_slot(0, 200, 0, NULL); output_rc = 0; run(0.5); assert(out_count == 1); // vpad.c repeats this one
+    // A new vibration in the meantime is not stopped. After the controller is gone nothing is sent
+    output_rc = (int)BT_BUSY; bt_driver_send_rumble_slot(0, 0, 0, NULL); output_rc = 0; bt_driver_send_rumble_slot(0, 255, 0, NULL); out_count = 0; run(0.5); assert(!out_count);
+    output_rc = (int)BT_BUSY; bt_driver_send_rumble_slot(0, 0, 0, NULL); output_rc = 0; full_mode = false; event(0x19, SWITCH); run(0.5); assert(!out_count);
+    g_daemon_config.more_bluetooth = 3; start(); connect(XBOX); xbox_report("0100800080008000800000000000000000"); run(0.1); bt_driver_send_rumble_slot(0, 255, 0, NULL);
+    output_rc = (int)BT_BUSY; bt_driver_send_rumble_slot(0, 0, 0, NULL); run(0.2); output_rc = 0; xbox_count = 0; run(0.3); assert(xbox_count == 1 && !xbox_out[4] && !xbox_out[5]); stop();
+
+    // One stop is remembered until a controller has worked for 30 s, not only until the next start went well
+    memset(files, 0, sizeof files); g_daemon_config.more_bluetooth = 1; write_marker(nintendo->retry, search_tag(0x0900)); start(); run(31); assert(has_file(nintendo->retry) && !has_file(PENDING));
+    event(0x18, SWITCH); short_report(0, 0, 8, 0x80); run(31); assert(has_file(PROVEN) && !has_file(nintendo->retry));
+    write_marker(nintendo->retry, search_tag(0x0900)); choose(0); assert(!has_file(nintendo->retry)); stop();
+    memset(files, 0, sizeof files); g_daemon_config.more_bluetooth = 0;
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     g_daemon_config = (DaemonConfig){ .dualsense_bt_mode = 1, .trigger_threshold = 30, .guide_action = 2, .switch_positional = 1, .touchpad_combo_modifier = 2, .dualsense_search = 1, .enable_rumble = 1 };
     g_config = g_daemon_config;
     firmware = 0x0900; install();
 
-    // A new process finds the file that the console left behind when it stopped
+    // A new process finds the file that the console left behind when it stopped. Each brand and the Edge are tried once
+    // more: it may have been turned off in those seconds. The second time they stay off, also if the last one was updated
     if (argc > 1 && !strcmp(argv[1], "crash")) {
-        g_daemon_config.more_bluetooth = 1; write_marker(PENDING, "x\n");
-        start(); assert(state() == MORE_CRASHED && !sw_entries && original() && has_file(BLOCKED) && !has_file(PENDING));
+        bool again = argc > 2; const Brand *b = &s_brands[BRAND_NINTENDO];
+        g_daemon_config.more_bluetooth = 1; g_daemon_config.dualsense_edge = 1; write_marker(PENDING, "x\n"); write_marker(EDGE_PENDING_FILE, "x\n");
+        write_marker(b->retry, again ? search_tag(0x0900) : "v1.0.0 0900\n"); if (again) write_marker(EDGE_RETRY_FILE, search_tag(0x0900));
+        start();
+        if (!again) {
+            assert(state() == MORE_ON && edge() == MORE_ON && has_file(PENDING) && marker_is(b->retry, search_tag(0x0900)) && !has_file(BLOCKED) && !has_file(EDGE_BLOCKED_FILE) && has_file(EDGE_RETRY_FILE) && !strstr(notified, "crash"));
+            stop(); puts("more_bluetooth crash, first time: OK");
+            return 0;
+        }
+        assert(state() == MORE_CRASHED && !sw_entries && original() && has_file(BLOCKED) && !has_file(PENDING) && !has_file(b->retry) && strstr(notified, "crash"));
+        assert(edge() == MORE_CRASHED && !edge_entries && has_file(EDGE_BLOCKED_FILE) && !has_file(EDGE_RETRY_FILE) && !has_file(EDGE_PENDING_FILE));
         event(0x18, DUALSENSE); uint8_t r[10] = { 0x01, 200, 128, 128, 128, 0x28 }; input(DUALSENSE, r, 10); run(0.05); assert(last_pad[0].buttons == DS4_BUTTON_CROSS);
-        stop(); puts("more_bluetooth crash: OK");
+        stop(); puts("more_bluetooth crash, second time: OK");
         return 0;
     }
 
@@ -734,7 +820,7 @@ int main(int argc, char **argv) {
     short_report(2 | 0x40, 0x02, 2, 0xFF); run(0.05); // B, ZL, Plus, D-pad right, stick right
     uint32_t want = DS4_BUTTON_CROSS | DS4_BUTTON_L2 | DS4_BUTTON_OPTIONS | DS4_BUTTON_DPAD_RIGHT;
     assert(last_pad[0].buttons == want && last_pad[0].leftStick.x == 255 && last_pad[0].analogButtons.l2 == 255);
-    run(20); assert(last_pad[0].buttons == want && last_pad[0].leftStick.x == 255); // held: the controller is quiet
+    run(290); assert(last_pad[0].buttons == want && last_pad[0].leftStick.x == 255); // held: the controller is quiet
     run(15); assert(!last_pad[0].buttons && last_pad[0].leftStick.x == 128 && d->connected && app_pads() == 1);
     short_report(0, 0x10, 8, 0x80); run(0.05); assert(last_pad[0].buttons == DS4_BUTTON_PS);
     short_report(0, 0x20, 8, 0x80); run(0.05); assert(last_pad[0].buttons == DS4_BUTTON_TOUCHPAD);
@@ -805,7 +891,7 @@ int main(int argc, char **argv) {
     kernel[0x5B683A - 1] = 0x3D; put32(0x5B683A, 0x1000);
     assert(extra_product_place(kernel, 0x1352, 0) == 0x5B683A && !extra_product_place(kernel, 0x1352, 1) && !extra_product_place(kernel, 0x1350, 0));
     put32(0x5B683A, 0x0CE6); assert(extra_product_place(kernel, 0x1352, 1) == 0x5B683A && !extra_product_place(kernel, 0x1352, 0));
-    test_joycon(); test_xbox(); test_brands(); test_low_energy(); test_edge(); test_both();
+    test_joycon(); test_xbox(); test_brands(); test_low_energy(); test_edge(); test_both(); test_limits();
     puts("more_bluetooth: OK");
     return 0;
 }

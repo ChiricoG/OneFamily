@@ -124,9 +124,10 @@ Build it like `bthid_context.c`, without other files, then run it alone and with
 - **Nintendo:** a DualSense at the same time, the change to full reports and the way back when the kernel drops them, buttons that stay held without new reports, vibration.
 - **Joy-Con:** no virtual pad before the choice, L + R and SL + SR, one half that goes away and comes back, the buttons, stick and motion sensors of each way.
 - **Xbox One S:** both report formats, the Xbox button, the battery and vibration.
+- **Limits:** four players with pairs of Joy-Con, the virtual pad of a controller that is off, a brand that is turned off while its controller is connected, the color of the game, the swipe with a controller that sends nothing, a vibration that has to end while the link is busy.
 - **Xbox Series:** the sixth place, for the keys of Low Energy, nothing changed when there are not exactly six, the way back for the other brands, its buttons with Share and vibration.
 
-Build it like `bthid_context.c`, with `-fno-sanitize=alignment`, `daemon/src/translator.c` and `-lm`, then run it alone and with `crash`. `VERBOSE=1` prints the log. It cannot tell whether a real console pairs with the controllers.
+Build it like `bthid_context.c`, with `-fno-sanitize=alignment`, `daemon/src/translator.c` and `-lm`, then run it alone, with `crash` and with `crash again` (the first and the second time in a row). `VERBOSE=1` prints the log. It cannot tell whether a real console pairs with the controllers.
 
 ## Search of the DualSense places host test
 

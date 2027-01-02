@@ -553,8 +553,9 @@ bool DiagnosticsPage::write_report(const ControllersView& controllers, const App
     static const char* const MARKERS[] = {
         "bluetooth.pending", "bluetooth.retry", "bluetooth.blocked", "pairing.pending", "pairing.retry", "pairing.blocked",
         "reconnect.pending", "reconnect.retry", "reconnect.blocked", "extended.pending", "extended.blocked", "extended.off", "extended.stopped",
-        "bt_edge.pending", "bt_edge.blocked", "bt_nintendo.pending", "bt_nintendo.blocked", "bt_xbox.pending", "bt_xbox.blocked",
-        "bt_xbox_le.pending", "bt_xbox_le.blocked", "ble_search.pending", "usbpair.pending", "usbpair.retry", "usbpair.blocked", "audio.pending", "audio.retry", "audio.blocked"
+        "bt_edge.pending", "bt_edge.retry", "bt_edge.blocked", "bt_nintendo.pending", "bt_nintendo.retry", "bt_nintendo.blocked",
+        "bt_xbox.pending", "bt_xbox.retry", "bt_xbox.blocked", "bt_xbox_le.pending", "bt_xbox_le.retry", "bt_xbox_le.blocked",
+        "bt_both.pending", "bt_both.retry", "bt_both.blocked", "ble_search.pending", "usbpair.pending", "usbpair.retry", "usbpair.blocked", "audio.pending", "audio.retry", "audio.blocked"
     };
     std::string markers;
     for (size_t i = 0; i < sizeof(MARKERS) / sizeof(MARKERS[0]); i++) if (read_data(MARKERS[i], text, 1)) markers += std::string(MARKERS[i]) + "\n";

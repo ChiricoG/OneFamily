@@ -96,6 +96,7 @@ static void build(uint32_t by) {
     memcpy(original, image, sizeof image);
 }
 
+static int stuck; // the kernel refuses to put the limit back, so many times
 long daemon_syscall(long n, ...) {
     va_list v; va_start(v, n); long a = va_arg(v, long), b = va_arg(v, long), c = va_arg(v, long); va_end(v);
     if (n == 592) { ((int *)a)[0] = 1; *(int *)c = 1; return 0; } // one loaded module
@@ -109,12 +110,13 @@ long daemon_syscall(long n, ...) {
         assert(a == (long)controller_capacity);
         { struct CapacityRequest *q = (void *)b; bool old = s_current_fw_bcd == 0x0900;
           assert(q->ctx_off == (old ? 0x2613DB0 : K.ctx) && q->lock_off == (old ? s_discovered_lock : K.lock) && q->unlock_off == (old ? s_discovered_unlock : K.unlock)); }
+        if (((struct CapacityRequest *)b)->target == 78 && stuck) { stuck--; return 5; }
         cap = ((struct CapacityRequest *)b)->target;
         return 0;
     }
     assert(n == SYS_IOCTL && b == 0x80206232L);
     struct { uint64_t address; uint8_t *d; uint64_t size, id; } *r = (void *)c;
-    assert((cap == 398) == (r->size > 78));                       // large only while a large report is sent
+    assert((cap == 398) == (r->size > 78) || (cap == 398 && s_raised_address));                       // large only while a large report is sent
     if (error && r->size > 78) return error;
     if (now < busy_until) return 0x802F3707L;
     busy_until = now + busy_us;
@@ -193,6 +195,17 @@ int main(void) {
     // Refused report: stops at once, without filling the log
     reset(0x0900, 1); play(300, 100, 7); error = 0x802F3708; play(4000, 100, 7); assert(!bt_driver_audio_active() && !fast && count("send failed") == 1);
     error = 0; play(3000, 100, 7); assert(bt_driver_audio_active());
+
+    // The limit could not be put back: the sound stops, and it is tried again until it works, the controller leaves or OneFamily closes
+    for (int how = 0; how < 3; how++) {
+        reset(0x0900, 1); play(300, 100, 7); stuck = how ? 1000 : 4; packet(100, 7); for (int i = 0; i < 30; i++, now += 1000) dualsense_audio_poll(now);
+        assert(!bt_driver_audio_active() && cap == 398 && s_raised_address == dev->address && count("send failed") == 1);
+        for (int i = 0; i < 1000; i++, now += 4000) link_capacity_poll(now);
+        if (how == 0) { assert(cap == 78 && !s_raised_address && count("report limit restored") == 1); continue; }
+        assert(cap == 398 && stuck > 950 && s_raised_address);
+        if (how == 1) { dev->connected = false; now += 200000; link_capacity_poll(now); assert(!s_raised_address && count("gone with the connection") == 1); }
+        stuck = 0; if (how == 2) { link_capacity_poll(~0ULL >> 1); assert(cap == 78 && !s_raised_address); } // as in bt_driver_shutdown()
+    }
 
     // The sound goes to the controller of the user who plays, and stops with that controller
     reset(0x0900, 1); BtDevice *two = &s_devices[1]; bt_device_init_entry(two); two->address = 0xABC;

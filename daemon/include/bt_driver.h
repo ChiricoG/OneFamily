@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define BT_MAX_DEVICES 4
+#define BT_MAX_DEVICES 8 // four players, and a pair of Joy-Con is two controllers. Bluetooth itself allows seven
 
 // Part of the kernel code that is read on FW 9.00 and later: the Bluetooth driver is in it
 #define BT_CODE_START 0x4E0000u
@@ -73,6 +73,12 @@ bool bt_driver_audio_active(void);
  * @param color RGB lightbar color [R, G, B].
  */
 void bt_driver_send_rumble(uint8_t large, uint8_t small, const uint8_t color[3]);
+
+/**
+ * All virtual pads are taken: gives back the one that is held for the controller that has been off the longest.
+ * False when nobody is off.
+ */
+bool bt_driver_free_away_slot(void);
 
 /**
  * Send rumble and LED feedback to the DualSense bound to a specific virtual pad slot.

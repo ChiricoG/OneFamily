@@ -1718,7 +1718,7 @@ void UI::render_choose(Scene2D* scene, const SearchView& v) {
                     adds ? format("Together with %s", tr(v.addsTo.c_str())) : std::string("Only the first time"), x, y, w);
     draw_paragraph(scene, cannot ? v.text :
         replaces ? format("The PS4 has room for one more brand. Your %s controllers stop working by Bluetooth until you choose them here again. You do not pair them again.", tr(v.otherBrand.c_str())) :
-        adds ? std::string("This is new. If the PS4 stops, turn it on again: OneFamily leaves it off, and one brand at a time still works.") :
+        adds ? std::string("This is new. If the PS4 stops, turn it on again. After the second time OneFamily leaves it off, and one brand at a time still works.") :
         std::string("After that, turn the controller on: the PS4 connects it by itself while OneFamily is running."), fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
     if (!cannot && v.kind != SearchView::DUALSENSE) draw_paragraph(scene, "Save and close your game first.", fontValue, x + PAD, y + h - 60, w - 2 * PAD, 28, COLOR_YELLOW);
     Hint hints[3]; int n = 0;

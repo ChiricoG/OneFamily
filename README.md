@@ -180,7 +180,7 @@ The app follows these steps and says when the buttons arrive.
 
 From here it works like a [DualSense](#dualsense), also next to one. It was confirmed on firmware 13.02, with the Fn buttons ([#91](https://github.com/ChiricoG/OneFamily/issues/91)). The two back buttons and the two Fn buttons can do what you want: see [Extra Buttons](#extra-buttons).
 
-**If it does not work,** open **Diagnostics** and look at **DualSense**. If your PS4 does not have what the Edge needs, nothing is changed. If the PS4 stopped, the setting stays off: turn it off and on to try again.
+**If it does not work,** open **Diagnostics** and look at **DualSense**. If your PS4 does not have what the Edge needs, nothing is changed. If the PS4 stopped twice, the setting stays off: turn it off and on to try again.
 
 ### Xbox Controllers by Bluetooth
 
@@ -206,7 +206,7 @@ From here it works like a [DualSense](#dualsense), also next to one. It was conf
 
 **Older Xbox One S:** with its first software it uses another kind of Bluetooth. In **Controllers > Connect by Bluetooth** choose **Older Xbox One S**, then follow the steps to pair it in the PS4 settings. The same goes for controllers that connect as one (some 8BitDo, GuliKit and GameSir models).
 
-**If it does not work,** the app says what to do. If the PS4 stopped, turn **More Bluetooth Controllers** off and on to try again.
+**If it does not work,** the app says what to do. If the PS4 stopped twice, turn **More Bluetooth Controllers** off and on to try again.
 
 ### Switch Controllers by Bluetooth
 
@@ -220,7 +220,7 @@ From here it works like a [DualSense](#dualsense), also next to one. It was conf
 
 | Press | You get |
 | :---: | :--- |
-| **L + R** | Left and right Joy-Con together, as one controller |
+| **L + R** | Left and right Joy-Con together, as one controller. Two pairs can play together, next to two other controllers |
 | **SL + SR** | One Joy-Con sideways, for one player. It has no D-pad, right stick, Share, touchpad and R3 |
 
 <p align="center">
@@ -234,7 +234,7 @@ To change it, turn the Joy-Con off with its small round button and on again, the
 - A DualSense keeps working next to them. For Xbox controllers see [Switch and Xbox at the Same Time](#switch-and-xbox-at-the-same-time).
 - To use the controller with a Nintendo Switch again, pair it there.
 
-**If it does not work:** if a controller stops answering, set **Settings > More Bluetooth Controllers** to **Nintendo, Simple** (buttons and sticks only). If the PS4 stopped, turn **More Bluetooth Controllers** off and on to try again. **Diagnostics** says if this PS4 has what is needed.
+**If it does not work:** if a controller stops answering, set **Settings > More Bluetooth Controllers** to **Nintendo, Simple** (buttons and sticks only). If the PS4 stopped twice, turn **More Bluetooth Controllers** off and on to try again. **Diagnostics** says if this PS4 has what is needed.
 
 ### Switch and Xbox at the Same Time
 
@@ -249,7 +249,7 @@ To change it, turn the Joy-Con off with its small round button and on again, the
 | **Together with…** | Both brands stay on |
 | **It replaces…** | This PS4 accepts one of them at a time. The other works again when you choose it here, without pairing it again |
 
-With only one brand nothing changes. OneFamily adds the second one only if the code of your PS4 is exactly what it expects. If the PS4 stops, turn it on again: this function stays off, and one brand at a time still works. To try it again, set **Settings > More Bluetooth Controllers** to another value, then to **Nintendo and Xbox**.
+With only one brand nothing changes. OneFamily adds the second one only if the code of your PS4 is exactly what it expects. If the PS4 stops, turn it on again. After the second time this function stays off, and one brand at a time still works. To try it again, set **Settings > More Bluetooth Controllers** to another value, then to **Nintendo and Xbox**.
 
 ### Original DualShock 4
 
@@ -490,7 +490,7 @@ Open the Companion App: if OneFamily is not running, it shows what is missing. T
 
 ### The PS4 stopped after I turned on a Bluetooth controller
 
-Turn it on again. OneFamily notices it and leaves that function off, so the PS4 starts normally. To try again, turn the setting off and on: **More Bluetooth Controllers**, **DualSense Edge** or **Pair DualSense by Cable**. Please also open an issue with the [report](#reporting-bugs).
+Turn it on again. OneFamily notices it: **More Bluetooth Controllers** and **DualSense Edge** are tried once more, and stay off after the second time. **Pair DualSense by Cable** stays off for one start, then is tried again. To try again after that, turn the setting off and on: **More Bluetooth Controllers**, **DualSense Edge** or **Pair DualSense by Cable**. Please also open an issue with the [report](#reporting-bugs).
 
 ### DualSense connects, but no buttons respond
 

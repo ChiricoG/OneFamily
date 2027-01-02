@@ -52,7 +52,7 @@ void translator_init(TranslatorConfig* config);
 #define USB_MAX_DEVICES     4   // in use at the same time
 #define USB_MAX_CONTROLLERS 8   // their controllers: one device can have several
 #define TRANSLATOR_BT       USB_MAX_CONTROLLERS
-#define TRANSLATOR_DEVICES  (USB_MAX_CONTROLLERS + 4)
+#define TRANSLATOR_DEVICES  (USB_MAX_CONTROLLERS + 8) // BT_MAX_DEVICES
 int translator_select(int device);
 
 // Four bytes of a Switch Pro Controller vibration report, for one side of the controller

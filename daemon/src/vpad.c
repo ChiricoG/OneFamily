@@ -901,14 +901,13 @@ int vpad_slot_open_dev(VPadSource source, uint64_t device_key, int *out_slot) {
         }
     }
 
-    // Find first free slot
+    // Find first free slot. If there is none, a Bluetooth controller that is off gives its one back
     int slot = -1;
-    for (int i = 0; i < VPAD_MAX_SLOTS; i++) {
-        if (!g_slots[i].active) {
-            slot = i;
-            break;
+    do {
+        for (int i = 0; i < VPAD_MAX_SLOTS && slot < 0; i++) {
+            if (!g_slots[i].active) slot = i;
         }
-    }
+    } while (slot < 0 && bt_driver_free_away_slot());
 
     if (slot < 0) {
         daemon_log(LOG_LEVEL_WARN, "vpad_slot_open: All %d virtual pad slots are occupied", VPAD_MAX_SLOTS);

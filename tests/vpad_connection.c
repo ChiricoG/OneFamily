@@ -19,6 +19,9 @@ long daemon_syscall(long n, ...) { return -1; }
 int daemon_sys_load_prx(const char *p, int *h) { return -1; }
 int daemon_kernel_load_start_module(const char *p, int *h) { return -1; }
 int daemon_kernel_is_module_loaded(const char *n) { return 1; }
+static int away, asked; // Bluetooth controllers that are off, for bt_driver_free_away_slot()
+static uint64_t away_key[4];
+bool bt_driver_free_away_slot(void) { asked++; if (!away) return false; vpad_slot_close_dev(VPAD_SOURCE_BT, away_key[--away]); return true; }
 int daemon_sys_dlsym(int h, const char *n, void **o) { return -1; }
 
 // One controller for each user: 0 = none, 1 = original DualShock 4, 2 = virtual pad
@@ -116,6 +119,14 @@ int main(void) {
     login_start(CONFIG_MODE_AUTO, 1); now += 5000000; assert(!vpad_slot_open_dev(VPAD_SOURCE_USB, 7, &a)); play(5); log_out(0); play(5); assert(!off && g_slots[a].active); vpad_slot_close(a);
     // Another mode: OneFamily chose the user. The one who stays is not bound again before the pad is released
     login_start(CONFIG_MODE_SECONDARY, 2); a = open_pad(1); play(5); assert(g_slots[a].bound_user_id == 0x10000002 && !s_mark.tries); binds = 0; log_out(1); vpad_check_user_rebind(CONFIG_MODE_SECONDARY); assert(!binds && !g_slots[a].ps_pulse_active); play(5); assert(off == 1u << a);
+    // All four are taken. A controller that is off gives its virtual pad back, to USB too. With nobody off it is refused, and nobody loses anything
+    for (int source = 0; source < 2; source++) {
+        VPadSource from = source ? VPAD_SOURCE_USB : VPAD_SOURCE_BT; start(CONFIG_MODE_AUTO, 1, 0, 0); added = asked = deleted = away = 0; int slot[4];
+        for (int i = 0; i < 4; i++) slot[i] = open_pad(i + 1); assert(!asked);
+        now += 5000000; a = -1; assert(vpad_slot_open_dev(from, 9, &a) == -1 && a == -1 && asked == 1 && !deleted);
+        away = 1; away_key[0] = 3; assert(!vpad_slot_open_dev(from, 9, &a) && a == slot[2] && deleted == 1 && g_slots[a].device_key == 9 && g_slots[a].source == from && g_slots[0].active && g_slots[1].active && g_slots[3].active);
+        for (int i = 0; i < 4; i++) vpad_slot_close(i);
+    }
     puts("vpad_connection: OK");
     return 0;
 }

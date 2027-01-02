@@ -10,11 +10,23 @@ All notable changes to the OneFamily project are documented in this file.
   - **More Bluetooth Controllers** and **DualSense Edge** are still in Settings.
 - **Switch and Xbox by Bluetooth at the Same Time**: On FW 9.00 and later the PS4 can accept both brands next to the DualSense. Until now there was room for one. OneFamily rewrites the brand check of the PS4 in the same space, without adding code.
   - It is used only when you add a second brand. With one brand everything stays as before.
-  - If the code of the PS4 is not exactly what OneFamily expects, nothing is changed and one brand at a time is used. If the PS4 stops, this function stays off after the restart.
+  - If the code of the PS4 is not exactly what OneFamily expects, nothing is changed and one brand at a time is used. If the PS4 stops twice, this function stays off.
   - The new check was executed on a PC with all the possible brands, from the code of FW 9.00. It was not tried on a console yet.
 
 ### Changed
 - **Message After Pairing on Every Firmware**: When a DualSense sends nothing right after it is paired and the pairing fix is not on, a PS4 notification says to hold PS for 10 seconds, then press it again. Until now it appeared only below FW 9.00. From 9.00 on it is for the PS4 where OneFamily does not recognise the code, or where the fix was turned off.
+- **Second Chance After a Stop**: Xbox, Switch and DualSense Edge by Bluetooth stay off only after the PS4 stopped twice in a row. Until now once was enough, also when the PS4 was simply turned off within 30 seconds.
+
+### Fixed
+Found in a review of the Bluetooth code. Checked with simulated controllers, not on a console.
+- **Joy-Con and Number of Players**: OneFamily kept four Bluetooth controllers, and each Joy-Con is one. With two pairs of Joy-Con a third player could not join. Now there is room for eight: two pairs and two other controllers can play together.
+- **New Controller Refused for 10 Minutes**: The place of a Bluetooth controller that turns off is kept for 10 minutes. With all four places taken, a new controller had to wait. Now it gets the place of the one that has been off the longest, by USB too.
+- **Light Bar Color of the Game**: Saving a setting no longer turns it blue.
+- **Touchpad Swipe with Share or L3 and the Right Stick**: The finger moves also with Xbox and Switch controllers that send nothing while the stick is held at its end.
+- **Button Held for More Than 30 Seconds**: On the same controllers it was released. Now it takes 5 minutes without any other movement.
+- **Vibration That Could Continue on Switch Controllers**: The command that stops it is repeated until it is sent.
+- **Brand Turned Off with Its Controller Connected**: The controller no longer takes a place or fills the log.
+- **Game Audio**: If the PS4 refuses to put back the limit that the sound needs, OneFamily tries again until it works.
 
 ## [v1.4.0-beta8] - Pre-release (2027-01-02)
 

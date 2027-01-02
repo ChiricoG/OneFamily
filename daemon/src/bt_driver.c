@@ -152,6 +152,7 @@ typedef struct {
     uint64_t diag_start_us;   // start of this connection
     uint64_t pause_until_us;  // the reports may stop for a moment until this time (reconnection fix)
     uint64_t slot_retry_us;   // no virtual pad was available: next attempt
+    uint8_t  swipe;           // SWIPE_* that is shown now on the touchpad
     // Controllers of the other brands
     uint8_t  kind;            // KIND_*
     uint16_t link_vid, link_pid; // told by the kernel when it connects, 0 = not known
@@ -159,6 +160,7 @@ typedef struct {
     bool     xb_guide, xb_share;
     uint8_t  xb_large, xb_small; // vibration that was sent
     uint64_t xb_rumble_us;
+    uint64_t stop_again_us;   // the link was busy when the vibration had to end: next attempt, 0 = no
     // One Joy-Con
     uint8_t  jc_hold;         // JC_*
     uint64_t jc_partner;      // JC_JOINED: address of the other half
@@ -181,11 +183,14 @@ typedef struct {
 } BtDevice;
 
 static BtDevice s_devices[BT_MAX_DEVICES];
+_Static_assert(TRANSLATOR_DEVICES >= TRANSLATOR_BT + BT_MAX_DEVICES, "one motion state for each controller");
+#define BT_DUALSENSE_ENTRIES 4 // registered with the driver, one for each player
 
 static void bt_send_rumble_dev(BtDevice* dev, uint8_t large, uint8_t small, const uint8_t color[3]);
 static void extended_silent(BtDevice *dev);
 static void extended_poll(uint64_t now_us);
 
+static void link_capacity_poll(uint64_t now_us);
 static void speaker_test_poll(uint64_t now_us);
 static void dualsense_audio_poll(uint64_t now_us);
 static void dualsense_audio_stop(const char *reason, bool restore_link);
@@ -262,6 +267,8 @@ static struct { // reconnection fix
 // Speaker test (Issue #154) in progress: address of the controller, 0 = none
 static uint64_t s_spk_address = 0;
 static uint64_t s_audio_address = 0;
+static uint64_t s_raised_address = 0; // the report limit of this link could not be put back, 0 = none
+static uint64_t s_raised_next_us = 0;
 
 static void bt_link_diag_reset(BtDevice *dev) {
     dev->reports_seen = 0;
@@ -363,6 +370,26 @@ static void bt_dev_release(BtDevice *dev) {
         vpad_slot_close(dev->vpad_slot);
     }
     bt_device_init_entry(dev);
+}
+
+// For vpad.c. A pair of Joy-Con is off since the second one went away
+bool bt_driver_free_away_slot(void) {
+    BtDevice *oldest = NULL;
+    uint64_t oldest_since = 0;
+    for (int i = 0; i < BT_MAX_DEVICES; ++i) {
+        BtDevice *dev = &s_devices[i];
+        const BtDevice *half = joycon_partner(dev);
+        if (!dev->address || dev->connected || !dev->away_since || dev->vpad_slot < 0 || (half && half->connected)) continue;
+        uint64_t since = half && half->away_since > dev->away_since ? half->away_since : dev->away_since;
+        if (oldest && since >= oldest_since) continue;
+        oldest = dev;
+        oldest_since = since;
+    }
+    if (!oldest) return false;
+    daemon_log(LOG_LEVEL_INFO, "%s BT 0x%llX: off for %llu s, Slot %d is given to another controller", bt_name(oldest), (unsigned long long)oldest->address,
+               (unsigned long long)((daemon_sys_time_us() - oldest_since) / 1000000ULL), oldest->vpad_slot);
+    bt_dev_release(oldest);
+    return true;
 }
 
 static void bt_dev_mark_away(BtDevice *dev, uint64_t now) {
@@ -2540,12 +2567,26 @@ static int bt_dev_open(BtDevice *dev) {
 
 struct SynthTouch {
     bool     active;
+    uint8_t  swipe; // SWIPE_*, 0 = a finger that does not move
     uint16_t x, y;
 };
 
+enum { SWIPE_NONE, SWIPE_RIGHT, SWIPE_LEFT, SWIPE_DOWN, SWIPE_UP };
+
+// Where the finger is now: 180 ms from one side to the other, and again
+static void swipe_finger(uint8_t swipe, uint64_t now, uint16_t *x, uint16_t *y) {
+    uint32_t phase = (uint32_t)((now / 1000ULL) % 180ULL);
+    *x = 960;
+    *y = 470;
+    if (swipe == SWIPE_RIGHT) *x = (uint16_t)(360 + (phase * 1200) / 180);
+    if (swipe == SWIPE_LEFT) *x = (uint16_t)(1560 - (phase * 1200) / 180);
+    if (swipe == SWIPE_DOWN) *y = (uint16_t)(170 + (phase * 600) / 180);
+    if (swipe == SWIPE_UP) *y = (uint16_t)(770 - (phase * 600) / 180);
+}
+
 // Universal shortcuts and deferred Share (Issues #82, #83, #88, #89, #100)
 static struct SynthTouch bt_shortcuts(BtDevice *dev, OrbisPadData *ds4, uint64_t now_combo) {
-    struct SynthTouch touch = { false, 0, 0 };
+    struct SynthTouch touch = { false, SWIPE_NONE, 0, 0 };
     int combo_mod = g_daemon_config.touchpad_combo_modifier;
 
     if (combo_mod == CONFIG_COMBO_MOD_DISABLED) {
@@ -2632,24 +2673,11 @@ static struct SynthTouch bt_shortcuts(BtDevice *dev, OrbisPadData *ds4, uint64_t
                     ds4->buttons &= ~mod_bit;
                     ds4->rightStick.x = 128;
                     ds4->rightStick.y = 128;
-                    uint32_t phase = (uint32_t)((now_combo / 1000ULL) % 180ULL);
                     int abs_rx = rx_delta < 0 ? -rx_delta : rx_delta;
                     int abs_ry = ry_delta < 0 ? -ry_delta : ry_delta;
-                    if (abs_rx >= abs_ry) {
-                        touch.y = 470;
-                        if (rx_delta > 0) {
-                            touch.x = (uint16_t)(360 + (phase * 1200) / 180);
-                        } else {
-                            touch.x = (uint16_t)(1560 - (phase * 1200) / 180);
-                        }
-                    } else {
-                        touch.x = 960;
-                        if (ry_delta > 0) {
-                            touch.y = (uint16_t)(170 + (phase * 600) / 180);
-                        } else {
-                            touch.y = (uint16_t)(770 - (phase * 600) / 180);
-                        }
-                    }
+                    if (abs_rx >= abs_ry) touch.swipe = rx_delta > 0 ? SWIPE_RIGHT : SWIPE_LEFT;
+                    else touch.swipe = ry_delta > 0 ? SWIPE_DOWN : SWIPE_UP;
+                    swipe_finger(touch.swipe, now_combo, &touch.x, &touch.y);
                     touch.active = true;
                     combo_matched = true;
                 }
@@ -2682,7 +2710,9 @@ static struct SynthTouch bt_shortcuts(BtDevice *dev, OrbisPadData *ds4, uint64_t
 }
 
 static void bt_send_pad(BtDevice *dev, OrbisPadData *ds4, const struct SynthTouch *touch) {
+    dev->swipe = SWIPE_NONE;
     if (touch->active && ds4->touch.fingers == 0) {
+        dev->swipe = touch->swipe;
         ds4->touch.fingers = 1;
         ds4->touch.touch[0].finger = 1;
         ds4->touch.touch[0].x = touch->x;
@@ -2701,7 +2731,7 @@ static void bt_send_pad(BtDevice *dev, OrbisPadData *ds4, const struct SynthTouc
 // arrives after the first command, OneFamily asks for the short reports again.
 #define SW_FULL_WAIT_US   1500000ULL
 #define SW_ANSWER_US      250000ULL
-#define SW_HOLD_US        30000000ULL // short reports: how long the last state is repeated without a new one
+#define SW_HOLD_US        300000000ULL // short reports: how long the last state is repeated without a new one. The kernel tells when it is gone
 #define BT_BUSY           0x802F3707U // the last report to the controller is still being sent
 
 static bool switch_format(const uint8_t *report, size_t length) {
@@ -2720,12 +2750,29 @@ static bool brand_is_on(int brand) {
 
 // Whose controller is it? Decided once for each connection: by the kernel, or by the first report if the controller was
 // already connected when OneFamily started. The simple report of the DualSense has 10 or 78 bytes.
-static uint8_t bt_report_kind(const BtDevice *dev, const uint8_t *report, size_t length) {
-    if (dev->reports_seen > 0) return dev->kind;
-    // One that is still connected after the setting was changed is ignored
+// KIND_* of a brand that the kernel named, KIND_IGNORED if it is off: one that is still connected after the setting was
+// changed. KIND_DUALSENSE = not one of these brands, or not known
+static uint8_t bt_link_kind(const BtDevice *dev) {
     if (dev->link_vid == SWITCH_PRO_VID) return brand_is_on(BRAND_NINTENDO) ? KIND_NINTENDO : KIND_IGNORED;
     if (is_low_energy(dev)) return brand_is_on(BRAND_XBOX_LE) ? KIND_XBOX : KIND_IGNORED; // nothing else is accepted that way
     if (dev->link_vid == XBOX_VID) return brand_is_on(BRAND_XBOX) ? KIND_XBOX : KIND_IGNORED;
+    return KIND_DUALSENSE;
+}
+
+// It must not take an entry, which another controller may need
+static bool bt_address_ignored(uint64_t address) {
+    if (bt_dev_find(address)) return false;
+    static BtDevice link;
+    link.address = address;
+    link.link_vid = link.link_pid = 0;
+    bt_link_identify(&link);
+    return bt_link_kind(&link) == KIND_IGNORED;
+}
+
+static uint8_t bt_report_kind(const BtDevice *dev, const uint8_t *report, size_t length) {
+    if (dev->reports_seen > 0) return dev->kind;
+    uint8_t link_kind = bt_link_kind(dev);
+    if (link_kind != KIND_DUALSENSE) return link_kind;
     if (s_more_state != MORE_ON || dev->link_vid == SONY_VID) return KIND_DUALSENSE;
     if (dev->kind != KIND_DUALSENSE) return dev->kind;
     if (brand_is_on(BRAND_NINTENDO) && switch_format(report, length)) return KIND_NINTENDO;
@@ -3167,13 +3214,21 @@ static void bt_rumble_result(BtDevice *dev, long rc) {
     }
 }
 
+// The link was busy when the vibration had to end. vpad.c gives up after 150 ms, and then nothing else would end it
+static void bt_rumble_stop_again(BtDevice *dev, uint8_t large, uint8_t small, long rc) {
+    if ((uint32_t)rc == BT_BUSY && !large && !small) dev->stop_again_us = daemon_sys_time_us() + 50000ULL;
+}
+
 static void switch_send_rumble(BtDevice *dev, uint8_t large, uint8_t small) {
+    dev->stop_again_us = 0;
     if (!dev->connected || s_bt_fd < 0 || !switch_can_vibrate(dev)) return;
     uint8_t out[10] = { 0x10, dev->sw_counter };
     bool one = is_joycon(dev) && dev->jc_hold != JC_JOINED; // one Joy-Con has one motor for both
     encode_switch_rumble(out + 2, large, one ? small : large); // strong motor on the left, light motor on the right, as by USB
     encode_switch_rumble(out + 6, one ? large : small, small);
-    bt_rumble_result(dev, switch_send(dev, out, sizeof(out)));
+    long rc = switch_send(dev, out, sizeof(out));
+    bt_rumble_result(dev, rc);
+    bt_rumble_stop_again(dev, large, small, rc);
 }
 
 // -------------------------------------------------------------
@@ -3260,6 +3315,7 @@ static void decode_xbox_bt_report(BtDevice *dev, const uint8_t *report, size_t l
 }
 
 static void xbox_send_rumble(BtDevice *dev, uint8_t large, uint8_t small) {
+    dev->stop_again_us = 0;
     if (!dev->connected || s_bt_fd < 0 || !xbox_can_vibrate(dev)) return;
     uint64_t now = daemon_sys_time_us();
     if (large == dev->xb_large && small == dev->xb_small && ((!large && !small) || now - dev->xb_rumble_us < XBOX_RUMBLE_AGAIN_US)) return;
@@ -3274,6 +3330,7 @@ static void xbox_send_rumble(BtDevice *dev, uint8_t large, uint8_t small) {
         dev->xb_rumble_us = now;
     }
     bt_rumble_result(dev, rc);
+    bt_rumble_stop_again(dev, large, small, rc);
 }
 
 static void decode_dualsense_bt_report(BtDevice* dev, const uint8_t* report, size_t length) {
@@ -3650,6 +3707,7 @@ void bt_driver_poll_step(void) {
 
     extended_poll(now_us);
     bt_check_timeouts();
+    link_capacity_poll(now_us);
     speaker_test_poll(now_us);
     dualsense_audio_poll(now_us);
     disconnect_test_poll(now_us);
@@ -3716,6 +3774,9 @@ void bt_driver_poll_step(void) {
             }
             dev->last_pad_data.connected = 1;
             dev->last_pad_data.timestamp = now_us;
+            // The stick rests at its end, and some controllers send nothing then: the finger moves on
+            if (!dev->last_pad_data.touch.fingers) dev->swipe = SWIPE_NONE;
+            if (dev->swipe) swipe_finger(dev->swipe, now_us, &dev->last_pad_data.touch.touch[0].x, &dev->last_pad_data.touch.touch[0].y);
 
             if (dev->connected && g_daemon_config.touchpad_combo_modifier == CONFIG_COMBO_MOD_SHARE) {
                 if (dev->share_tap_until_us != 0) {
@@ -3831,6 +3892,7 @@ void bt_driver_poll_step(void) {
                         break;
                     }
 
+                    if (bt_address_ignored(address)) continue;
                     BtDevice* dev = bt_dev_acquire(address);
                     if (!dev) break;
                     dev->last_ev_type = ev_type;
@@ -3902,7 +3964,7 @@ typedef struct {
     uint32_t vendor, first;     // first product
     uint8_t count;
     uint16_t products[8];       // registered in this order, one entry for each controller
-    const char *pending, *blocked, *proven; // files of the crash guard
+    const char *pending, *retry, *blocked, *proven; // files of the crash guard
 } Brand;
 
 static const Brand s_brands[BRAND_COUNT + 1] = {
@@ -3910,17 +3972,17 @@ static const Brand s_brands[BRAND_COUNT + 1] = {
     // 2006 and 2007 = Joy-Con, 2009 = Switch Pro
     { .name = "Nintendo", .vendor = SWITCH_PRO_VID, .first = SWITCH_JOYCON_L_PID, .count = 4,
       .products = { SWITCH_PRO_PID, SWITCH_JOYCON_L_PID, SWITCH_JOYCON_R_PID, SWITCH_PRO_PID, SWITCH_JOYCON_L_PID, SWITCH_JOYCON_R_PID, SWITCH_PRO_PID, SWITCH_PRO_PID },
-      .pending = "/data/onefamily/bt_nintendo.pending", .blocked = "/data/onefamily/bt_nintendo.blocked", .proven = "/data/onefamily/bt_nintendo.ok" },
+      .pending = "/data/onefamily/bt_nintendo.pending", .retry = "/data/onefamily/bt_nintendo.retry", .blocked = "/data/onefamily/bt_nintendo.blocked", .proven = "/data/onefamily/bt_nintendo.ok" },
     // From the first Bluetooth firmware (02E0) to the later one (02FD)
     { .name = "Xbox One", .vendor = XBOX_VID, .first = XBOXONE_PID_S_BT, .count = XBOXONE_PID_S_BT_NEW - XBOXONE_PID_S_BT + 1,
       .products = { XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT, XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT, XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT, XBOXONE_PID_S_BT_NEW, XBOXONE_PID_S_BT },
-      .pending = "/data/onefamily/bt_xbox.pending", .blocked = "/data/onefamily/bt_xbox.blocked", .proven = "/data/onefamily/bt_xbox.ok" },
+      .pending = "/data/onefamily/bt_xbox.pending", .retry = "/data/onefamily/bt_xbox.retry", .blocked = "/data/onefamily/bt_xbox.blocked", .proven = "/data/onefamily/bt_xbox.ok" },
     // From the Xbox Series (0B13) to the Elite 2 (0B22), with the Xbox One S (0B20) between them
     { .name = "Xbox Series", .vendor = XBOX_VID, .first = XBOXONE_PID_SERIES_BT, .count = XBOXONE_PID_ELITE2_LE - XBOXONE_PID_SERIES_BT + 1,
       .products = { XBOXONE_PID_SERIES_BT, XBOXONE_PID_2021, XBOXONE_PID_ELITE2_LE, XBOXONE_PID_SERIES_BT, XBOXONE_PID_SERIES_BT, XBOXONE_PID_2021, XBOXONE_PID_ELITE2_LE, XBOXONE_PID_SERIES_BT },
-      .pending = "/data/onefamily/bt_xbox_le.pending", .blocked = "/data/onefamily/bt_xbox_le.blocked", .proven = "/data/onefamily/bt_xbox_le.ok" },
+      .pending = "/data/onefamily/bt_xbox_le.pending", .retry = "/data/onefamily/bt_xbox_le.retry", .blocked = "/data/onefamily/bt_xbox_le.blocked", .proven = "/data/onefamily/bt_xbox_le.ok" },
     // BRAND_BOTH: the products are the ones of the others
-    { .name = "Nintendo and Xbox", .pending = "/data/onefamily/bt_both.pending", .blocked = "/data/onefamily/bt_both.blocked", .proven = "/data/onefamily/bt_both.ok" },
+    { .name = "Nintendo and Xbox", .pending = "/data/onefamily/bt_both.pending", .retry = "/data/onefamily/bt_both.retry", .blocked = "/data/onefamily/bt_both.blocked", .proven = "/data/onefamily/bt_both.ok" },
 };
 static int s_more_registered[BRAND_COUNT]; // products of each brand that the driver knows
 
@@ -4472,7 +4534,8 @@ static void more_unregister(void) {
 
 // Crash guard, one for each brand. The file is there for 30 s after the change of the kernel and after each new connection,
 // until a controller of that brand has worked for 30 s with this version. If it is still there at the start, the console
-// stopped: the brand stays off until the setting is changed, or OneFamily is updated.
+// stopped, or somebody turned it off in those seconds: the brand is tried once more. The second time it stays off until the
+// setting is changed, or OneFamily is updated. Only a controller that worked makes the first time forgotten.
 #define MORE_GUARD_US     30000000ULL
 
 static bool more_guard_arm(uint64_t address) {
@@ -4485,6 +4548,11 @@ static bool more_guard_arm(uint64_t address) {
     s_more_guard_us = daemon_sys_time_us();
     s_more_guard_address = address;
     return true;
+}
+
+static void brand_forget_crash(int brand) {
+    daemon_sys_unlink(s_brands[brand].blocked);
+    daemon_sys_unlink(s_brands[brand].retry);
 }
 
 static void more_guard_end(void) {
@@ -4510,13 +4578,13 @@ static void more_start(void) {
     for (int i = 1; i <= BRAND_BOTH; ++i) {
         const Brand *brand = &s_brands[i];
         if (!s_checked && ext_marker_exists(brand->pending)) {
-            write_marker(brand->blocked, tag);
+            bool twice = stopped_again(brand->retry, brand->blocked);
             daemon_sys_unlink(brand->pending);
-            daemon_log(LOG_LEVEL_WARN, "More Bluetooth: OneFamily or the console stopped with %s, it stays off", brand->name);
-            if (i == wanted) daemon_notify("OneFamily: %s by Bluetooth is off after a crash", brand->name);
+            daemon_log(LOG_LEVEL_WARN, "More Bluetooth: OneFamily or the console stopped with %s, %s", brand->name, twice ? "it stays off" : "one more try");
+            if (twice && i == wanted) daemon_notify("OneFamily: %s by Bluetooth is off after a crash", brand->name);
         }
         // All of them together stay off until the user chooses that again: with one brand it did not stop
-        if (i != wanted && i != BRAND_BOTH && ext_marker_exists(brand->blocked)) daemon_sys_unlink(brand->blocked);
+        if (i != wanted && i != BRAND_BOTH) brand_forget_crash(i);
     }
     s_both_blocked = marker_is(s_brands[BRAND_BOTH].blocked, tag);
     s_checked = true;
@@ -4578,6 +4646,7 @@ static void more_stop(void) {
 #define EDGE_PLACES  5
 #define EDGE_ENTRIES 2 // two of them at the same time
 #define EDGE_PENDING_FILE "/data/onefamily/bt_edge.pending"
+#define EDGE_RETRY_FILE   "/data/onefamily/bt_edge.retry"
 #define EDGE_BLOCKED_FILE "/data/onefamily/bt_edge.blocked"
 #define EDGE_PROVEN_FILE  "/data/onefamily/bt_edge.ok"
 
@@ -4714,7 +4783,10 @@ static void edge_guard_connect(uint64_t address) {
 static void edge_guard_poll(uint64_t now_us) {
     if (!s_edge_guard_us || now_us - s_edge_guard_us < MORE_GUARD_US) return;
     const BtDevice *dev = bt_dev_find(s_edge_guard_address);
-    if (dev && dev->connected && dev->pid == SONY_DUALSENSE_EDGE_PID) write_marker(EDGE_PROVEN_FILE, search_tag(s_current_fw_bcd));
+    if (dev && dev->connected && dev->pid == SONY_DUALSENSE_EDGE_PID) {
+        write_marker(EDGE_PROVEN_FILE, search_tag(s_current_fw_bcd));
+        daemon_sys_unlink(EDGE_RETRY_FILE);
+    }
     edge_guard_end();
 }
 
@@ -4724,14 +4796,15 @@ static void edge_start(void) {
     s_edge_setting = g_daemon_config.dualsense_edge;
     s_edge_state = MORE_OFF;
     if (!s_checked && ext_marker_exists(EDGE_PENDING_FILE)) {
-        write_marker(EDGE_BLOCKED_FILE, tag);
+        bool twice = stopped_again(EDGE_RETRY_FILE, EDGE_BLOCKED_FILE);
         daemon_sys_unlink(EDGE_PENDING_FILE);
-        daemon_log(LOG_LEVEL_WARN, "DualSense Edge: OneFamily or the console stopped with it, it stays off");
-        if (s_edge_setting) daemon_notify("OneFamily: DualSense Edge is off after a crash");
+        daemon_log(LOG_LEVEL_WARN, "DualSense Edge: OneFamily or the console stopped with it, %s", twice ? "it stays off" : "one more try");
+        if (twice && s_edge_setting) daemon_notify("OneFamily: DualSense Edge is off after a crash");
     }
     s_checked = true;
     if (!s_edge_setting) {
-        if (ext_marker_exists(EDGE_BLOCKED_FILE)) daemon_sys_unlink(EDGE_BLOCKED_FILE);
+        daemon_sys_unlink(EDGE_BLOCKED_FILE);
+        daemon_sys_unlink(EDGE_RETRY_FILE);
         return;
     }
     if (marker_is(EDGE_BLOCKED_FILE, tag)) {
@@ -4780,10 +4853,19 @@ static void more_poll(uint64_t now_us) {
     edge_guard_poll(now_us);
     if (s_more_guard_us && now_us - s_more_guard_us >= MORE_GUARD_US) {
         const BtDevice *dev = bt_dev_find(s_more_guard_address);
-        if (dev && dev->kind != KIND_DUALSENSE && dev->connected) write_marker(s_brands[s_more_brand].proven, search_tag(s_current_fw_bcd));
+        if (dev && dev->kind != KIND_DUALSENSE && dev->connected) {
+            write_marker(s_brands[s_more_brand].proven, search_tag(s_current_fw_bcd));
+            daemon_sys_unlink(s_brands[s_more_brand].retry);
+        }
         more_guard_end();
     }
-    for (int i = 0; i < BT_MAX_DEVICES; ++i) switch_setup(&s_devices[i], now_us);
+    for (int i = 0; i < BT_MAX_DEVICES; ++i) {
+        BtDevice *dev = &s_devices[i];
+        switch_setup(dev, now_us);
+        if (!dev->stop_again_us || now_us < dev->stop_again_us) continue;
+        if (dev->kind == KIND_XBOX) xbox_send_rumble(dev, 0, 0);
+        else switch_send_rumble(dev, 0, 0);
+    }
 }
 
 // -------------------------------------------------------------
@@ -4791,7 +4873,7 @@ static void more_poll(uint64_t now_us) {
 // -------------------------------------------------------------
 
 static int bt_driver_start(void) {
-    daemon_log(LOG_LEVEL_INFO, "Initializing DualSense Bluetooth Subsystem (up to %d controllers)...", BT_MAX_DEVICES);
+    daemon_log(LOG_LEVEL_INFO, "Initializing DualSense Bluetooth Subsystem (up to %d controllers)...", BT_DUALSENSE_ENTRIES);
     bt_devices_reset();
 
     // 1. Verify firmware version (sceKernelGetSystemSwVersion)
@@ -4913,7 +4995,7 @@ static int bt_driver_start(void) {
     edge_start();
 
     // Remaining DualSense entries come after the Edge one, so a full table can never lock the Edge out.
-    while (s_bt_reg_count > 0 && s_bt_reg_count < BT_MAX_DEVICES) {
+    while (s_bt_reg_count > 0 && s_bt_reg_count < BT_DUALSENSE_ENTRIES) {
         if (bt_register_pair(SONY_VID, SONY_DUALSENSE_PID, "dualsense (extra slot)") != 0) break;
         ++s_bt_reg_count;
     }
@@ -4957,6 +5039,8 @@ void bt_driver_shutdown(void) {
     reconnect_fix_restore();
     pairing_test_restore();
     dualsense_audio_shutdown();
+    link_capacity_poll(~0ULL >> 1);
+    s_raised_address = 0;
     if (!s_bt_running && s_bt_fd < 0 && !s_bt_registered) {
         search_guard_cancel();
         return;
@@ -5406,12 +5490,27 @@ static int set_link_capacity(BtDevice *dev, uint32_t target) {
 #define SPK_ERR_RAISE   0xCA000000U // | capacity error
 #define SPK_ERR_RESTORE 0xCB000000U
 
+// Input reports are checked against the same limit, so it must not stay up: again until it works or the link is gone
+static void link_capacity_poll(uint64_t now_us) {
+    if (!s_raised_address || now_us < s_raised_next_us) return;
+    BtDevice *dev = bt_dev_find(s_raised_address);
+    int rc = dev && dev->connected ? set_link_capacity(dev, BT_REPORT_CAPACITY) : 0;
+    s_raised_next_us = now_us + 100000ULL;
+    if (rc != 0) return;
+    daemon_log(LOG_LEVEL_INFO, "DualSense BT (0x%llX): report limit %s", (unsigned long long)s_raised_address, dev && dev->connected ? "restored" : "gone with the connection");
+    s_raised_address = 0;
+}
+
 static uint32_t speaker_send(BtDevice *dev, uint8_t *out, uint32_t size) {
     if (size <= BT_REPORT_CAPACITY) return (uint32_t)bt_send_output(dev, out, size);
     int cap_rc = set_link_capacity(dev, SPK_REPORT_SIZE);
     if (cap_rc != 0) return SPK_ERR_RAISE | ((uint32_t)cap_rc & 0xFFFFFFU);
     uint32_t rc = (uint32_t)bt_send_output(dev, out, size);
     cap_rc = set_link_capacity(dev, BT_REPORT_CAPACITY);
+    if (cap_rc != 0) {
+        s_raised_address = dev->address;
+        s_raised_next_us = 0;
+    }
     return cap_rc == 0 ? rc : SPK_ERR_RESTORE | ((uint32_t)cap_rc & 0xFFFFFFU);
 }
 
@@ -7005,22 +7104,22 @@ void bt_driver_refresh_settings(void) {
             s_more_setting = g_daemon_config.more_bluetooth; // only with or without commands
         } else {
             more_stop();
-            if (s_more_brand && s_more_brand != BRAND_BOTH) daemon_sys_unlink(s_brands[s_more_brand].blocked);
-            if (brand_of_setting() == BRAND_BOTH) daemon_sys_unlink(s_brands[BRAND_BOTH].blocked);
+            if (s_more_brand && s_more_brand != BRAND_BOTH) brand_forget_crash(s_more_brand);
+            if (brand_of_setting() == BRAND_BOTH) brand_forget_crash(BRAND_BOTH);
             more_start();
         }
     }
     if (s_bt_running && s_bt_fd >= 0 && g_daemon_config.dualsense_edge != s_edge_setting) {
         edge_stop();
         daemon_sys_unlink(EDGE_BLOCKED_FILE);
+        daemon_sys_unlink(EDGE_RETRY_FILE);
         edge_start();
     }
-    uint8_t default_color[3] = { 0, 112, 209 };
     for (int i = 0; i < BT_MAX_DEVICES; ++i) {
         if (s_devices[i].connected) {
             // A vibration that is on continues with the new strength, for example the one of "Try" in the Companion App
             bool on = s_devices[i].kind == KIND_DUALSENSE && g_daemon_config.enable_rumble;
-            bt_send_rumble_dev(&s_devices[i], on ? s_devices[i].last_motor_large : 0, on ? s_devices[i].last_motor_small : 0, default_color);
+            bt_send_rumble_dev(&s_devices[i], on ? s_devices[i].last_motor_large : 0, on ? s_devices[i].last_motor_small : 0, s_devices[i].last_color);
         }
     }
 }
