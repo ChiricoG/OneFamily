@@ -176,7 +176,7 @@ On the same page:
   <img src="assets/screenshots/16_dualsense_edge.jpg" width="75%" alt="DualSense Edge turned on in the Settings page"/>
 </p>
 
-From here it works like a [DualSense](#dualsense), also next to one. The two back buttons and the two Fn buttons can do what you want: see [Extra Buttons](#extra-buttons).
+From here it works like a [DualSense](#dualsense), also next to one. It was confirmed on firmware 13.02, with the Fn buttons ([#91](https://github.com/ChiricoG/OneFamily/issues/91)). The two back buttons and the two Fn buttons can do what you want: see [Extra Buttons](#extra-buttons).
 
 **If it does not work,** open **Diagnostics** and look at **DualSense**. If your PS4 does not have what the Edge needs, nothing is changed. If the PS4 stopped, the setting stays off: turn it off and on to try again.
 
@@ -382,8 +382,8 @@ The other buttons stay as they are: with Cross on the Share button, the Cross bu
 | **Xbox Series X\|S, Xbox One, Elite 2** | Bluetooth | Yes | — | **New.** Firmware 9.00 and later. [Guide](#xbox-controllers-by-bluetooth) |
 | **Xbox One S with its first software** | Bluetooth | Yes, from 9.00 | — | **New.** Also controllers that connect as one. [Guide](#xbox-controllers-by-bluetooth) |
 | **Xbox 360** | USB | Yes | — | Wired, and the wireless receiver (up to four controllers, **New**) |
-| **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later. Below 9.00: **New**, confirmed on 5.05 in Safe Mode. [Guide](#dualsense) |
-| **DualSense Edge** | Bluetooth | Extended mode | Extended mode | **New.** [Guide](#dualsense-edge) |
+| **DualSense** | Bluetooth | Extended mode | Extended mode | Firmware 9.00 and later. Below 9.00: **New**, confirmed on 5.05. [Guide](#dualsense) |
+| **DualSense Edge** | Bluetooth | Extended mode | Extended mode | **New**, confirmed on 13.02. [Guide](#dualsense-edge) |
 | **DualShock 3** | USB | Yes | — | |
 | **Third-party PS4 controllers** | USB | Yes | Yes | Hori, Nacon, Razer, Brook, Qanba and others |
 | **Switch Pro Controller** | USB | Yes | Yes | Third-party ones too, some without vibration or motion. Capture clicks the touchpad |
@@ -412,7 +412,7 @@ By USB everything works the same on every supported firmware. Bluetooth depends 
 | :--- | :--- | :--- | :--- |
 | 9.00, 10.01, 11.00, 12.50, 13.02, 13.04, 13.50, 13.52 | All functions (Extended mode) | Yes (New) | Buttons and sticks, then motion and vibration if the PS4 allows it (New) |
 | Other versions from 9.00 to 14.02 | All functions (New). If they do not work on your PS4, [Safe Mode](#dualsense-stays-in-safe-mode-even-when-extended-is-saved): buttons, sticks, triggers and touchpad click | The same | The same |
-| 5.05 to 8.52 | Only if OneFamily finds what it needs: Extended mode or Safe Mode (New). Safe Mode is confirmed on 5.05. [Read this first](#dualsense-by-bluetooth-below-firmware-900) | No, use a cable | Only where the DualSense works too: no motion and no vibration (New) |
+| 5.05 to 8.52 | Only if OneFamily finds what it needs: Extended mode or Safe Mode (New). Both are confirmed on 5.05. [Read this first](#dualsense-by-bluetooth-below-firmware-900) | No, use a cable | Only where the DualSense works too: no motion and no vibration (New) |
 
 OneFamily changes the Bluetooth of the PS4 only if it finds everything it needs in the system, otherwise nothing is changed. The **Diagnostics** page of the Companion App tells what works on your PS4.
 
@@ -508,7 +508,7 @@ If it stays in Safe Mode on firmware 9.00 or later, please open an issue with th
 - **Found:** pair the DualSense in the PS4 Bluetooth settings. Buttons, sticks and triggers should work. If OneFamily also recognises the code that allows larger messages, it tries Extended mode, with vibration and motion sensors. Otherwise the controller stays in Safe Mode.
 - **Not found:** nothing is changed, and the DualSense cannot be used. Other controllers work by USB. The Diagnostics page of the Companion App says it.
 
-**On 5.05** two DualSense worked at the same time on a PS4 Pro, in Safe Mode ([#161](https://github.com/ChiricoG/OneFamily/issues/161)). Extended mode can start there since v1.4.0-beta7, and nobody has tried it yet.
+**On 5.05** four DualSense worked at the same time on a PS4 Pro, in Extended mode ([#161](https://github.com/ChiricoG/OneFamily/issues/161)). This needs v1.4.0-beta7 or newer.
 
 **No buttons right after pairing?** Hold **PS** for 10 seconds until the light turns off, then press **PS** once. On 5.05 this is needed only the first time.
 
@@ -629,9 +629,9 @@ Donations are optional and go to the maintainer, [ChiricoG](https://github.com/C
 - **[MaCHeaMaRoBi](https://github.com/MaCHeaMaRoBi)**: DualSense speaker audio, the analysis of the pairing problem and of Bluetooth Low Energy on firmware 9.00, and many console tests.
 - **[ezecernadas](https://github.com/ezecernadas)**: found where the pairing problem happens in the kernel, and wrote the pairing of a DualSense by cable.
 - **[GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK)** (MIT): used by the game audio plugin.
-- **[ItsJokerZz](https://github.com/ItsJokerZz)**: cause and first fix of the freeze under nexHEN.
+- **[ItsJokerZz](https://github.com/ItsJokerZz)**: cause and first fix of the freeze under nexHEN, and of the DualShock 4 that stopped next to a DualSense.
 - **[IceBorz](https://github.com/IceBorz)** and **[olvlid007](https://github.com/olvlid007)**: many console tests of the DualSense connection.
-- **[ilkekaratas](https://github.com/ilkekaratas)**: analysis of the DualSense search on firmware 5.05.
+- **[ilkekaratas](https://github.com/ilkekaratas)**: analysis of the DualSense search on firmware 5.05, and its tests with four controllers.
 - **[z330](https://github.com/z330)** (AnyzBluetooth): results of the DualSense in Extended mode on a console with firmware 10.01.
 - **AnyPad-PS4** (Vld439 / elmonomalvad0): basis of the generic HID support.
 - **[Lucide](https://lucide.dev)**: icons of the Companion App.

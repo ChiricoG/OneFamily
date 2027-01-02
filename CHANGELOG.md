@@ -6,9 +6,9 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [v1.4.0-beta8] - Pre-release (2027-01-02)
 
-> The DualSense turns off when its user logs out, and a DualShock 4 should keep working next to it.
+> The DualSense turns off when its user logs out, and a DualShock 4 keeps working next to it.
 >
-> This is a beta. Both were checked with simulated users and controllers only.
+> This is a beta. Turning off was checked with simulated users and controllers only. The correction for the DualShock 4 was tested on a console with firmware 11.00 by its author, in their own build.
 
 ### Added
 - **Log Out of PS4 with a DualSense ([#166](https://github.com/ChiricoG/OneFamily/issues/166))**: When a user logs out, the DualSense of that user turns off and its virtual controller is released, as with a DualShock 4. Before, it stayed on and its place stayed taken. Requested by @ezecernadas.
@@ -17,7 +17,13 @@ All notable changes to the OneFamily project are documented in this file.
   - USB controllers and the other Bluetooth brands do not change. Checked with simulated controllers, not on a console yet.
 
 ### Fixed
-- **DualShock 4 That Stops When a DualSense Joins ([#157](https://github.com/ChiricoG/OneFamily/issues/157))**: The correction of v1.3.2 and v1.4.0-beta2 did not work on every PS4. OneFamily asked who is logged in right after it had started the user service, and got no answer, so it did not see the DualShock 4. It now starts the service earlier, asks again, and writes the result in the log. To be confirmed on a console.
+- **DualShock 4 That Stops When a DualSense Joins or Leaves ([#157](https://github.com/ChiricoG/OneFamily/issues/157))**: The correction of v1.3.2 and v1.4.0-beta2 did not work on every PS4. In Auto and Secondary mode OneFamily no longer uses `scePadSetConnection`, which can silence the other controllers, and no mode uses it to disconnect. The PS4 already asks who uses the controller without it. Cause and solution by @ItsJokerZz, tested on FW 11.00. The same call was behind [#152](https://github.com/ChiricoG/OneFamily/issues/152) (found by @pedrond654) and a report in [#76](https://github.com/ChiricoG/OneFamily/issues/76).
+  - Not tested yet: a PS4 where the new controller is the only one.
+
+### Confirmed
+- **Extended Mode on FW 5.05 ([#161](https://github.com/ChiricoG/OneFamily/issues/161))**: @ilkekaratas used four DualSense at the same time for 40 minutes, with vibration, adaptive triggers and battery level.
+- **DualSense Edge by Bluetooth ([#91](https://github.com/ChiricoG/OneFamily/issues/91))**: @kiuiVibes confirmed it on FW 13.02, with the Fn buttons.
+- **X-Arcade Tankstick ([#163](https://github.com/ChiricoG/OneFamily/issues/163))**: @kokosgate999-ship-it confirmed both players in XInput and in DirectInput mode.
 
 ## [v1.4.0-beta7] - Pre-release (2027-01-01)
 
