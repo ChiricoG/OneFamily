@@ -168,9 +168,11 @@ On the same page:
 
 **New.** The PS4 accepts only the normal DualSense, so this model has its own switch.
 
-1. In the Companion App set **Settings > DualSense Edge** to **On**.
+1. In the Companion App open **Controllers > Connect by Bluetooth** and choose **DualSense Edge**. This turns the switch on.
 2. With the controller off, hold **Create** and **PS** until the light blinks quickly.
 3. On the PS4 open **Settings > Devices > Bluetooth Devices** and choose it.
+
+The app follows these steps and says when the buttons arrive.
 
 <p align="center">
   <img src="assets/screenshots/16_dualsense_edge.jpg" width="75%" alt="DualSense Edge turned on in the Settings page"/>
@@ -187,7 +189,7 @@ From here it works like a [DualSense](#dualsense), also next to one. It was conf
 **The first time**
 1. Save and close your game. If the controller was never updated, update it once with the **Xbox Accessories** app on a PC.
 2. Turn the controller on and hold the small button at the top until the Xbox logo blinks fast.
-3. In the Companion App open **Controllers > Connect by Bluetooth** and press **Cross** to search. It lasts up to 30 seconds.
+3. In the Companion App open **Controllers > Connect by Bluetooth**, choose **Xbox** and press **Cross** to search. It lasts up to 30 seconds.
 4. When your controller appears, press **Cross** to connect it, then press a button on it.
 
 | Search | Connected |
@@ -198,11 +200,11 @@ From here it works like a [DualSense](#dualsense), also next to one. It was conf
 
 **Good to know**
 - Buttons, sticks, triggers and vibration work, and the Share button [can do what you want](#extra-buttons). The battery level is not shown.
-- The app sets **More Bluetooth Controllers** to **Xbox Series**. A DualSense keeps working next to it, a Switch controller by Bluetooth does not: one brand at a time.
+- A DualSense keeps working next to it. For Switch controllers see [Switch and Xbox at the Same Time](#switch-and-xbox-at-the-same-time).
 - To use the controller with an Xbox or a PC again, pair it there.
 - Phones and other devices nearby are only counted. Their names and addresses are not shown and not saved.
 
-**Older Xbox One S:** with its first software it uses another kind of Bluetooth. Set **Settings > More Bluetooth Controllers** to **Xbox One**, then connect it on the PS4 in **Settings > Devices > Bluetooth Devices**. The same goes for controllers that connect as one (some 8BitDo, GuliKit and GameSir models).
+**Older Xbox One S:** with its first software it uses another kind of Bluetooth. In **Controllers > Connect by Bluetooth** choose **Older Xbox One S**, then follow the steps to pair it in the PS4 settings. The same goes for controllers that connect as one (some 8BitDo, GuliKit and GameSir models).
 
 **If it does not work,** the app says what to do. If the PS4 stopped, turn **More Bluetooth Controllers** off and on to try again.
 
@@ -210,7 +212,7 @@ From here it works like a [DualSense](#dualsense), also next to one. It was conf
 
 **New.** For the Switch Pro Controller and Joy-Con.
 
-1. In the Companion App set **Settings > More Bluetooth Controllers** to **Nintendo**.
+1. In the Companion App open **Controllers > Connect by Bluetooth** and choose **Switch Pro and Joy-Con**. Wait for **The PS4 accepts this controller now**.
 2. Hold the sync button until the lights move: on the Switch Pro next to the USB port, on a Joy-Con between **SL** and **SR**.
 3. On the PS4 open **Settings > Devices > Bluetooth Devices**, choose the controller and press a button.
 
@@ -229,10 +231,25 @@ To change it, turn the Joy-Con off with its small round button and on again, the
 
 **Good to know**
 - Motion sensors and vibration work if your PS4 lets them through. Otherwise OneFamily goes back to buttons and sticks.
-- A DualSense keeps working next to them, an Xbox controller by Bluetooth does not: one brand at a time.
+- A DualSense keeps working next to them. For Xbox controllers see [Switch and Xbox at the Same Time](#switch-and-xbox-at-the-same-time).
 - To use the controller with a Nintendo Switch again, pair it there.
 
-**If it does not work:** if a controller stops answering, choose **Nintendo, Simple** (buttons and sticks only). If the PS4 stopped, turn **More Bluetooth Controllers** off and on to try again. **Diagnostics** says if this PS4 has what is needed.
+**If it does not work:** if a controller stops answering, set **Settings > More Bluetooth Controllers** to **Nintendo, Simple** (buttons and sticks only). If the PS4 stopped, turn **More Bluetooth Controllers** off and on to try again. **Diagnostics** says if this PS4 has what is needed.
+
+### Switch and Xbox at the Same Time
+
+**New, on firmware 9.00 or later. It was not tried on a console yet.** A DualSense, Switch and Xbox controllers can be connected by Bluetooth together.
+
+1. Connect the first brand as above.
+2. Save and close your game, open **Controllers > Connect by Bluetooth** again and choose a controller of the other brand.
+3. The card at the bottom right says what happens:
+
+| The card says | Meaning |
+| :---: | :--- |
+| **Together with…** | Both brands stay on |
+| **It replaces…** | This PS4 accepts one of them at a time. The other works again when you choose it here, without pairing it again |
+
+With only one brand nothing changes. OneFamily adds the second one only if the code of your PS4 is exactly what it expects. If the PS4 stops, turn it on again: this function stays off, and one brand at a time still works. To try it again, set **Settings > More Bluetooth Controllers** to another value, then to **Nintendo and Xbox**.
 
 ### Original DualShock 4
 

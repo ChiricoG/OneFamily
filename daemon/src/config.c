@@ -279,7 +279,7 @@ void daemon_config_load(DaemonConfig *cfg) {
                 cfg->dualsense_edge = parse_int(val, 0) ? 1 : 0;
             } else if (str_case_eq(key, "more_bluetooth")) {
                 int more = parse_int(val, 0);
-                cfg->more_bluetooth = (more >= 1 && more <= 4) ? more : 0;
+                cfg->more_bluetooth = (more >= 1 && more <= 5) ? more : 0;
             } else if (str_case_eq(key, "dualsense_usb_pair")) {
                 cfg->dualsense_usb_pair = parse_int(val, 1) ? 1 : 0;
             }

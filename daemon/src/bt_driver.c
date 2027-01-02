@@ -67,8 +67,11 @@ static int s_edge_state = MORE_OFF; // DualSense Edge, the same values
 #define BRAND_NINTENDO  1
 #define BRAND_XBOX      2
 #define BRAND_XBOX_LE   3 // Bluetooth Low Energy: Xbox Series, and Xbox One with newer software
+#define BRAND_BOTH      4 // all of them at the same time
 static int s_more_brand = 0;     // BRAND_* that was turned on last, 0 = none
 static int s_more_setting = 0;   // the setting that was applied last
+static int s_both_possible = -1; // this kernel can accept all the brands at the same time: 1 = yes, 0 = no, -1 = not known
+static bool s_both_blocked = false; // the console stopped with all of them
 
 // DualSense IMU Calibration & 3D Motion Orientation State
 typedef struct {
@@ -1054,7 +1057,8 @@ void bt_driver_kernel_places(uint32_t *context, uint32_t *lock) {
 
 int bt_driver_low_energy_state(void) {
     if (!s_bt_running || s_bt_fd < 0) return -1;
-    if (s_more_setting != 4 || g_daemon_config.more_bluetooth != 4) return -1; // see brand_of_setting()
+    int setting = g_daemon_config.more_bluetooth; // see brand_of_setting()
+    if (s_more_setting != setting || (setting != 4 && setting != 5)) return -1;
     return s_more_state;
 }
 
@@ -2376,6 +2380,8 @@ void bt_driver_app_state(AppLinkBluetooth *state) {
     state->bluetooth = s_bt_fd >= 0;
     state->search = s_search_state;
     state->more = s_more_state;
+    state->more_setting = s_more_setting;
+    state->both = s_current_fw_bcd < 0x0900 || s_both_blocked ? 0 : s_both_possible;
     state->edge = s_edge_state;
     state->pairing_fix = s_refresh.active ? 1 : !pairing_fix_firmware() ? 0 : !g_daemon_config.dualsense_pairing_fix ? 2 :
                          s_refresh.blocked ? 5 : s_refresh.skip ? 3 : s_refresh.tried ? 4 : 1;
@@ -2708,19 +2714,22 @@ static bool xbox_format(const uint8_t *report, size_t length) {
     return (report[0] == 0x01 && (length == 16 || length == 17 || length == 78)) || ((report[0] == 0x02 || report[0] == 0x04) && length >= 2);
 }
 
+static bool brand_is_on(int brand) {
+    return s_more_state == MORE_ON && (s_more_brand == brand || s_more_brand == BRAND_BOTH);
+}
+
 // Whose controller is it? Decided once for each connection: by the kernel, or by the first report if the controller was
 // already connected when OneFamily started. The simple report of the DualSense has 10 or 78 bytes.
 static uint8_t bt_report_kind(const BtDevice *dev, const uint8_t *report, size_t length) {
     if (dev->reports_seen > 0) return dev->kind;
-    int brand = s_more_state == MORE_ON ? s_more_brand : 0;
     // One that is still connected after the setting was changed is ignored
-    if (dev->link_vid == SWITCH_PRO_VID) return brand == BRAND_NINTENDO ? KIND_NINTENDO : KIND_IGNORED;
-    if (is_low_energy(dev)) return brand == BRAND_XBOX_LE ? KIND_XBOX : KIND_IGNORED; // nothing else is accepted that way
-    if (dev->link_vid == XBOX_VID) return brand == BRAND_XBOX ? KIND_XBOX : KIND_IGNORED;
-    if (!brand || dev->link_vid == SONY_VID) return KIND_DUALSENSE;
+    if (dev->link_vid == SWITCH_PRO_VID) return brand_is_on(BRAND_NINTENDO) ? KIND_NINTENDO : KIND_IGNORED;
+    if (is_low_energy(dev)) return brand_is_on(BRAND_XBOX_LE) ? KIND_XBOX : KIND_IGNORED; // nothing else is accepted that way
+    if (dev->link_vid == XBOX_VID) return brand_is_on(BRAND_XBOX) ? KIND_XBOX : KIND_IGNORED;
+    if (s_more_state != MORE_ON || dev->link_vid == SONY_VID) return KIND_DUALSENSE;
     if (dev->kind != KIND_DUALSENSE) return dev->kind;
-    if (brand == BRAND_NINTENDO && switch_format(report, length)) return KIND_NINTENDO;
-    if (brand == BRAND_XBOX && length != 78 && xbox_format(report, length)) return KIND_XBOX;
+    if (brand_is_on(BRAND_NINTENDO) && switch_format(report, length)) return KIND_NINTENDO;
+    if (brand_is_on(BRAND_XBOX) && length != 78 && xbox_format(report, length)) return KIND_XBOX;
     return KIND_DUALSENSE;
 }
 
@@ -3876,8 +3885,8 @@ void bt_driver_poll_step(void) {
 // Guillemot 06F8, with two products in a row:
 //     cmp vid, 0x06F8 / jne refuse / add pid, 0x1FAF / cmp pid(16 bits), 2 / jb accept
 // Confirmed on a console with FW 9.00 by @MaCHeaMaRoBi. OneFamily writes another vendor, its first product and how many
-// follow it, so one brand at a time is accepted and the DualSense stays where it is. Only the products that are registered
-// with the driver can connect. The place is looked for beside each place of the DualSense, never guessed. Below 9.00
+// follow it, so one brand is accepted and the DualSense stays where it is. For all the brands at the same time see
+// both_edit(). Only the products that are registered with the driver can connect. The place is looked for beside each place of the DualSense, never guessed. Below 9.00
 // nobody has seen it: if it is not the same code, nothing is changed.
 #define SECOND_PLACES    5
 #define SECOND_NEAR      0x30
@@ -3896,7 +3905,7 @@ typedef struct {
     const char *pending, *blocked, *proven; // files of the crash guard
 } Brand;
 
-static const Brand s_brands[BRAND_COUNT] = {
+static const Brand s_brands[BRAND_COUNT + 1] = {
     { .name = "original", .vendor = 0x06F8, .first = 0xE051, .count = 2 },
     // 2006 and 2007 = Joy-Con, 2009 = Switch Pro
     { .name = "Nintendo", .vendor = SWITCH_PRO_VID, .first = SWITCH_JOYCON_L_PID, .count = 4,
@@ -3910,12 +3919,14 @@ static const Brand s_brands[BRAND_COUNT] = {
     { .name = "Xbox Series", .vendor = XBOX_VID, .first = XBOXONE_PID_SERIES_BT, .count = XBOXONE_PID_ELITE2_LE - XBOXONE_PID_SERIES_BT + 1,
       .products = { XBOXONE_PID_SERIES_BT, XBOXONE_PID_2021, XBOXONE_PID_ELITE2_LE, XBOXONE_PID_SERIES_BT, XBOXONE_PID_SERIES_BT, XBOXONE_PID_2021, XBOXONE_PID_ELITE2_LE, XBOXONE_PID_SERIES_BT },
       .pending = "/data/onefamily/bt_xbox_le.pending", .blocked = "/data/onefamily/bt_xbox_le.blocked", .proven = "/data/onefamily/bt_xbox_le.ok" },
+    // BRAND_BOTH: the products are the ones of the others
+    { .name = "Nintendo and Xbox", .pending = "/data/onefamily/bt_both.pending", .blocked = "/data/onefamily/bt_both.blocked", .proven = "/data/onefamily/bt_both.ok" },
 };
-static int s_more_registered = 0;       // products of the brand that the driver knows
+static int s_more_registered[BRAND_COUNT]; // products of each brand that the driver knows
 
 static int brand_of_setting(void) {
     int value = g_daemon_config.more_bluetooth;
-    return value == 4 ? BRAND_XBOX_LE : value == 3 ? BRAND_XBOX : value == 1 || value == 2 ? BRAND_NINTENDO : 0;
+    return value == 5 ? BRAND_BOTH : value == 4 ? BRAND_XBOX_LE : value == 3 ? BRAND_XBOX : value == 1 || value == 2 ? BRAND_NINTENDO : 0;
 }
 
 struct SecondEntry {
@@ -4034,9 +4045,7 @@ static int patch_second_vendor(void* thread, struct SecondArgs* args) {
 static uint32_t find_save_place(const struct SecondRequest *r) {
     enum { AFTER = 0x100, ERROR_TOO_MANY = 0x802F3401, ERROR_MODEL = 0x802F3403 };
     static uint8_t block[4096];
-    static uint32_t s_found = 0;
     uint32_t matches = 0, found = 0, known = 0;
-    if (s_found) return s_found;
     for (uint32_t at = BT_CODE_START; at < BT_CODE_END; at += sizeof(block) - AFTER - 8) {
         uint32_t size = BT_CODE_END - at < sizeof(block) ? BT_CODE_END - at : (uint32_t)sizeof(block);
         if (!bt_driver_kernel_code(at, block, size)) return 0;
@@ -4057,8 +4066,7 @@ static uint32_t find_save_place(const struct SecondRequest *r) {
     bool sure = matches == ALL_PLACES && known == SECOND_PLACES && found;
     daemon_log(sure ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "More Bluetooth: %u places with the second vendor, %u known, keys of Low Energy at 0x%X%s",
                matches, known, found, sure ? "" : ": not as expected");
-    if (sure) s_found = found;
-    return s_found;
+    return sure ? found : 0;
 }
 
 // Low Energy below 9.00: only a check, for the log. Nobody has seen these kernels, so nothing is changed and no command is
@@ -4157,35 +4165,309 @@ static void check_low_energy(void) {
     }
 }
 
-static long more_change_kernel(int brand) {
-    static struct SecondRequest req;
-    static uint32_t s_save_place = 0;
-    memset(&req, 0, sizeof(req));
-    if (s_allow_site_count < SECOND_PLACES) return 2;
-    req.to = (uint32_t)brand;
+static uint32_t s_save_place = 0; // the sixth check, 0 = not known
+
+static bool second_request(struct SecondRequest *req, int brand) {
+    memset(req, 0, sizeof(*req));
+    if (s_allow_site_count < SECOND_PLACES) return false;
+    req->to = (uint32_t)brand;
     for (int i = 0; i < BRAND_COUNT; ++i) {
-        req.entry[i] = (struct SecondEntry){ s_brands[i].vendor, (0x10000U - s_brands[i].first) & 0xFFFFU, s_brands[i].count };
+        req->entry[i] = (struct SecondEntry){ s_brands[i].vendor, (0x10000U - s_brands[i].first) & 0xFFFFU, s_brands[i].count };
     }
-    req.lock_off = s_discovered_lock;
-    req.unlock_off = s_discovered_unlock;
+    req->lock_off = s_discovered_lock;
+    req->unlock_off = s_discovered_unlock;
     // Below 9.00 the places can be anywhere in the code, whose size the search has read
     bool searched = s_current_fw_bcd < 0x0900;
-    req.start = searched ? s_search_start : (uint32_t)AOB_SAFE_SCAN_START;
-    req.end = searched ? s_search_end : (uint32_t)AOB_SAFE_SCAN_END;
+    req->start = searched ? s_search_start : (uint32_t)AOB_SAFE_SCAN_START;
+    req->end = searched ? s_search_end : (uint32_t)AOB_SAFE_SCAN_END;
     // The first of six (FW 13.52) is another check, which saves the keys of Low Energy controllers
-    for (uint32_t i = 0; i < SECOND_PLACES; ++i) req.first[i] = s_allow_sites[s_allow_site_count - SECOND_PLACES + i];
-    if (brand == BRAND_XBOX_LE) {
-        s_save_place = searched ? 0 : find_save_place(&req);
-        if (!s_save_place) return 2;
+    for (uint32_t i = 0; i < SECOND_PLACES; ++i) req->first[i] = s_allow_sites[s_allow_site_count - SECOND_PLACES + i];
+    if (brand == BRAND_XBOX_LE || brand == BRAND_BOTH) {
+        if (searched) return false;
+        if (!s_save_place) s_save_place = find_save_place(req);
+        if (!s_save_place) return false;
     }
     // Known from the first time it was changed: the other brands put it back as it was
-    req.places = s_save_place ? ALL_PLACES : SECOND_PLACES;
-    req.first[SAVE_PLACE] = s_save_place ? s_save_place - 4 : 0;
+    bool sixth = s_save_place && !searched;
+    req->places = sixth ? ALL_PLACES : SECOND_PLACES;
+    req->first[SAVE_PLACE] = sixth ? s_save_place - 4 : 0;
+    return true;
+}
+
+static long more_change_kernel(int brand) {
+    static struct SecondRequest req; // written from Ring 0: its pages must already be resident
+    if (!second_request(&req, brand)) return 2;
     long rc = daemon_syscall(SYS_KEXEC, (long)patch_second_vendor, (long)&req, 0);
     daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "More Bluetooth: second vendor of the kernel (%s) = %ld "
                "(place %u not as expected, 0 = none), at 0x%X 0x%X 0x%X 0x%X 0x%X 0x%X", s_brands[brand].name, rc, req.wrong,
                req.vendor[0], req.vendor[1], req.vendor[2], req.vendor[3], req.vendor[4], req.vendor[SAVE_PLACE]);
     return rc;
+}
+
+// All the brands at the same time. The check of the second vendor and of its two products
+//     cmp vid, 0x06F8 / jne refuse / movzx pid / add pid, 0x1FAF / cmp pid(16 bits), 2 / jb accept (or jae refuse)
+// has room for two vendors, without their products:
+//     cmp vid, Microsoft / je end / cmp vid, Nintendo / nop ... / end: je accept (or jne refuse)
+// The DualSense is checked before it, so for the DualSense nothing changes. The sixth check, only for Low Energy, gets
+// Xbox as before. From the analysis of FW 9.00: the new code is made from the one that is there, and if anything in one
+// of the places is not as above, nothing is changed and one brand at a time can be used.
+#define BOTH_BYTES  64 // the longest one of FW 9.00 has 40
+#define BOTH_BEFORE 8
+
+struct BothEdit {
+    uint32_t offset, size;
+    uint8_t before[BOTH_BYTES], after[BOTH_BYTES];
+};
+
+struct BothRequest {
+    uint32_t lock_off, unlock_off;
+    uint32_t wrong;                     // Output: 1 + place that is not as expected
+    struct BothEdit edit[ALL_PLACES];
+};
+
+struct BothArgs {
+    void* function;
+    struct BothRequest* request;
+};
+
+static struct BothRequest s_both_request; // what was written, to put it back
+
+// Only reads: all six places must still be as they were read
+static int find_both(const uint8_t *base, struct BothRequest *r) {
+    for (uint32_t i = 0; i < ALL_PLACES; ++i) {
+        const struct BothEdit *e = &r->edit[i];
+        r->wrong = i + 1;
+        if (e->size < 8 || e->size > BOTH_BYTES) return 22;
+        for (uint32_t b = 0; b < e->size; ++b) {
+            if (((const volatile uint8_t*)base)[e->offset + b] != e->before[b]) return 3;
+        }
+    }
+    r->wrong = 0;
+    return 0;
+}
+
+static void write_both(uint8_t *base, const struct BothRequest *r) {
+    for (uint32_t i = 0; i < ALL_PLACES; ++i) {
+        const struct BothEdit *e = &r->edit[i];
+        volatile uint8_t *code = base + e->offset;
+        // Another core that arrives here waits on a jump to itself: it never runs half of the old code and half of the new one
+        *(volatile uint16_t*)code = 0xFEEB;
+        __asm__ volatile("mfence" ::: "memory");
+        for (int n = 0; n < 200; ++n) __asm__ volatile("pause");
+        for (uint32_t b = 2; b < e->size; ++b) code[b] = e->after[b];
+        __asm__ volatile("mfence" ::: "memory");
+        *(volatile uint16_t*)code = (uint16_t)(e->after[0] | (e->after[1] << 8));
+    }
+}
+
+static int patch_both(void* thread, struct BothArgs* args) {
+    (void)thread;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xC0000082));
+    uint64_t base = (((uint64_t)high << 32) | low) - 0x1C0;
+    if ((base >> 48) != 0xFFFF || (base & 0x3FFF) || !args || !args->request) return 22;
+    struct BothRequest *r = args->request;
+    int (*lock)(void) = r->lock_off ? (void*)(base + r->lock_off) : NULL;
+    int (*unlock)(int) = r->unlock_off ? (void*)(base + r->unlock_off) : NULL;
+    if (lock) {
+        int rc = lock();
+        if (rc) return rc;
+    }
+    int rc = find_both((const uint8_t*)base, r);
+    if (rc == 0) {
+        uint64_t flags, cr0;
+        __asm__ volatile("pushfq; popq %0; cli; mov %%cr0, %1" : "=r"(flags), "=r"(cr0) :: "memory");
+        uint64_t writable = cr0 & ~(1UL << 16);
+        __asm__ volatile("mov %0, %%cr0" :: "r"(writable) : "memory");
+        write_both((uint8_t*)base, r);
+        __asm__ volatile("mov %0, %%cr0; pushq %1; popfq" :: "r"(cr0), "r"(flags) : "memory", "cc");
+    }
+    if (unlock) unlock(0);
+    return rc;
+}
+
+// Length of a modrm byte with what follows it, 0 = not one that is expected here. Only [register + number] and registers
+static uint32_t modrm_length(const uint8_t *m) {
+    uint32_t mod = m[0] >> 6, sib = (m[0] & 7) == 4 && mod != 3;
+    return mod == 3 ? 1 : mod == 1 ? 2 + sib : mod == 2 ? 5 + sib : 0;
+}
+
+// "code" is the comparison with the second vendor. Makes the new code, in the same space. False = it is not as expected.
+// The instructions that only store a register in the stack are needed later: they go first, and do not change the flags.
+static bool both_edit(const uint8_t *code, uint32_t room, const struct SecondEntry *entry, struct BothEdit *e) {
+    const bool eax = code[0] == 0x3D;
+    if (!eax && (code[0] != 0x81 || (code[1] & 0xF8) != 0xF8)) return false;
+    const uint32_t head = eax ? 1 : 2, reg = eax ? 0 : code[1] & 7;
+    if (code_u32(code + head) != entry->vendor) return false;
+    uint8_t stores[BOTH_BYTES];
+    uint32_t used = 0, at = head + 4;
+    int32_t refuse;
+    if (code[at] == 0x75) { refuse = (int32_t)at + 2 + (int8_t)code[at + 1]; at += 2; }
+    else if (code[at] == 0x0F && code[at + 1] == 0x85) { refuse = (int32_t)at + 6 + (int32_t)code_u32(code + at + 2); at += 6; }
+    else return false;
+    bool loaded = false, added = false; // the register has the product now, and the first product was taken away
+    for (int n = 0; n < 12 && at + 24 <= room && at < BOTH_BYTES - 8; ++n) {
+        const uint8_t *c = code + at;
+        uint32_t word = c[0] == 0x66, rex = (c[word] & 0xF0) == 0x40 ? c[word] : 0, op = word + (rex ? 1 : 0), length;
+        if (!word && !rex && c[0] == 0x05 && reg == 0) {                                        // add eax, number
+            if (!loaded || added || code_u32(c + 1) != entry->product) return false;
+            added = true;
+            at += 5;
+        } else if (!word && !rex && c[0] == 0x81 && c[1] == (0xC0 | reg)) {                      // add
+            if (!loaded || added || code_u32(c + 2) != entry->product) return false;
+            added = true;
+            at += 6;
+        } else if (!word && !(rex & 0x0E) && c[op] == 0x0F && c[op + 1] == 0xB7) {               // movzx
+            length = modrm_length(c + op + 2);
+            if (!length || (c[op + 2] >> 6) == 3 || ((c[op + 2] >> 3) & 7) != reg || loaded) return false;
+            loaded = true;
+            at += op + 2 + length;
+        } else if (!word && !(rex & 0x0E) && c[op] == 0x8D && (c[op + 1] >> 6) == 2) {           // lea: both in one
+            length = modrm_length(c + op + 1);
+            if (((c[op + 1] >> 3) & 7) != reg || loaded || added || code_u32(c + op + length - 3) != entry->product) return false;
+            loaded = added = true;
+            at += op + 1 + length;
+        } else if (c[op] == 0x89 && !(rex & 0x03) && (c[op + 1] & 0xC7) == 0x45) {               // mov [stack], register
+            if (!(rex & 4) && ((c[op + 1] >> 3) & 7) == reg && loaded) return false;
+            length = op + 3;
+            memcpy(stores + used, c, length);
+            used += length;
+            at += length;
+        } else if (word && !rex && c[1] == 0x83 && c[2] == (0xF8 | reg) && c[3] == entry->count) { // cmp, and then the jump
+            const uint8_t *j = c + 4;
+            uint32_t end = at + 4, near = j[0] == 0x0F, kind = near ? j[1] : j[0];
+            if (!added || (near ? (kind & 0xFE) != 0x82 : (kind & 0xFE) != 0x72)) return false;
+            const bool below = !(kind & 1);
+            int32_t next = (int32_t)end + (near ? 6 : 2), to = next + (near ? (int32_t)code_u32(j + 2) : (int8_t)j[1]);
+            const uint8_t *after = code + next;
+            if (below) { // jb accept, and then a jump to where the others are refused
+                int32_t other = after[0] == 0xEB ? next + 2 + (int8_t)after[1] : after[0] == 0xE9 ? next + 5 + (int32_t)code_u32(after + 1) : 0;
+                if (other != refuse || to == refuse) return false;
+            } else if (to != refuse) return false;
+            uint8_t *out = e->after;
+            uint32_t length_new = used + 2 * (head + 4) + 2;
+            if (length_new > end) return false;
+            e->size = end + near + 1;
+            memcpy(e->before, code, e->size);
+            memcpy(out, stores, used);
+            uint32_t o = used;
+            for (int vendor = 0; vendor < 2; ++vendor) {
+                const uint32_t number = vendor ? SWITCH_PRO_VID : XBOX_VID;
+                memcpy(out + o, code, head);
+                memcpy(out + o + head, &number, 4);
+                o += head + 4;
+                if (vendor) break;
+                out[o] = 0x74;
+                out[o + 1] = (uint8_t)(end - (o + 2));
+                o += 2;
+            }
+            memset(out + o, 0x90, end - o);
+            if (near) out[end] = 0x0F;
+            out[end + near] = (uint8_t)((kind & 0xF0) | (below ? 4 : 5)); // je accept, jne refuse
+            return true;
+        } else {
+            return false;
+        }
+    }
+    return false;
+}
+
+// Reads the six places and makes the new code. Nothing is changed. 0 = all of them are as expected
+static long both_plan(struct BothRequest *plan) {
+    static struct SecondRequest req;
+    memset(plan, 0, sizeof(*plan));
+    plan->wrong = ALL_PLACES + 1;
+    if (!second_request(&req, BRAND_BOTH)) return 2;
+    plan->lock_off = req.lock_off;
+    plan->unlock_off = req.unlock_off;
+    for (uint32_t i = 0; i < ALL_PLACES; ++i) {
+        uint8_t code[SECOND_NEAR + BOTH_BYTES + 64];
+        struct BothEdit *e = &plan->edit[i];
+        uint32_t found = 0, at = 0, product = 0, limit = 0, brand = 0;
+        plan->wrong = i + 1;
+        if (!bt_driver_kernel_code(req.first[i], code, sizeof(code))) return 2;
+        for (uint32_t v = 4; v < SECOND_NEAR; ++v) {
+            uint32_t p, l, k = second_vendor_at(code + v, req.entry, &p, &l);
+            if (k == BRAND_COUNT) continue;
+            found++;
+            at = v; product = p; limit = l; brand = k;
+        }
+        if (found != 1) return 2;
+        const uint32_t start = at - (code[at - 1] == 0x3D ? 1 : 2);
+        e->offset = req.first[i] + start;
+        if (i != SAVE_PLACE) {
+            if (!both_edit(code + start, sizeof(code) - start, &req.entry[brand], e)) return 2;
+            continue;
+        }
+        const struct SecondEntry *to = &req.entry[BRAND_XBOX_LE];
+        e->size = at + limit + 1 - start;
+        if (e->size > BOTH_BYTES) return 2;
+        memcpy(e->before, code + start, e->size);
+        memcpy(e->after, code + start, e->size);
+        memcpy(e->after + at - start, &to->vendor, 4);
+        memcpy(e->after + at - start + product, &to->product, 4);
+        e->after[at - start + limit] = to->count;
+    }
+    plan->wrong = 0;
+    return 0;
+}
+
+// The app asks with this if a second brand can be added, or if it takes the place of the first one
+static void both_check(void) {
+    static struct BothRequest plan;
+    if (s_both_possible >= 0 || s_current_fw_bcd < 0x0900) return;
+    long rc = both_plan(&plan);
+    s_both_possible = rc == 0;
+    daemon_log(LOG_LEVEL_INFO, "More Bluetooth: Nintendo and Xbox at the same time: %s (%ld, place %u not as expected, 0 = none)",
+               rc == 0 ? "possible" : "not on this firmware", rc, plan.wrong);
+}
+
+static long both_change_kernel(bool on) {
+    struct BothRequest *r = &s_both_request;
+    if (on) {
+        long rc = more_change_kernel(0); // from a known state, also after a crash
+        if (rc == 0) rc = both_plan(r);
+        if (rc != 0) {
+            daemon_log(LOG_LEVEL_WARN, "More Bluetooth: Nintendo and Xbox cannot be used at the same time here (%ld, place %u)", rc, r->wrong);
+            return rc;
+        }
+    } else {
+        for (uint32_t i = 0; i < ALL_PLACES; ++i) {
+            struct BothEdit *e = &r->edit[i];
+            uint8_t written[BOTH_BYTES];
+            memcpy(written, e->after, BOTH_BYTES);
+            memcpy(e->after, e->before, BOTH_BYTES);
+            memcpy(e->before, written, BOTH_BYTES);
+        }
+    }
+    long rc = daemon_syscall(SYS_KEXEC, (long)patch_both, (long)r, 0);
+    daemon_log(rc == 0 ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "More Bluetooth: Nintendo and Xbox in the kernel (%s) = %ld (place %u not as expected, 0 = none), "
+               "at 0x%X 0x%X 0x%X 0x%X 0x%X 0x%X", on ? "on" : "off", rc, r->wrong,
+               r->edit[0].offset, r->edit[1].offset, r->edit[2].offset, r->edit[3].offset, r->edit[4].offset, r->edit[SAVE_PLACE].offset);
+    return rc;
+}
+
+static long brand_change_kernel(int brand, bool on) {
+    return brand == BRAND_BOTH ? both_change_kernel(on) : more_change_kernel(on ? brand : 0);
+}
+
+// One entry for each controller, as for the DualSense. If the table is full, the first ones are the important ones
+static int more_register(int brand) {
+    int total = 0;
+    for (int b = 1; b < BRAND_COUNT; ++b) {
+        if (b != brand && brand != BRAND_BOTH) continue;
+        int *count = &s_more_registered[b];
+        while (*count < 8 && bt_register_pair((uint16_t)s_brands[b].vendor, s_brands[b].products[*count], s_brands[b].name) == 0) ++*count;
+        if (!*count) return 0;
+        total += *count;
+    }
+    return total;
+}
+
+static void more_unregister(void) {
+    for (int b = BRAND_COUNT - 1; b > 0; --b) {
+        while (s_more_registered[b] > 0) bt_unregister_pair((uint16_t)s_brands[b].vendor, s_brands[b].products[--s_more_registered[b]]);
+    }
 }
 
 // Crash guard, one for each brand. The file is there for 30 s after the change of the kernel and after each new connection,
@@ -4211,7 +4493,7 @@ static void more_guard_end(void) {
 }
 
 bool bt_driver_low_energy_guard(void) {
-    return s_more_state == MORE_ON && s_more_brand == BRAND_XBOX_LE && more_guard_arm(0);
+    return brand_is_on(BRAND_XBOX_LE) && more_guard_arm(0);
 }
 
 // The kernel accepted a controller: a DualSense that is already known is not a risk
@@ -4225,7 +4507,7 @@ static void more_start(void) {
     const char *tag = search_tag(s_current_fw_bcd);
     int wanted = brand_of_setting();
     s_more_setting = g_daemon_config.more_bluetooth;
-    for (int i = 1; i < BRAND_COUNT; ++i) {
+    for (int i = 1; i <= BRAND_BOTH; ++i) {
         const Brand *brand = &s_brands[i];
         if (!s_checked && ext_marker_exists(brand->pending)) {
             write_marker(brand->blocked, tag);
@@ -4233,8 +4515,10 @@ static void more_start(void) {
             daemon_log(LOG_LEVEL_WARN, "More Bluetooth: OneFamily or the console stopped with %s, it stays off", brand->name);
             if (i == wanted) daemon_notify("OneFamily: %s by Bluetooth is off after a crash", brand->name);
         }
-        if (i != wanted && ext_marker_exists(brand->blocked)) daemon_sys_unlink(brand->blocked);
+        // All of them together stay off until the user chooses that again: with one brand it did not stop
+        if (i != wanted && i != BRAND_BOTH && ext_marker_exists(brand->blocked)) daemon_sys_unlink(brand->blocked);
     }
+    s_both_blocked = marker_is(s_brands[BRAND_BOTH].blocked, tag);
     s_checked = true;
     s_more_state = MORE_OFF;
     if (!wanted) return;
@@ -4250,31 +4534,33 @@ static void more_start(void) {
         daemon_log(LOG_LEVEL_WARN, "More Bluetooth: the crash guard cannot be written, it stays off");
         return;
     }
-    long rc = more_change_kernel(wanted);
+    long rc = brand_change_kernel(wanted, true);
+    if (wanted == BRAND_BOTH) s_both_possible = rc == 0;
     if (rc != 0) {
         if (rc == 2 || rc == 3) s_more_state = MORE_MISSING; // nothing was changed
         more_guard_end();
         return;
     }
-    // One entry for each controller, as for the DualSense. If the table is full, the first ones are the important ones
-    while (s_more_registered < 8 && bt_register_pair((uint16_t)brand->vendor, brand->products[s_more_registered], brand->name) == 0) ++s_more_registered;
-    if (!s_more_registered) {
-        more_change_kernel(0);
+    int entries = more_register(wanted);
+    if (!entries) {
+        more_unregister();
+        brand_change_kernel(wanted, false);
+        if (wanted == BRAND_BOTH) s_both_possible = 0;
         more_guard_end();
         return;
     }
     s_more_state = MORE_ON;
-    daemon_log(LOG_LEVEL_INFO, "More Bluetooth: %s ready (%d entries)", brand->name, s_more_registered);
+    daemon_log(LOG_LEVEL_INFO, "More Bluetooth: %s ready (%d entries)", brand->name, entries);
+    both_check();
 }
 
 static void more_stop(void) {
     if (s_more_state == MORE_ON) {
-        const Brand *brand = &s_brands[s_more_brand];
         for (int i = 0; i < BT_MAX_DEVICES; ++i) {
             if (s_devices[i].kind != KIND_DUALSENSE) bt_dev_release(&s_devices[i]);
         }
-        while (s_more_registered > 0) bt_unregister_pair((uint16_t)brand->vendor, brand->products[--s_more_registered]);
-        more_change_kernel(0);
+        more_unregister();
+        brand_change_kernel(s_more_brand, false);
     }
     s_more_state = MORE_OFF;
     more_guard_end();
@@ -6719,7 +7005,8 @@ void bt_driver_refresh_settings(void) {
             s_more_setting = g_daemon_config.more_bluetooth; // only with or without commands
         } else {
             more_stop();
-            if (s_more_brand) daemon_sys_unlink(s_brands[s_more_brand].blocked);
+            if (s_more_brand && s_more_brand != BRAND_BOTH) daemon_sys_unlink(s_brands[s_more_brand].blocked);
+            if (brand_of_setting() == BRAND_BOTH) daemon_sys_unlink(s_brands[BRAND_BOTH].blocked);
             more_start();
         }
     }

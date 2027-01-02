@@ -100,15 +100,35 @@ struct LinkView {
     int step;               // 0 = nothing, 1 to 3 = the one that runs
     int error;              // 0 = none
     bool unsaved;
+    bool alone;             // two brands at the same time did not work: the next try is only with this one
     int seconds, player;
     std::string name;
-    LinkView() : step(0), error(0), unsaved(false), seconds(0), player(0) {}
+    LinkView() : step(0), error(0), unsaved(false), alone(false), seconds(0), player(0) {}
     bool needs_report() const { return error == 1 || error == 4 || error == 5 || error == 7; } // not explained by the controller or the user
     bool runs() const { return step > 0 && step < DONE && !error; }
 };
 
+// The controllers that the user pairs in the PS4 settings: what to do, step by step
+struct GuideView {
+    enum { STEPS = 3, DONE = 4 };
+    enum Error { NO_ERROR, MISSING, CRASHED, FAILED, NO_PAYLOAD, NO_BLUETOOTH };
+    int step;               // 0 = closed, 1 to 3 = the one that runs
+    Error error;
+    bool together;          // the error is only for two brands at the same time
+    bool cable;             // a DualSense can be paired with its cable
+    bool grip, silent;      // a Joy-Con that waits for L + R or SL + SR, a controller that sends nothing
+    int player;
+    std::string name;
+    GuideView() : step(0), error(NO_ERROR), together(false), cable(false), grip(false), silent(false), player(0) {}
+};
+
 struct SearchView {
-    enum Page { CLOSED, READY, SEARCHING, FINISHED, NOT_POSSIBLE };
+    enum Page { CLOSED, CHOOSE, CANNOT, GUIDE, READY, SEARCHING, FINISHED, NOT_POSSIBLE }; // CANNOT = CHOOSE, and why the selected one is not possible
+    enum Kind { DUALSENSE, EDGE, XBOX, SWITCH, OLD_XBOX, KINDS };
+    int kind;                       // selected kind of controller
+    bool used[KINDS];               // the PS4 accepts it now
+    std::string addsTo;             // brand that stays on next to the new one
+    GuideView guide;
     enum { SECONDS = 30 };
     Page page;
     int seconds, others;
@@ -120,7 +140,7 @@ struct SearchView {
     bool report;                    // it should have worked: ask for a report
     bool stopped;                   // the last search stopped the PS4
 
-    SearchView() : page(CLOSED), seconds(SECONDS), others(0), row(0), report(false), stopped(false) {}
+    SearchView() : kind(DUALSENSE), page(CLOSED), seconds(SECONDS), others(0), row(0), report(false), stopped(false) { for (int i = 0; i < KINDS; i++) used[i] = false; }
     bool can_connect() const { return row < (int)pads.size() && pads[row].pick > 0; }
 };
 
@@ -302,6 +322,8 @@ private:
     void render_diagnostics(Scene2D* scene, const DiagnosticsView& view);
     void render_link(Scene2D* scene, const LinkView& v);
     void render_search(Scene2D* scene, const SearchView& v);
+    void render_choose(Scene2D* scene, const SearchView& v);
+    void render_guide(Scene2D* scene, const SearchView& v);
     void render_log(Scene2D* scene, const DiagnosticsView& view);
     void render_info(Scene2D* scene, const PkgUpdater* updater);
 };

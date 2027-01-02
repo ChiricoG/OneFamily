@@ -397,18 +397,21 @@ static DiagItem check_controllers(const ControllersView& view, int moreBluetooth
         if (!card.native && !card.pad.bluetooth && card.pad.silent == 2) waiting = true;
     }
     // The other brands are off by Bluetooth until the user turns one on: only then the state matters
-    const std::string brand = moreBluetooth == 4 ? "Xbox Series" : moreBluetooth == 3 ? "Xbox One" : "Nintendo";
-    const std::string onlyUsb = names.empty() ? format("%s only by USB", brand.c_str()) : format("%d connected, %s only by USB", (int)view.cards.size(), brand.c_str());
+    const bool both = moreBluetooth == 5;
+    static const char ONLY_ONE[] = "Choose only one of them in Controllers > Connect by Bluetooth.";
+    const std::string brand = both ? "Nintendo and Xbox" : moreBluetooth == 4 ? "Xbox Series" : moreBluetooth == 3 ? "Xbox One" : "Nintendo";
+    const std::string onlyUsb = names.empty() ? format("%s only by USB", brand.c_str()) : both ? format("%d connected", (int)view.cards.size()) : format("%d connected, %s only by USB", (int)view.cards.size(), brand.c_str());
     switch (moreBluetooth ? view.status.more_bluetooth : -1) {
-        case 2: return item(T, DIAG_NOTE, onlyUsb, format("This PS4 does not have what %s controllers need for Bluetooth. Nothing was changed.", brand.c_str()),
+        case 2: if (both) return item(T, DIAG_NOTE, onlyUsb, "This PS4 cannot use Nintendo and Xbox at the same time. Nothing was changed.", ONLY_ONE);
+                return item(T, DIAG_NOTE, onlyUsb, format("This PS4 does not have what %s controllers need for Bluetooth. Nothing was changed.", brand.c_str()),
                             "Turn off More Bluetooth Controllers in Settings, and use a cable. Please create a report.");
         case 3: return item(T, DIAG_NOTE, onlyUsb, format("%s by Bluetooth is off, because the PS4 stopped after the last try.", brand.c_str()),
-                            "Create a report. To try again, turn More Bluetooth Controllers off and on in Settings.");
+                            both ? ONLY_ONE : "Create a report. To try again, turn More Bluetooth Controllers off and on in Settings.");
         case 0: case 4: return item(T, DIAG_NOTE, onlyUsb, format("%s by Bluetooth could not be turned on.", brand.c_str()), "Restart the PS4. If it stays like this, create a report.");
         case 1: if (names.empty() && moreBluetooth == 4) return item(T, DIAG_OFF, "None", format("%s by Bluetooth is ready. A controller that was connected before needs only the Xbox button.", brand.c_str()),
                             "The first time: Controllers > Connect by Bluetooth.");
                 if (names.empty()) return item(T, DIAG_OFF, "None", format("%s by Bluetooth is ready.", brand.c_str()),
-                            "Hold the pairing button of the controller, then choose it in the PS4: Settings > Devices > Bluetooth Devices.");
+                            both ? "The first time: Controllers > Connect by Bluetooth." : "Hold the pairing button of the controller, then choose it in the PS4: Settings > Devices > Bluetooth Devices.");
         default: break;
     }
     if (names.empty()) {

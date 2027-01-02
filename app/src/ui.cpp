@@ -540,11 +540,12 @@ void UI::render_settings(Scene2D* scene, const AppConfig& cfg, int selectedCard)
         { ICON_SWAP, "Swap Bumpers & Triggers", "LB and RB act as triggers, LT and RT as bumpers.", TOGGLE(SWAP_OPTIONS, cfg.swap_index) },
         { ICON_VIBRATION, "Controller Vibration", "Rumble in games.", TOGGLE(RUMBLE_OPTIONS, cfg.rumble_index) },
         { ICON_LAYOUT, "Switch Controller Layout", "By position (bottom button = Cross) or by letter (A = Circle, B = Cross).", TOGGLE(SWITCH_OPTIONS, cfg.switch_index) },
-        { ICON_BLUETOOTH, "More Bluetooth Controllers", cfg.more_bluetooth == 4 ? "Xbox Series, Xbox One and Elite 2. The first time: Controllers > Connect by Bluetooth." :
+        { ICON_BLUETOOTH, "More Bluetooth Controllers", cfg.more_bluetooth == 5 ? "Switch and Xbox at the same time, from firmware 9.00. See Controllers > Connect by Bluetooth." :
+            cfg.more_bluetooth == 4 ? "Xbox Series, Xbox One and Elite 2. The first time: Controllers > Connect by Bluetooth." :
             cfg.more_bluetooth == 3 ? "Xbox One S with older software. For newer ones choose Xbox Series." :
             cfg.more_bluetooth == 2 ? "Buttons and sticks only. Choose it if a controller stops answering." :
             cfg.more_bluetooth == 1 ? "Switch Pro and Joy-Con. Hold the sync button, then pair it in the PS4 settings." :
-            "One brand at a time, together with the DualSense.", STEPS(MORE_BT_OPTIONS, cfg.more_bluetooth) },
+            "Switch and Xbox without a cable. Controllers > Connect by Bluetooth does it for you.", STEPS(MORE_BT_OPTIONS, cfg.more_bluetooth) },
         { ICON_DUALSENSE, "DualSense Edge", cfg.dualsense_edge ? "Pair it in the PS4 settings: Devices > Bluetooth Devices. It works like a DualSense." :
             "Turn it on to connect this model by Bluetooth. Other controllers do not change.", TOGGLE(EDGE_OPTIONS, cfg.dualsense_edge) },
         { ICON_USB, "Pair DualSense by Cable", cfg.ds_usb_pair ? "Connect the cable and press PS. One from another console has its Bluetooth off until then." :
@@ -801,7 +802,7 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
             draw_icon(scene, ICON_TESTER, x + PAD + 32, y + cardH / 2, COLOR_OFF);
             bool taken = i == 3 && view.status.kbm.slot > 0;    // four players at most
             draw_text(scene, taken ? "Not free" : "Free", fontCardTitle, tx, y + cardH / 2 - 15, 400, COLOR_TEXT_DIM);
-            draw_text(scene, taken ? "The mouse and the keyboard use this place." : "Connect a controller by USB, or a DualSense by Bluetooth.", fontCardDesc, tx, y + cardH / 2 + 17, 700, COLOR_TEXT_DIM);
+            draw_text(scene, taken ? "The mouse and the keyboard use this place." : "Connect a controller by USB or by Bluetooth.", fontCardDesc, tx, y + cardH / 2 + 17, 700, COLOR_TEXT_DIM);
             continue;
         }
         const PadCard& card = view.cards[i];
@@ -849,7 +850,7 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
         draw_circle(scene, x0 + PAD + 32, cy, 28, COLOR_WELL);
         draw_icon(scene, ICON_BLUETOOTH, x0 + PAD + 32, cy, COLOR_TEXT);
         draw_text(scene, "Connect by Bluetooth", fontCardTitle, x0 + PAD + 92, cy - 15, 460, COLOR_WHITE);
-        draw_text(scene, "Xbox Series, Xbox One and Elite 2", fontCardDesc, x0 + PAD + 92, cy + 16, 460, sel ? COLOR_TEXT : COLOR_TEXT_DIM);
+        draw_text(scene, "DualSense, Xbox, Switch Pro and Joy-Con", fontCardDesc, x0 + PAD + 92, cy + 16, 460, sel ? COLOR_TEXT : COLOR_TEXT_DIM);
     }
     {
         int x0 = CONTENT_X, y0 = CONTENT_Y + CONTENT_H - lineH, cy = y0 + lineH / 2;
@@ -871,23 +872,34 @@ void UI::render_controllers(Scene2D* scene, const ControllersView& view) {
 
     if (view.line == ControllersView::CONNECT_LINE) {
         int h = 296;
+        const HidStatus& st = view.status;
+        static const char* const BRANDS[] = { "None", "Nintendo", "Nintendo", "Older Xbox One", "Xbox", "Nintendo and Xbox" };
+        const bool brandOn = st.more_bluetooth == 1 && st.more_setting > 0 && st.more_setting <= 5;
         draw_card(scene, x, y, w, h);
-        draw_card_title(scene, ICON_BLUETOOTH, "Xbox controllers", x, y, w);
-        draw_paragraph(scene, "For Xbox Series, and for Xbox One and Elite 2 with current software. Next to the DualSense and to the controllers by USB.",
-                       fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_card_title(scene, ICON_BLUETOOTH, "Without a cable", x, y, w);
+        draw_paragraph(scene, "Choose your controller: OneFamily prepares the PS4 for it and says what to do.", fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
         draw_button(scene, BTN_CROSS, x + PAD + 16, y + h - 52);
         draw_text(scene, "Connect one", fontValue, x + PAD + 52, y + h - 65, w - 2 * PAD - 52, COLOR_WHITE);
         draw_text(scene, "Only the first time", fontFooter, x + PAD + 52, y + h - 39, w - 2 * PAD - 52, COLOR_TEXT_DIM);
         y += h + GAP;
         h = CONTENT_Y + CONTENT_H - y;
         draw_card(scene, x, y, w, h);
-        draw_card_title(scene, ICON_INFO, "Other controllers", x, y, w);
-        draw_text(scene, "DualSense", fontValue, x + PAD, y + 88, w - 2 * PAD, COLOR_WHITE);
-        draw_paragraph(scene, view.status.cable_pairing == 1 ? "Connect its cable to the PS4 and press PS. Or, in the PS4: Settings > Devices > Bluetooth Devices." :
-                       "In the PS4: Settings > Devices > Bluetooth Devices.", fontCardDesc, x + PAD, y + 120, w - 2 * PAD, 30, COLOR_TEXT);
-        draw_text(scene, "Switch Pro, Joy-Con, first Xbox One S", fontValue, x + PAD, y + 212, w - 2 * PAD, COLOR_WHITE);
-        draw_paragraph(scene, "First choose the brand in Settings > More Bluetooth Controllers of this app, then connect it in the PS4 in the same way.",
-                       fontCardDesc, x + PAD, y + 244, w - 2 * PAD, 30, COLOR_TEXT);
+        draw_card_title(scene, ICON_INFO, "Ready to connect", x, y, w);
+        struct { const char* label; const char* value; bool on; } ready[] = {
+            { "DualSense", st.bluetooth_ready > 0 ? "Yes" : "No", st.bluetooth_ready > 0 },
+            { "DualSense Edge", st.edge_state == 1 ? "Yes" : "No", st.edge_state == 1 },
+            { "Other brands", brandOn ? BRANDS[st.more_setting] : BRANDS[0], brandOn }
+        };
+        for (int i = 0; i < 3; i++) {
+            int lineY = y + 94 + i * 52;
+            draw_text(scene, ready[i].label, fontCardDesc, x + PAD, lineY, 240, COLOR_TEXT_DIM);
+            draw_text_right(scene, ready[i].value, fontValue, x + w - PAD, lineY, 240, ready[i].on ? COLOR_GREEN : COLOR_TEXT_DIM);
+            if (i < 2) scene->DrawRectangle(x + PAD, lineY + 26, w - 2 * PAD, 1, COLOR_CARD_BORDER);
+        }
+        draw_paragraph(scene, st.bluetooth_both == 1 ? "This PS4 can use Nintendo and Xbox at the same time, next to a DualSense." :
+                       st.bluetooth_both == 0 ? "A DualSense and one other brand can be used at the same time. The others work with a cable." :
+                       "The other brands are used next to a DualSense. With a cable every controller works.",
+                       fontCardDesc, x + PAD, y + 256, w - 2 * PAD, 30, COLOR_TEXT);
         hints[hintCount++] = Hint{ BTN_CROSS, BTN_NONE, "Open", true };
     } else if (view.line == ControllersView::KBM_LINE) {
         struct { const char* label; std::string value; Color color; } details[] = {
@@ -1606,7 +1618,8 @@ void UI::render_diagnostics(Scene2D* scene, const DiagnosticsView& view) {
 // Why a connection stopped: BLE_ERROR_* in daemon/include/ble_search.h
 static const char ASK_FOR_REPORT[] = "If it happens again, create a report with Square and open an issue on github.com/ChiricoG/OneFamily.";
 
-static std::string link_problem(int error) {
+static std::string link_problem(int error, bool alone) {
+    if (alone) return "Nintendo and Xbox at the same time do not work on this PS4. Try again: only Xbox is used, and your Nintendo controllers need a cable.";
     static const char* const TEXTS[] = {
         "It stopped.",
         "OneFamily could not get this PS4 ready. If the PS4 stopped before, turn More Bluetooth Controllers off and on in Settings.",
@@ -1657,7 +1670,7 @@ void UI::render_link(Scene2D* scene, const LinkView& v) {
     draw_card_title(scene, done ? ICON_OK : failed ? ICON_FAIL : ICON_BLUETOOTH, done ? "It works" : failed ? format("Stopped at step %d", v.step) : std::string("Connecting"), x, y, w);
     draw_paragraph(scene, done ? (v.unsaved ? "You can go back and play. The PS4 did not save it: after you turn it off, connect it again from here." :
                                    "You can go back and play. Next time, press the Xbox button to turn it on.") :
-        failed ? sentences(link_problem(v.error), v.needs_report() ? ASK_FOR_REPORT : "") :
+        failed ? sentences(link_problem(v.error, v.alone), v.needs_report() ? ASK_FOR_REPORT : "") :
         std::string("Do not turn it off. This takes up to 30 seconds."), fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
     if (v.runs()) draw_bar(scene, x + PAD, y + h - 60, w - 2 * PAD, 12, (v.step - 1) * 100 / LinkView::STEPS, COLOR_BLUE_BRIGHT);
     Hint hints[3]; int n = 0;
@@ -1667,8 +1680,137 @@ void UI::render_link(Scene2D* scene, const LinkView& v) {
     draw_footer(scene, ICON_BLUETOOTH, done ? "Connected" : failed ? "Not connected" : "Connecting", "Bluetooth", COLOR_TEXT_DIM, hints, n);
 }
 
+// Which controller do you want to connect? The brand that the PS4 has to accept is not a question for the user
+void UI::render_choose(Scene2D* scene, const SearchView& v) {
+    draw_page_title(scene, "Connect by Bluetooth", "Which controller do you want to connect?", CONTENT_W);
+    static const char IN_SETTINGS[] = "OneFamily prepares the PS4, then you pair it in the PS4 settings.";
+    static const struct { const char *name, *note, *how; } KINDS[SearchView::KINDS] = {
+        { "DualSense", "PS5 controller", "You pair it with its cable, or in the PS4 settings." },
+        { "DualSense Edge", "PS5 controller with back buttons", IN_SETTINGS },
+        { "Xbox", "Series X|S, Xbox One and Elite 2", "OneFamily searches for it and connects it. You do everything here." },
+        { "Switch Pro and Joy-Con", "Nintendo Switch controllers", IN_SETTINGS },
+        { "Older Xbox One S", "With its first software, and some 8BitDo and GameSir", IN_SETTINGS }
+    };
+    const bool cannot = v.page == SearchView::CANNOT, brand = v.kind >= SearchView::XBOX, replaces = !v.otherBrand.empty(), adds = !v.addsTo.empty();
+    const int listW = 860, rows = SearchView::KINDS, rowH = (CONTENT_H - (rows - 1) * GAP) / rows;
+    for (int i = 0; i < rows; i++) {
+        int y = CONTENT_Y + i * (rowH + GAP), cy = y + rowH / 2, tx = CONTENT_X + PAD + 88;
+        const bool sel = i == v.kind;
+        draw_card(scene, CONTENT_X, y, listW, rowH, sel);
+        draw_circle(scene, CONTENT_X + PAD + 32, cy, 32, sel ? COLOR_BLUE : COLOR_WELL);
+        draw_icon(scene, i < SearchView::XBOX ? ICON_DUALSENSE : ICON_TESTER, CONTENT_X + PAD + 32, cy, sel ? COLOR_WHITE : COLOR_TEXT);
+        draw_text(scene, KINDS[i].name, fontCardTitle, tx, cy - 20, 500, COLOR_WHITE);
+        draw_text(scene, KINDS[i].note, fontCardDesc, tx, cy + 18, 540, sel ? COLOR_TEXT : COLOR_TEXT_DIM);
+        if (v.used[i]) draw_text_right(scene, "Turned on", fontValue, CONTENT_X + listW - PAD, cy, 190, COLOR_GREEN);
+    }
+    int x = CONTENT_X + listW + GAP, w = CONTENT_X + CONTENT_W - x, y = CONTENT_Y, h = 400;
+    draw_card(scene, x, y, w, h);
+    draw_card_title(scene, ICON_BLUETOOTH, KINDS[v.kind].name, x, y, w);
+    draw_paragraph(scene, KINDS[v.kind].how, fontCardDesc, x + PAD, y + 92, w - 2 * PAD, 30, COLOR_TEXT);
+    scene->DrawRectangle(x + PAD, y + 206, w - 2 * PAD, 1, COLOR_CARD_BORDER);
+    draw_text(scene, "At the same time", fontValue, x + PAD, y + 238, w - 2 * PAD, COLOR_WHITE);
+    draw_paragraph(scene, !brand ? std::string("It works next to every other controller.") :
+        adds ? format("It works next to a DualSense, to your %s controllers and to the ones by USB.", tr(v.addsTo.c_str())) :
+        std::string("It works next to a DualSense and to the controllers by USB."), fontCardDesc, x + PAD, y + 274, w - 2 * PAD, 30, COLOR_TEXT);
+    y += h + GAP; h = CONTENT_Y + CONTENT_H - y;
+    draw_panel(scene, x, y, w, h, 14, cannot ? COLOR_RED_CARD : COLOR_CARD, cannot ? COLOR_RED : replaces ? COLOR_YELLOW : COLOR_CARD_BORDER, 2);
+    draw_card_title(scene, cannot ? ICON_FAIL : ICON_INFO, cannot ? std::string(tr(v.title.c_str())) : replaces ? format("It replaces %s", tr(v.otherBrand.c_str())) :
+                    adds ? format("Together with %s", tr(v.addsTo.c_str())) : std::string("Only the first time"), x, y, w);
+    draw_paragraph(scene, cannot ? v.text :
+        replaces ? format("The PS4 has room for one more brand. Your %s controllers stop working by Bluetooth until you choose them here again. You do not pair them again.", tr(v.otherBrand.c_str())) :
+        adds ? std::string("This is new. If the PS4 stops, turn it on again: OneFamily leaves it off, and one brand at a time still works.") :
+        std::string("After that, turn the controller on: the PS4 connects it by itself while OneFamily is running."), fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+    if (!cannot && v.kind != SearchView::DUALSENSE) draw_paragraph(scene, "Save and close your game first.", fontValue, x + PAD, y + h - 60, w - 2 * PAD, 28, COLOR_YELLOW);
+    Hint hints[3]; int n = 0;
+    hints[n++] = Hint{ BTN_ARROWS, BTN_NONE, "Choose", true };
+    if (!cannot) hints[n++] = Hint{ BTN_CROSS, BTN_NONE, replaces ? "Replace and continue" : "Continue", true };
+    hints[n++] = Hint{ BTN_CIRCLE, BTN_NONE, "Back", true };
+    draw_footer(scene, ICON_BLUETOOTH, "Connect by Bluetooth", "Choose your controller", COLOR_TEXT_DIM, hints, n);
+}
+
+static std::string guide_problem(const GuideView& g) {
+    if (g.together) return "Nintendo and Xbox at the same time do not work on this PS4. With Cross only this controller is used, and the others need a cable.";
+    return g.error == GuideView::MISSING ? "This PS4 does not have what this controller needs for Bluetooth. Nothing was changed. Use a cable." :
+           g.error == GuideView::CRASHED ? "It is off, because the PS4 stopped after the last try. To try again, turn its setting off and on in Settings." :
+           g.error == GuideView::FAILED ? "It could not be turned on. Restart the PS4 and try again." :
+           g.error == GuideView::NO_BLUETOOTH ? "OneFamily cannot use the Bluetooth of this PS4. Open Diagnostics: it says why." :
+           "OneFamily did not answer. Open Diagnostics and press Square to check it.";
+}
+
+// Pairing in the PS4 settings: the steps follow what the payload sees
+void UI::render_guide(Scene2D* scene, const SearchView& v) {
+    const GuideView& g = v.guide;
+    const bool done = g.step == GuideView::DONE, failed = g.error != GuideView::NO_ERROR, sony = v.kind < SearchView::XBOX;
+    static const char CHOOSE_IT[] = "Choose the controller there, then come back here.", OPEN_IT[] = "Press PS and open Settings > Devices > Bluetooth Devices.";
+    static const struct { const char *name, *hold; } KINDS[SearchView::KINDS] = {
+        { "DualSense", "Hold Create and PS until the light blinks fast." },
+        { "DualSense Edge", "Hold Create and PS until the light blinks fast." },
+        { "Xbox", "" },
+        { "Switch Pro and Joy-Con", "Hold the small sync button until the lights move." },
+        { "Older Xbox One S", "Hold the small button at the top until the Xbox logo blinks fast." }
+    };
+    draw_page_title(scene, "Connect a Controller", format("%s by Bluetooth", tr(KINDS[v.kind].name)), CONTENT_W);
+    const struct { const char *title, *before, *during, *after, *failed; } steps[GuideView::STEPS] = {
+        { "Prepare the PS4", "", "One moment", "The PS4 accepts this controller now", "Not ready" },
+        { g.cable ? "Pair it" : "Pair it in the PS4 settings", "Follow the three steps on the right", "Follow the three steps on the right", "The PS4 and the controller are paired", "" },
+        { "Buttons", "The first button arrives", g.grip ? "Press L + R, or SL + SR" : "Press a button on the controller", "Buttons and sticks arrive", "" }
+    };
+    const int listW = 860, rows = GuideView::STEPS, rowH = (CONTENT_H - (rows - 1) * GAP) / rows;
+    for (int i = 0; i < rows; i++) {
+        int y = CONTENT_Y + i * (rowH + GAP), cy = y + rowH / 2, tx = CONTENT_X + PAD + 88;
+        const bool now = i + 1 == g.step, past = i + 1 < g.step, bad = now && failed;
+        draw_card(scene, CONTENT_X, y, listW, rowH, now && !failed);
+        draw_circle(scene, CONTENT_X + PAD + 32, cy, 32, now && !bad ? COLOR_BLUE : COLOR_WELL);
+        if (bad || past) draw_icon(scene, bad ? ICON_FAIL : ICON_OK, CONTENT_X + PAD + 32, cy, bad ? COLOR_RED : COLOR_GREEN);
+        else draw_text_centered(scene, format("%d", i + 1), fontValue, CONTENT_X + PAD + 32, cy, 40, now ? COLOR_WHITE : COLOR_OFF);
+        draw_text(scene, steps[i].title, fontCardTitle, tx, cy - 20, 640, now || past ? COLOR_WHITE : COLOR_TEXT_DIM);
+        draw_text(scene, bad ? steps[i].failed : past ? steps[i].after : now ? steps[i].during : steps[i].before, fontCardDesc, tx, cy + 18, 680,
+                  bad ? COLOR_RED : past ? COLOR_GREEN : now ? COLOR_TEXT : COLOR_TEXT_DIM);
+    }
+    int x = CONTENT_X + listW + GAP, w = CONTENT_X + CONTENT_W - x, y = CONTENT_Y, h = 430;
+    draw_card(scene, x, y, w, h);
+    if (done || g.step == 3) {
+        draw_circle(scene, x + w / 2, y + 138, 64, done ? COLOR_BLUE : COLOR_WELL);
+        draw_icon(scene, sony ? ICON_DUALSENSE : ICON_TESTER, x + w / 2, y + 138, done ? COLOR_WHITE : COLOR_TEXT_DIM);
+        draw_text_centered(scene, g.name, fontCardTitle, x + w / 2, y + 248, w - 2 * PAD, COLOR_WHITE);
+        draw_text_centered(scene, done && g.player ? format("Player %d", g.player) : std::string("Connected"), fontCardDesc, x + w / 2, y + 290, w - 2 * PAD, COLOR_GREEN);
+        draw_text_centered(scene, done ? "Try it in the Input Tester" : "", fontCardDesc, x + w / 2, y + 344, w - 2 * PAD, COLOR_TEXT);
+    } else {
+        draw_card_title(scene, ICON_BLUETOOTH, "What to do", x, y, w);
+        const char* const todo[3] = { g.cable ? "Connect it to the PS4 with its USB cable." : KINDS[v.kind].hold,
+                                      g.cable ? "Press PS on it. A message says that it is paired." : OPEN_IT,
+                                      g.cable ? "Press a button and choose a user. You can take the cable off." : CHOOSE_IT };
+        for (int i = 0; i < 3; i++) {
+            int cy = y + 120 + i * 102;
+            draw_circle(scene, x + PAD + 20, cy, 20, COLOR_SELECTED);
+            draw_text_centered(scene, format("%d", i + 1), fontValue, x + PAD + 20, cy, 30, COLOR_WHITE);
+            draw_paragraph(scene, todo[i], fontCardDesc, x + PAD + 60, cy - 14, w - 2 * PAD - 60, 30, COLOR_TEXT);
+        }
+    }
+    y += h + GAP; h = CONTENT_Y + CONTENT_H - y;
+    draw_panel(scene, x, y, w, h, 14, done ? COLOR_GREEN_CARD : failed ? COLOR_RED_CARD : COLOR_CARD, done ? COLOR_GREEN : failed ? COLOR_RED : COLOR_CARD_BORDER, 2);
+    const bool quiet = g.step == 3 && g.silent && v.kind == SearchView::DUALSENSE;
+    draw_card_title(scene, done ? ICON_OK : failed ? ICON_FAIL : ICON_INFO, done ? "It works" : failed ? "Not ready" : g.grip ? "How do you hold it?" : quiet ? "No button arrives?" :
+                    g.cable ? "Without the cable" : v.kind == SearchView::SWITCH ? "Where is the sync button?" : "Keep it near the PS4", x, y, w);
+    draw_paragraph(scene, done ? std::string(sony ? "You can go back and play. Next time, press PS on it to turn it on." : "You can go back and play. Next time, press a button on it to turn it on.") :
+        failed ? guide_problem(g) :
+        std::string(g.grip ? "L + R: left and right Joy-Con together, as one controller. SL + SR: one Joy-Con sideways, for one player." :
+        quiet ? "Hold PS for 10 seconds to turn it off, then press PS again." :
+        g.cable ? "Hold Create and PS until the light blinks fast, then choose it in the PS4: Settings > Devices > Bluetooth Devices." :
+        v.kind == SearchView::SWITCH ? "Switch Pro: next to the USB port. Joy-Con: between SL and SR." : "If the PS4 does not show it, make it blink again."),
+        fontCardDesc, x + PAD, y + 88, w - 2 * PAD, 30, COLOR_TEXT);
+    Hint hints[3]; int n = 0;
+    if (g.together) hints[n++] = Hint{ BTN_CROSS, BTN_NONE, "Only this one", true };
+    else if (g.error == GuideView::NO_PAYLOAD) hints[n++] = Hint{ BTN_CROSS, BTN_NONE, "Try again", true };
+    if (failed && g.error != GuideView::NO_PAYLOAD) hints[n++] = Hint{ BTN_SQUARE, BTN_NONE, "Report", true };
+    hints[n++] = Hint{ BTN_CIRCLE, BTN_NONE, done ? "Done" : "Back", true };
+    draw_footer(scene, ICON_BLUETOOTH, done ? "Connected" : failed ? "Not connected" : "Waiting for the controller", "Bluetooth", COLOR_TEXT_DIM, hints, n);
+}
+
 void UI::render_search(Scene2D* scene, const SearchView& v) {
     if (v.link.step) return render_link(scene, v.link);
+    if (v.page == SearchView::CHOOSE || v.page == SearchView::CANNOT) return render_choose(scene, v);
+    if (v.page == SearchView::GUIDE) return render_guide(scene, v);
     const bool searching = v.page == SearchView::SEARCHING, finished = v.page == SearchView::FINISHED, no = v.page == SearchView::NOT_POSSIBLE;
     draw_page_title(scene, "Connect by Bluetooth", "Xbox Series, Xbox One and Elite 2 controllers.", CONTENT_W);
     const int listW = 860, rows = 5, rowH = (CONTENT_H - (rows - 1) * GAP) / rows;

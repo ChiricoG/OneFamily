@@ -214,6 +214,8 @@ bool HidStatus::read(HidStatus& out) {
                 else if (k == "bluetooth_ready") st.bluetooth_ready = n;
                 else if (k == "bluetooth_search") st.bluetooth_search = n;
                 else if (k == "more_bluetooth") st.more_bluetooth = n;
+                else if (k == "more_setting") st.more_setting = n;
+                else if (k == "bluetooth_both") st.bluetooth_both = n;
                 else if (k == "dualsense_edge") st.edge_state = n;
                 else if (k == "extended_state") st.extended_state = n;
                 else if (k == "pairing_fix") st.pairing_fix = n;

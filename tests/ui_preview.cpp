@@ -160,7 +160,7 @@ int main(int argc, char** argv) {
     ui.set_health(running());
 
     // Settings
-    for (int option = 4; option >= 0; option--) { cfg.more_bluetooth = option; SHOW(TAB_SETTINGS, 5, 0, pad, NULL, empty, ("settings_bluetooth" + std::to_string(option)).c_str()); }
+    for (int option = 5; option >= 0; option--) { cfg.more_bluetooth = option; SHOW(TAB_SETTINGS, 5, 0, pad, NULL, empty, ("settings_bluetooth" + std::to_string(option)).c_str()); }
     for (int on = 1; on >= 0; on--) { cfg.dualsense_edge = on; SHOW(TAB_SETTINGS, 6, 0, pad, NULL, empty, on ? "settings_edge" : "settings_edge_off"); }
     for (int on = 0; on <= 1; on++) { cfg.ds_usb_pair = on; SHOW(TAB_SETTINGS, 7, 0, pad, NULL, empty, on ? "settings_cable" : "settings_cable_off"); }
     SHOW(TAB_SETTINGS, 0, 0, pad, NULL, empty, "settings_top");
@@ -470,8 +470,8 @@ int main(int argc, char** argv) {
     }
     pads.status.bluetooth_ready = 1; pads.status.bluetooth_search = 0;
     cfg.more_bluetooth = 1; page.firmware = pads.status.fw_bcd = 0x0900; pads.status.extended_state = 1;
-    for (int state = -1; state <= 14; state++) { // another brand by Bluetooth: Nintendo, Xbox One, Xbox Series
-        cfg.more_bluetooth = state < 5 ? 1 : state < 10 ? 3 : 4;
+    for (int state = -1; state <= 19; state++) { // another brand by Bluetooth: Nintendo, Xbox One, Xbox Series, all of them
+        cfg.more_bluetooth = state < 5 ? 1 : state < 10 ? 3 : state < 15 ? 4 : 5;
         pads.status.more_bluetooth = state < 5 ? state : state % 5;
         PADS(ds, xbox); ALL_ROWS();
         pads.cards.clear(); pads.status.pads.clear(); ALL_ROWS();
@@ -490,7 +490,26 @@ int main(int argc, char** argv) {
     {
         ControllersView v; SearchView& s = v.search;
         #define SSHOW(name) do { ui.render(scene, cfg, TAB_CONTROLLERS, 0, 0, pad, tester, NULL, v, page.view, &up); finish(scene, name); } while (0)
-        v.line = ControllersView::CONNECT_LINE; SSHOW("connect_line"); v.status.cable_pairing = 1; SSHOW("connect_line_cable"); v.page = ControllersView::CONNECT;
+        v.line = ControllersView::CONNECT_LINE; SSHOW("connect_line"); v.status.bluetooth_ready = v.status.edge_state = v.status.more_bluetooth = 1;
+        for (v.status.more_setting = 1; v.status.more_setting <= 5; v.status.more_setting++) { v.status.bluetooth_both = v.status.more_setting & 1; SSHOW(("connect_line" + std::to_string(v.status.more_setting)).c_str()); }
+        v.page = ControllersView::CONNECT;
+        static const char* const OTHER[] = { "", "Nintendo", "Older Xbox One", "Xbox" };
+        s.page = SearchView::CHOOSE; for (int i = 0; i < SearchView::KINDS; i++) s.used[i] = i % 2 || i == 4;
+        for (s.kind = 0; s.kind < SearchView::KINDS; s.kind++) {
+            SSHOW(("choose" + std::to_string(s.kind)).c_str());
+            for (int o = 1; o < 4 && s.kind >= SearchView::XBOX; o++) {
+                s.otherBrand = OTHER[o]; SSHOW(("choose" + std::to_string(s.kind) + "_replaces" + std::to_string(o)).c_str()); s.otherBrand.clear();
+                s.addsTo = OTHER[o]; SSHOW(("choose" + std::to_string(s.kind) + "_adds" + std::to_string(o)).c_str()); s.addsTo.clear();
+            }
+            if (s.kind == SearchView::XBOX) continue;
+            s.page = SearchView::GUIDE; GuideView& g = s.guide; const std::string name = "guide" + std::to_string(s.kind) + "_";
+            for (int cable = s.kind == SearchView::DUALSENSE; cable >= 0; cable--) { g.cable = cable; for (g.step = 1; g.step <= 2; g.step++) SSHOW((name + std::to_string(g.step) + (cable ? "_cable" : "")).c_str()); }
+            g.step = 3; g.name = s.kind == SearchView::SWITCH ? "Joy-Con (left + right)" : "Xbox One S Controller"; SSHOW((name + "3").c_str()); g.silent = true; SSHOW((name + "silent").c_str()); g.silent = false; g.grip = true; SSHOW((name + "grip").c_str()); g.grip = false;
+            g.step = 4; g.player = 2; SSHOW((name + "done").c_str()); g.step = 1;
+            for (int e = 1; e <= 5; e++) { g.error = (GuideView::Error)e; SSHOW((name + "error" + std::to_string(e)).c_str()); } g.together = true; SSHOW((name + "together").c_str());
+            g = GuideView(); s.page = SearchView::CHOOSE;
+        }
+        s.kind = SearchView::XBOX;
         s.page = SearchView::READY; SSHOW("search"); s.stopped = true; SSHOW("search_stopped"); s.stopped = false;
         s.page = SearchView::SEARCHING; SSHOW("search_waiting"); s.seconds = 18;
         s.pads.push_back(NearbyPad{ "Xbox Wireless Controller", "Ready to connect", 1, 3 }); SSHOW("search_running");
@@ -501,6 +520,7 @@ int main(int argc, char** argv) {
         for (l.step = 1; l.step <= 4; l.step++) SSHOW(("link_step" + std::to_string(l.step)).c_str());
         l.step = 4; l.player = 2; SSHOW("link_done"); l.unsaved = true; SSHOW("link_done_unsaved");
         for (int i = 1; i <= 10; i++) { l.step = i == 7 || i == 8 ? 3 : 1; l.error = i == 10 ? (int)LinkView::NO_PAYLOAD : i; SSHOW(("link_failed" + std::to_string(i)).c_str()); }
+        l.step = l.error = 1; l.alone = true; SSHOW("link_failed_together");
         s.link = LinkView();
         s.others = 1; for (int i = 0; i < 3; i++) s.pads.push_back(NearbyPad{ "8BitDo Ultimate Wireless Gamepad", "Cannot be connected by Bluetooth", 0, i }); SSHOW("search_full");
         s.pads.clear(); SSHOW("search_nothing"); s.others = 0; SSHOW("search_nobody");
@@ -508,8 +528,9 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 9; i++) {
             ControllersPage p; HidStatus& st = p.view.status; p.payloadRuns = i != 0;
             st.fw_bcd = i == 1 ? 0x0852 : 0x0900; st.ble_state = i == 2 ? -1 : 0; st.ble_id = 0;
-            p.open_connect(cfg);
-            if (i > 2) { p.update_connect(ORBIS_PAD_BUTTON_CROSS, config); st.ble_state = i; st.ble_id = i < 7 ? 1 : 0; for (int f = 0; f < 302; f++) p.update_connect(0, config); }
+            st.more_setting = 0; p.open_connect(cfg); p.view.search.kind = SearchView::XBOX; p.update_connect(ORBIS_PAD_BUTTON_CROSS, config);
+            if (i <= 2) { assert(p.view.search.page == SearchView::CANNOT); s = p.view.search; SSHOW(("choose_cannot" + std::to_string(i)).c_str()); continue; }
+            { p.update_connect(ORBIS_PAD_BUTTON_CROSS, config); st.ble_state = i; st.ble_id = i < 7 ? 1 : 0; for (int f = 0; f < 302; f++) p.update_connect(0, config); }
             assert(p.view.search.page == SearchView::NOT_POSSIBLE && p.view.search.report == (i >= 5 && i < 7)); s = p.view.search; SSHOW("search_not_possible");
         }
     }

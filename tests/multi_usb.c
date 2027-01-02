@@ -159,7 +159,7 @@ int bt_driver_app_pads(AppLinkPad *p, int count, int max) { if (bt_pad.name) p[c
 static BleSearchState ble;
 int usb_pair_app_state(void) { return 1; }
 void ble_search_app_state(BleSearchState *b) { *b = ble; }
-void bt_driver_app_state(AppLinkBluetooth *b) { *b = (AppLinkBluetooth){ .fw_bcd = 0x0900, .extended = 1, .bluetooth = true, .search = 1, .pairing_fix = 3, .audio = 5 }; }
+void bt_driver_app_state(AppLinkBluetooth *b) { *b = (AppLinkBluetooth){ .fw_bcd = 0x0900, .extended = 1, .bluetooth = true, .search = 1, .more_setting = 5, .both = 1, .pairing_fix = 3, .audio = 5 }; }
 bool bt_driver_is_connected(void) { return bt_connected; }
 static int32_t connected(libusb_device_handle *h) { return ((Fake *)h)->plugged ? 0 : 1; }
 static const char *maker;
@@ -343,7 +343,7 @@ int main(void) {
     usb_driver_send_rumble_slot(3, 255, 255); usb_driver_send_rumble_slot(-1, 255, 255); assert(bus[0].writes == w0 && bus[1].writes == w1 + 1);
 
     // The list for the Companion App has every controller, in the order of the virtual pads. Unchanged = not written again
-    assert(listed_pads() == 2 && strstr(status, "fw_bcd = 0x0900\nextended_state = 1\nbluetooth_ready = 1\nbluetooth_search = 1\nmore_bluetooth = 0\ndualsense_edge = 0\npairing_fix = 3\naudio_state = 5\n"));
+    assert(listed_pads() == 2 && strstr(status, "fw_bcd = 0x0900\nextended_state = 1\nbluetooth_ready = 1\nbluetooth_search = 1\nmore_bluetooth = 0\nmore_setting = 5\nbluetooth_both = 1\ndualsense_edge = 0\npairing_fix = 3\naudio_state = 5\n"));
     bt_pad = (AppLinkPad){ .slot = 0, .type = "dualsense", .name = "DualSense", .bluetooth = true, .battery = 40 };
     assert(listed_pads() == 3); bt_pad.slot = -1; assert(listed_pads() == 3);
     assert(strstr(strstr(status, "type = xbox360"), "slot = 0\nplayer = 0\nuser_id = 0x00000000\nuser = \ntype = dualsense"));   // not used yet: last

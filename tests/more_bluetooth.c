@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 #include "../daemon/src/bt_driver.c"
 
 DaemonConfig g_daemon_config;
@@ -52,7 +53,7 @@ uint64_t sceKernelGetProcessTime(void) { return now; }
 int daemon_sys_mkdir(const char *p, int m) { return 0; }
 int daemon_sys_open(const char *p, int flags, int mode) {
     if (!strcmp(p, "/dev/bt")) { assert(!fd_open); fd_open = 1; event_count = report_count = 0; return 3; }
-    int i = strstr(p, "bt_nintendo.") || strstr(p, "bt_xbox") || strstr(p, "bt_edge") || strstr(p, "bluetooth.") ? file_index(p, flags != 0) : -1;
+    int i = strstr(p, "bt_nintendo.") || strstr(p, "bt_xbox") || strstr(p, "bt_both") || strstr(p, "bt_edge") || strstr(p, "bluetooth.") ? file_index(p, flags != 0) : -1;
     if (i >= 0 && flags) files[i].text[0] = 0;
     return i < 0 ? -1 : 100 + i;
 }
@@ -194,13 +195,41 @@ static void install_505(void) {
     }
 }
 static bool original(void) { for (int i = 0; i < 5; i++) if (get32(layout_900[i][2]) != 0x06F8 || get32(layout_900[i][3]) != 0x1FAF || kernel[limit_at(i)] != 2) return false; return saves(0x06F8, 0xE051) && saves(0x06F8, 0xE052) && !saves(0x06F8, 0xE053); }
+// All the brands at the same time: the changed bytes run on this computer, with the registers of 9.00, in a copy of the kernel.
+// Where the five checks go when they accept and when they refuse
+static const uint32_t goes_to[5][2] = { { 0x5A5E90, 0x5A5FF2 }, { 0x5A66FF, 0x5A6710 }, { 0x5AB094, 0x5AAC1F }, { 0x5AAD46, 0x5AA227 }, { 0x5AADC8, 0x5AA227 } };
+#define COPY_AT 0x5A0000
+static uint8_t *copy;
+static uint64_t stack_of[32]; // [rbp - 8 * k] = stack_of[16 - k]
+int run_check(void *code, uint64_t vid, uint64_t pid, const void *device, void *rbp);
+__asm__(".text\nrun_check:\n push %rbx\n push %rbp\n push %r12\n push %r14\n mov %rdi, %r11\n mov %rdx, %r12\n mov %rcx, %rbx\n mov %rcx, %r14\n"
+        " mov %r8, %rbp\n mov %esi, %eax\n mov %rcx, %rdx\n mov %esi, %ecx\n call *%r11\n pop %r14\n pop %r12\n pop %rbp\n pop %rbx\n ret\n");
+static void copy_kernel(void) {
+    if (!copy) copy = mmap(NULL, 0x10000, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    assert(copy != MAP_FAILED); memcpy(copy, kernel + COPY_AT, 0x10000);
+    for (int i = 0; i < 5; i++) for (int k = 0; k < 2; k++) memcpy(copy + goes_to[i][k] - COPY_AT, k ? "\x31\xC0\xC3" : "\xB8\x01\x00\x00\x00\xC3", k ? 3 : 6);
+    memcpy(copy + 0x5AA882 - COPY_AT, "\xE9\xBF\x04\x00\x00", 5); // the end of the jump, which code_900 does not have
+}
+static bool runs(int i, uint16_t vid, uint16_t pid) {
+    static uint8_t device[64]; *(uint16_t *)(device + 0x28) = vid; *(uint16_t *)(device + 0x2A) = pid;
+    memset(stack_of, 0, sizeof stack_of);
+    uint32_t start = layout_900[i][2] - (i < 2 ? 2 : 1);
+    if (!i) { // its device is in rax, and the vendor in ecx: "mov rax, rdx" first
+        static uint8_t *first; if (!first) first = mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        uint8_t code[] = { 0x48, 0x89, 0xD0, 0x49, 0xBB, 0, 0, 0, 0, 0, 0, 0, 0, 0x41, 0xFF, 0xE3 }; void *to = copy + start - COPY_AT; memcpy(code + 5, &to, 8); memcpy(first, code, sizeof code);
+        return run_check(first, vid, pid, device, stack_of + 16);
+    }
+    return run_check(copy + start - COPY_AT, vid, pid, device, stack_of + 16);
+}
+static bool both_on(void) { return get32(layout_900[0][2]) == 0x045E && kernel[layout_900[0][2] + 4] == 0x74; }
 static bool accepts(uint16_t vid, uint16_t pid) { // what the changed code does, at all five places
+    if (both_on()) { copy_kernel(); for (int i = 0; i < 5; i++) if (!runs(i, vid, pid)) return false; return true; }
     for (int i = 0; i < 5; i++) if (vid != get32(layout_900[i][2]) || (uint16_t)(pid + get32(layout_900[i][3])) >= kernel[limit_at(i)]) return false;
     return true;
 }
 
 static int code_reads, code_rc, edge_entries, edge_rc, edge_kexecs;
-static uint16_t registered[16]; static int register_max = 16;
+static uint16_t registered[32]; static int register_max = 32, both_rc; static uint32_t both_late; // a byte that changes just before patch_both
 long daemon_syscall(long n, ...) {
     va_list v; va_start(v, n); long a = va_arg(v, long), b = va_arg(v, long), c = va_arg(v, long); va_end(v);
     if (n == SYS_KQUEUE) return 4;
@@ -218,6 +247,14 @@ long daemon_syscall(long n, ...) {
             if (kexec_rc) return kexec_rc;
             int rc = find_second_vendor(kernel, r);
             if (rc == 0) write_second_vendor(kernel, r);
+            return rc;
+        }
+        if (a == (long)patch_both) {
+            struct BothRequest *r = (void *)b;
+            if (both_rc) return both_rc;
+            if (both_late) kernel[both_late] ^= 1;
+            int rc = find_both(kernel, r);
+            if (rc == 0) write_both(kernel, r);
             return rc;
         }
         if (a == (long)patch_edge) {
@@ -485,7 +522,7 @@ static void test_edge(void) {
 
 static void test_low_energy(void) {
     const Brand *series = &s_brands[BRAND_XBOX_LE];
-    memset(files, 0, sizeof files); code_reads = 0;
+    memset(files, 0, sizeof files); code_reads = 0; s_save_place = 0; s_both_possible = 0; // the question for two brands is in test_both()
     g_daemon_config.more_bluetooth = 3; start(); assert(!code_reads && !saves(0x045E, 0x02FD) && saves(0x06F8, 0xE051) && bt_driver_low_energy_state() == -1 && !bt_driver_low_energy_guard()); stop();
 
     // Six places or nothing
@@ -532,7 +569,7 @@ static void test_low_energy(void) {
     memset(files, 0, sizeof files); g_daemon_config.more_bluetooth = 4; start(); run(31); assert(!has_file(series->pending)); assert(bt_driver_low_energy_guard() && has_file(series->pending)); run(31); assert(!has_file(series->pending) && !has_file(series->proven));
     stop(); write_marker(series->blocked, search_tag(0x0900)); start(); assert(state() == MORE_CRASHED && original() && bt_driver_low_energy_state() == MORE_CRASHED && !bt_driver_low_energy_guard()); stop();
     // OneFamily stopped without putting it back
-    memset(files, 0, sizeof files); start(); ds_entries = sw_entries = 0; fd_open = 0; s_bt_registered = false; s_bt_running = false; s_bt_fd = -1; s_more_registered = 0; s_more_state = 0; bt_devices_reset(); slots_open = 0;
+    memset(files, 0, sizeof files); start(); ds_entries = sw_entries = 0; fd_open = 0; s_bt_registered = false; s_bt_running = false; s_bt_fd = -1; memset(s_more_registered, 0, sizeof s_more_registered); s_more_state = 0; bt_devices_reset(); slots_open = 0;
     assert(!original()); start(); assert(state() == MORE_ON); stop();
     // FW 13.52, where the first of the six places that are searched is the one for the keys
     firmware = 0x1352; start(); assert(state() == MORE_ON && saves(0x045E, 0x0B13)); stop();
@@ -557,12 +594,79 @@ static void test_brands(void) {
     g_daemon_config.more_bluetooth = 1; bt_driver_refresh_settings(); assert(state() == MORE_ON && accepts(0x057E, 0x2009) && !has_file(xbox->blocked)); stop();
     write_marker(BLOCKED, search_tag(0x0900)); start(); assert(state() == MORE_CRASHED); g_daemon_config.more_bluetooth = 2; bt_driver_refresh_settings(); assert(state() == MORE_ON); stop(); // without commands
     // The table of the driver is nearly full: the first products are there
-    g_daemon_config.more_bluetooth = 1; register_max = 3; start(); assert(state() == MORE_ON && sw_entries == 3 && registered[0] == 0x2009 && registered[1] == 0x2006 && registered[2] == 0x2007); register_max = 16; stop();
+    g_daemon_config.more_bluetooth = 1; register_max = 3; start(); assert(state() == MORE_ON && sw_entries == 3 && registered[0] == 0x2009 && registered[1] == 0x2006 && registered[2] == 0x2007); register_max = 32; stop();
     // Left on another brand by a OneFamily that was killed
-    g_daemon_config.more_bluetooth = 3; start(); ds_entries = sw_entries = 0; fd_open = 0; s_bt_registered = false; s_bt_running = false; s_bt_fd = -1; s_more_registered = 0; s_more_state = 0; bt_devices_reset(); slots_open = 0;
+    g_daemon_config.more_bluetooth = 3; start(); ds_entries = sw_entries = 0; fd_open = 0; s_bt_registered = false; s_bt_running = false; s_bt_fd = -1; memset(s_more_registered, 0, sizeof s_more_registered); s_more_state = 0; bt_devices_reset(); slots_open = 0;
     g_daemon_config.more_bluetooth = 1; start(); assert(state() == MORE_ON && accepts(0x057E, 0x2009) && !accepts(0x045E, 0x02FD)); stop();
     // One place with another limit, or of another brand: nothing is changed
     kernel[limit_at(2)] = 3; start(); assert(state() == MORE_MISSING && !sw_entries); kernel[limit_at(2)] = 2; stop();
+}
+
+static AppLinkBluetooth app_state(void) { AppLinkBluetooth b = { 0 }; bt_driver_app_state(&b); return b; }
+static void choose(int setting) { g_daemon_config.more_bluetooth = setting; bt_driver_refresh_settings(); }
+static void test_both(void) {
+    static const uint8_t ds[10] = { 0x01, 0x80, 0x80, 0x80, 0x80, 8 }; uint8_t before[0x10000], changed[0x10000];
+    const Brand *both = &s_brands[BRAND_BOTH];
+    memset(files, 0, sizeof files); install(); memcpy(before, kernel + COPY_AT, sizeof before); firmware = 0x0900; g_daemon_config.dualsense_edge = 0; no_ids = false; xbox_id = 0x045E02FD;
+    // Without another brand nothing is read, so it is not known. With one it is
+    s_both_possible = -1; s_save_place = 0; g_daemon_config.more_bluetooth = 0; start(); assert(app_state().both == -1 && !app_state().more_setting);
+    choose(1); assert(state() == MORE_ON && app_state().both == 1 && app_state().more_setting == 1 && logged("at the same time: possible") && !both_on());
+
+    // The second one is added: the first keeps its place, and then everything goes back as it was
+    event(0x18, SWITCH); short_report(0, 0, 8, 0x80); run(0.1); assert(slots_open == 1);
+    choose(5); assert(state() == MORE_ON && both_on() && app_state().both == 1 && app_state().more_setting == 5 && sw_entries == 24 && ds_entries == 4 && has_file(both->pending) && !has_file(PENDING));
+    memcpy(changed, kernel + COPY_AT, sizeof changed); copy_kernel();
+    for (int i = 0; i < 5; i++) for (unsigned v = 0; v < 65536; v++) for (unsigned p = 0; p < 65536; p += 4099) assert(runs(i, v, p) == (v == 0x045E || v == 0x057E));
+    assert(saves(0x045E, 0x0B13) && saves(0x045E, 0x0B22) && !saves(0x057E, 0x2009) && sony(0x0CE6) && !sony(0x0DF2)); // the keys of Low Energy, the DualSense
+    // What the code after the fourth and the fifth check finds in the stack is there, also the vendor that the original one saved
+    assert(runs(3, 0x057E, 0x2009) && (uint32_t)stack_of[16 - 0x58 / 8] == 0x057E && (uint16_t)stack_of[16 - 0x40 / 8] == 0x057E);
+    // Only inside the six checks
+    for (int k = 0; k < 0x10000; k++) if (before[k] != changed[k]) { uint32_t at = COPY_AT + k; bool in = false; for (int i = 0; i < 5; i++) in |= at >= layout_900[i][2] - 2 && at < layout_900[i][2] + 0x2A; assert(in); }
+
+    // Three controllers of three brands and a DualSense, together
+    full_mode = false; event(0x18, SWITCH); event(0x18, DUALSENSE); event(0x18, XBOX); event(0x18, SERIES); run(0.01);
+    short_report(2, 0, 8, 0x80); input(DUALSENSE, ds, 10); xbox_address = XBOX; xbox_report("01008000800080008000000000000000"); xbox_address = SERIES; xbox_report("01008000800080008000000000000000"); xbox_address = XBOX; run(0.1);
+    assert(slots_open == 15 && app_pads() == 4 && bt_dev_find(SWITCH)->kind == KIND_NINTENDO && bt_dev_find(XBOX)->kind == KIND_XBOX && bt_dev_find(SERIES)->kind == KIND_XBOX && bt_dev_find(DUALSENSE)->kind == KIND_DUALSENSE);
+    assert(bt_driver_low_energy_state() == 1 && bt_driver_low_energy_guard());
+    event(0x18, SWITCH); for (int k = 0; k < 40; k++) { run(1); short_report(0, 0, 8, 0x80); } assert(has_file(both->proven) && !has_file(both->pending)); // worked for 30 s
+    choose(0); assert(!memcmp(before, kernel + COPY_AT, sizeof before) && !sw_entries && original() && app_state().both == 1);
+    choose(5); assert(both_on() && !memcmp(changed, kernel + COPY_AT, sizeof changed)); // the same bytes again
+    choose(4); assert(!both_on() && accepts(0x045E, 0x0B13) && !accepts(0x057E, 0x2009) && state() == MORE_ON); choose(5); assert(both_on());
+    stop(); assert(!memcmp(before, kernel + COPY_AT, sizeof before));
+
+    // With the Edge: two changes near each other, turned on and off in any order
+    g_daemon_config.dualsense_edge = 1; start(); assert(both_on() && sony(0x0DF2) && edge_entries == 2); g_daemon_config.dualsense_edge = 0; bt_driver_refresh_settings(); assert(both_on() && edge_original());
+    g_daemon_config.dualsense_edge = 1; bt_driver_refresh_settings(); choose(1); assert(!both_on() && sony(0x0DF2)); choose(0); g_daemon_config.dualsense_edge = 0; bt_driver_refresh_settings(); assert(!memcmp(before, kernel + COPY_AT, sizeof before));
+
+    // The console stopped with all of them: off, also for the next question of the app, until the user chooses it in Settings
+    choose(1); stop(); memset(files, 0, sizeof files); write_marker(both->blocked, search_tag(0x0900)); g_daemon_config.more_bluetooth = 5;
+    start(); assert(state() == MORE_CRASHED && original() && !sw_entries && !app_state().both && has_file(both->blocked));
+    choose(4); assert(state() == MORE_ON && !app_state().both && has_file(both->blocked)); choose(0); choose(1); assert(has_file(both->blocked) && !app_state().both);
+    choose(5); assert(state() == MORE_ON && both_on() && !has_file(both->blocked) && app_state().both == 1); stop();
+
+    // The kernel or the driver says no: nothing is left behind, and one brand still works
+    start(); choose(1); both_rc = 5; choose(5); assert(state() == MORE_FAILED && !app_state().both && !memcmp(before, kernel + COPY_AT, sizeof before) && !has_file(both->pending)); both_rc = 0;
+    choose(1); assert(state() == MORE_ON); register_rc = 1; choose(5); assert(state() == MORE_FAILED && !memcmp(before, kernel + COPY_AT, sizeof before) && !app_state().both); register_rc = 0; choose(3); assert(state() == MORE_ON); stop();
+
+    // The kernel changes between the reading and the writing: nothing is written
+    start(); choose(0); memcpy(before, kernel + COPY_AT, sizeof before); choose(1); both_late = layout_900[4][2] + 1; choose(5); before[both_late - COPY_AT] ^= 1;
+    assert(state() == MORE_MISSING && !app_state().both && !sw_entries && !memcmp(before, kernel + COPY_AT, sizeof before)); kernel[both_late] ^= 1; both_late = 0; choose(0); stop();
+
+    // Any other byte in one of the checks: not possible, nothing is written, and one brand works. Bytes of addresses and of the stack may differ
+    int refused = 0, other = 0;
+    for (int i = 0; i < 5; i++) for (uint32_t at = layout_900[i][2] + 4; at < layout_900[i][3] + 12; at++) for (int bit = 0; bit < 8; bit++) {
+        install(); kernel[at] ^= 1 << bit; memcpy(changed, kernel + COPY_AT, sizeof changed);
+        struct BothRequest plan; s_current_fw_bcd = 0x0900; s_save_place = SAVE;
+        long rc = both_plan(&plan); assert(!memcmp(changed, kernel + COPY_AT, sizeof changed));
+        if (rc) { refused++; assert(plan.wrong == (uint32_t)i + 1); } else { other++; for (int n = 0; n < 6; n++) assert(plan.edit[n].size >= 8 && plan.edit[n].size <= BOTH_BYTES); }
+    }
+    assert(refused > 800 && other < 120); // accepted: only where the product is read from, and where the stack is written
+    for (int i = 0; i < 5; i++) {
+        install(); kernel[layout_900[i][2] + 4] = 0x90; s_both_possible = -1; memcpy(before, kernel + COPY_AT, sizeof before);
+        g_daemon_config.more_bluetooth = 1; start(); assert(state() == MORE_ON && !app_state().both && logged("not on this firmware"));
+        choose(5); assert(state() == MORE_MISSING && !memcmp(before, kernel + COPY_AT, sizeof before) && !sw_entries); choose(4); assert(state() == MORE_ON); stop();
+    }
+    install(); s_both_possible = -1; s_save_place = 0; g_daemon_config.more_bluetooth = 0;
 }
 
 int main(int argc, char **argv) {
@@ -664,7 +768,7 @@ int main(int argc, char **argv) {
     kexec_rc = 22; assert(bt_driver_init() == 0 && state() == MORE_FAILED && !sw_entries); kexec_rc = 0; stop();
     register_rc = 2; assert(bt_driver_init() == 0 && state() == MORE_FAILED && !sw_entries && original()); register_rc = 0; stop();
     // Left changed by a OneFamily that was killed
-    start(); ds_entries = sw_entries = 0; fd_open = 0; s_bt_registered = false; s_bt_running = false; s_bt_fd = -1; s_more_registered = 0; s_more_state = 0; bt_devices_reset(); slots_open = 0;
+    start(); ds_entries = sw_entries = 0; fd_open = 0; s_bt_registered = false; s_bt_running = false; s_bt_fd = -1; memset(s_more_registered, 0, sizeof s_more_registered); s_more_state = 0; bt_devices_reset(); slots_open = 0;
     assert(!original()); start(); assert(state() == MORE_ON); stop();
 
     // FW 13.52: six places, the first is another check. FW 10.01: places of the search. Below 9.00: the same,
@@ -701,7 +805,7 @@ int main(int argc, char **argv) {
     kernel[0x5B683A - 1] = 0x3D; put32(0x5B683A, 0x1000);
     assert(extra_product_place(kernel, 0x1352, 0) == 0x5B683A && !extra_product_place(kernel, 0x1352, 1) && !extra_product_place(kernel, 0x1350, 0));
     put32(0x5B683A, 0x0CE6); assert(extra_product_place(kernel, 0x1352, 1) == 0x5B683A && !extra_product_place(kernel, 0x1352, 0));
-    test_joycon(); test_xbox(); test_brands(); test_low_energy(); test_edge();
+    test_joycon(); test_xbox(); test_brands(); test_low_energy(); test_edge(); test_both();
     puts("more_bluetooth: OK");
     return 0;
 }

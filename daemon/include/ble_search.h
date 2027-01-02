@@ -7,7 +7,7 @@
 // Search for controllers that use Bluetooth Low Energy, and connection of the Xbox ones (Xbox Series, and Xbox One with newer
 // software). Nothing starts by itself. The Companion App asks with /data/onefamily/onefamily.blesearch:
 //   "<number> start", "<number> stop", "<number> connect <pick>", with the pick of the last search.
-// The result is in onefamily.status. For a connection more_bluetooth must be 4: the app sets it.
+// The result is in onefamily.status. For a connection more_bluetooth must be 4 or 5: the app sets it.
 
 #define BLE_PADS 5
 

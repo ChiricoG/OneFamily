@@ -284,17 +284,22 @@ static void test_kbm() {
 // Connect by Bluetooth, from its line in the Controllers page. The payload answers in its status file
 static const char SEARCH[] = "/data/onefamily/onefamily.blesearch";
 static const char REPORT[] = "/data/onefamily/report.txt";
-static void ble(const char* fields) { put("/data/onefamily/onefamily.status", std::string("format = 2\nfw_bcd = 0x0900\nble_stopped = 0\n") + fields + xbox(1) + "end = 1\n"); frames(25); }
+static int s_both, s_more = 1;      // what the payload says about the brands
+static std::string brands(int more) { return "more_setting = " + std::to_string(more) + "\nmore_bluetooth = " + std::to_string(more ? s_more : 0) + "\nbluetooth_both = " + std::to_string(s_both) + "\n"; }
+static void ble(const char* fields) { put("/data/onefamily/onefamily.status", "format = 2\nfw_bcd = 0x0900\nbluetooth_ready = 1\nble_stopped = 0\n" + brands(ui.cfg.more_bluetooth) + fields + xbox(1) + "end = 1\n"); frames(25); }
 static bool shown(SearchView::Page page) { return ui.view.page == ControllersView::CONNECT && ui.view.search.page == page; }
 static bool in_list() { return ui.view.page == ControllersView::LIST && ui.view.line == ControllersView::CONNECT_LINE && ui.view.search.page == SearchView::CLOSED && !s_exited; }
-static void back() { tap(CIRCLE); assert(in_list()); frames(35); } // for a moment no button is a command
+static void choose(int kind) { tap(CROSS); assert(shown(SearchView::CHOOSE)); while (ui.view.search.kind != kind) tap(DOWN); }
+static void enter() { choose(SearchView::XBOX); tap(CROSS); }
+static void leave() { tap(CIRCLE); assert(in_list()); frames(35); } // for a moment no button is a command
+static void back() { tap(CIRCLE); assert(shown(SearchView::CHOOSE)); leave(); }
 
 // Connection of a controller that the search found
 static void test_connection(const SearchView& v) {
     #define FOUND "ble_seconds = 9\nble_pad = 1 Gamepad\nble_pick = 0\nble_pad = 3 Xbox Wireless Controller\nble_pick = 7\n"
     #define LINK(step, error) ble("ble_state = 2\nble_id = 7\nble_pad = 3 Xbox Wireless Controller\nble_pick = 7\nble_link = " #step "\nble_link_error = " #error "\nble_seconds = 21\n")
     assert(in_list() && ui.cfg.more_bluetooth == 0);
-    ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); assert(shown(SearchView::READY)); tap(CROSS); assert(get(SEARCH) == "6 start\n");
+    ble("ble_state = 0\nble_id = 5\n"); enter(); assert(shown(SearchView::READY)); tap(CROSS); assert(get(SEARCH) == "6 start\n");
 
     // Found while it searches: the Xbox is selected, but a Cross meant for "Stop" in that moment does nothing
     put("/data/onefamily/onefamily.status", std::string("format = 2\nfw_bcd = 0x0900\nble_state = 1\nble_id = 6\n" FOUND) + xbox(1) + "end = 1\n");
@@ -314,7 +319,7 @@ static void test_connection(const SearchView& v) {
     tap(CIRCLE); assert(ui.view.page == ControllersView::LIST && ui.view.line == ControllersView::PADS && !v.link.step && get(SEARCH) == "<none>"); frames(35); tap(UP); tap(UP);
 
     // Try again after an error, cancel, no answer. A report only for what the user cannot solve
-    #define SEARCH_AGAIN() do { ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); tap(CROSS); ble("ble_state = 2\nble_id = 6\n" FOUND); assert(shown(SearchView::FINISHED) && v.can_connect()); } while (0)
+    #define SEARCH_AGAIN() do { ble("ble_state = 0\nble_id = 5\n"); enter(); tap(CROSS); ble("ble_state = 2\nble_id = 6\n" FOUND); assert(shown(SearchView::FINISHED) && v.can_connect()); } while (0)
     SEARCH_AGAIN(); tap(CROSS); assert(v.link.step == 1 && get(SEARCH) == "7 connect 7\n"); tap(CIRCLE); assert(!v.link.step && shown(SearchView::FINISHED) && get(SEARCH) == "7 stop\n");
     ble("ble_state = 2\nble_id = 6\n"); tap(CROSS); assert(get(SEARCH) == "7 connect 7\n"); LINK(1, 3); assert(v.link.error == 3 && !v.link.runs()); tap(SQUARE); assert(get(REPORT) == "<none>");
     LINK(1, 5); sceKernelUnlink(SEARCH); tap(CROSS); assert(v.link.step == 1 && !v.link.error && get(SEARCH) == "8 connect 7\n"); frames(320); assert(v.link.error == LinkView::NO_PAYLOAD); tap(CIRCLE); assert(shown(SearchView::FINISHED));
@@ -325,8 +330,72 @@ static void test_connection(const SearchView& v) {
     for (int more = 3; more >= 0; more--) {
         while (ui.tab != TAB_SETTINGS) tap(L1); while (ui.card != 5) tap(DOWN); tap(LEFT); assert(ui.cfg.more_bluetooth == more); while (ui.card != 0) tap(DOWN);
         while (ui.tab != TAB_CONTROLLERS) tap(R1); assert(in_list());
-        ble("ble_state = 0\nble_id = 0\n"); tap(CROSS); frames(2); assert(shown(SearchView::READY) && v.otherBrand == BRANDS[more]); tap(CROSS); assert(v.otherBrand == BRANDS[more]); back();
+        ble("ble_state = 0\nble_id = 0\n"); enter(); frames(2); assert(shown(SearchView::READY) && v.otherBrand == BRANDS[more]); tap(CROSS); assert(v.otherBrand == BRANDS[more]); back();
     }
+}
+// Which controller do you want to connect? The brand is set by the page
+static std::string switch_pad(const char* type, int slot) { return std::string("[pad]\nslot = ") + std::to_string(slot) + "\nplayer = 2\ntype = " + type + "\nname = Switch Pro Controller\nvid = 0x057E\npid = 0x2009\nbluetooth = 1\n"; }
+static std::string dualsense_pad(int pid, int silent) { char t[200]; snprintf(t, sizeof(t), "[pad]\nslot = 3\nplayer = 3\ntype = dualsense\nname = DualSense\nvid = 0x054C\npid = 0x%04X\nbluetooth = 1\nsilent = %d\n", pid, silent); return t; }
+static void set_brand(int more) { // in Settings
+    while (ui.tab != TAB_SETTINGS) tap(L1); while (ui.card != 5) tap(DOWN); while (ui.cfg.more_bluetooth > more) tap(LEFT); while (ui.cfg.more_bluetooth < more) tap(RIGHT); while (ui.card != 0) tap(DOWN);
+    while (ui.tab != TAB_CONTROLLERS) tap(R1); assert(in_list());
+}
+static void test_choose(const SearchView& v) {
+    const GuideView& g = v.guide;
+    #define IDLE "ble_state = 0\nble_id = 0\n"
+    // Every kind, from every setting: what is set then, what the page says before. Simple is a choice of the user, it is not lost in the other mode
+    static const int OWN[] = { 0, 0, 4, 1, 3 };
+    static const char* const NAME[] = { "", "Nintendo", "Nintendo", "Older Xbox One", "Xbox", "" };
+    for (s_both = -1; s_both <= 1; s_both++) for (int kind = SearchView::XBOX; kind < SearchView::KINDS; kind++) for (int now = 0; now <= 5; now++) {
+        set_brand(now); ble(IDLE); choose(kind); frames(2);
+        const bool same = now == 5 || now == OWN[kind] || (now == 2 && OWN[kind] == 1), add = !same && now && now != 2 && s_both == 1;
+        const int want = same ? now : add ? 5 : OWN[kind];
+        assert(v.otherBrand == (same || add ? "" : NAME[now]) && v.addsTo == (add ? NAME[now] : "") && v.used[kind] == same && !v.used[SearchView::EDGE]);
+        sceKernelUnlink(RELOAD); tap(CROSS);
+        if (kind == SearchView::XBOX) { assert(shown(SearchView::READY) && ui.cfg.more_bluetooth == now && get(RELOAD) == "<none>"); back(); continue; } // only with the connection
+        assert(shown(SearchView::GUIDE) && g.step == (same ? 2 : 1) && ui.cfg.more_bluetooth == want && (get(RELOAD) != "<none>") == (want != now) && get(INI_FILE_PATH).find("more_bluetooth = " + std::to_string(want) + "\n") != std::string::npos);
+        ble(IDLE); assert(g.step == 2 && !g.error); back(); assert(ui.cfg.more_bluetooth == want);
+    }
+    // The state of the setting before does not count. Then pairing, one Joy-Con that waits, buttons
+    s_both = 1; set_brand(4); ble(IDLE); choose(SearchView::SWITCH); tap(CROSS); frames(60); assert(ui.cfg.more_bluetooth == 5 && g.step == 1 && !g.error); // the file still says 4
+    ble(IDLE); assert(g.step == 2); frames(700); assert(g.step == 2 && !g.error); tap(CROSS); tap(SQUARE); tap(TRIANGLE); tap(OPTIONS); tap(R1); tap(L1); tap(DOWN); assert(g.step == 2 && !s_exited && ui.tab == TAB_CONTROLLERS);
+    ble((IDLE + switch_pad("joycon_wait", 0)).c_str()); assert(g.step == 3 && g.grip); ble((IDLE + switch_pad("switch_pro", 2)).c_str()); assert(g.step == GuideView::DONE && g.player == 2 && g.name == "Switch Pro Controller");
+    sceKernelUnlink(REPORT); tap(CROSS); tap(SQUARE); assert(g.step == GuideView::DONE && get(REPORT) == "<none>");
+    tap(CIRCLE); assert(ui.view.page == ControllersView::LIST && ui.view.line == ControllersView::PADS && v.page == SearchView::CLOSED && ui.cfg.more_bluetooth == 5); frames(35); while (!in_list()) tap(DOWN);
+    // One that is already there is not the new one
+    ble((IDLE + switch_pad("switch_pro", 2)).c_str()); choose(SearchView::SWITCH); tap(CROSS); frames(60); assert(g.step == 2);
+    ble((IDLE + switch_pad("switch_pro", 2) + switch_pad("switch_pro", 4)).c_str()); assert(g.step == GuideView::DONE); tap(CIRCLE); frames(35); while (!in_list()) tap(DOWN);
+
+    // Together it does not work: Cross uses only the new one, Circle brings back the one before
+    for (int again = 0; again < 2; again++) {
+        s_both = 1; s_more = 1; set_brand(1); ble(IDLE); choose(SearchView::OLD_XBOX); tap(CROSS); assert(ui.cfg.more_bluetooth == 5);
+        s_both = 0; s_more = 4; ble(IDLE); assert(g.error == GuideView::FAILED && g.together && g.step == 1); sceKernelUnlink(RELOAD);
+        if (again) { tap(CROSS); assert(ui.cfg.more_bluetooth == 3 && g.step == 1 && !g.error && get(RELOAD) != "<none>"); s_more = 1; ble(IDLE); assert(g.step == 2); back(); assert(ui.cfg.more_bluetooth == 3); }
+        else { tap(CIRCLE); assert(ui.cfg.more_bluetooth == 1 && get(RELOAD) != "<none>" && shown(SearchView::CHOOSE)); leave(); }
+    }
+    // The same while an Xbox connects
+    s_both = s_more = 1; set_brand(1); ble(IDLE); enter(); tap(CROSS); ble("ble_state = 2\nble_id = 1\nble_pad = 3 Xbox Wireless Controller\nble_pick = 7\n"); assert(v.can_connect() && v.addsTo == "Nintendo" && v.otherBrand.empty());
+    tap(CROSS); assert(ui.cfg.more_bluetooth == 5 && v.link.step == 1); s_both = 0; s_more = 2;
+    ble("ble_state = 2\nble_id = 2\nble_pad = 3 Xbox Wireless Controller\nble_pick = 7\nble_link = 1\nble_link_error = 1\n"); assert(v.link.error == 1 && v.link.alone);
+    tap(CROSS); assert(ui.cfg.more_bluetooth == 4 && v.link.step == 1 && !v.link.error && !v.link.alone); tap(CIRCLE); back(); s_more = 1;
+
+    // Not on this PS4, off after a crash, no answer, an older payload, firmware 8.52, no payload
+    for (int state = 2; state <= 4; state++) {
+        set_brand(0); s_more = 1; s_both = 0; ble(IDLE); choose(SearchView::SWITCH); tap(CROSS); s_more = state; ble(IDLE); assert((int)g.error == state - 1 && !g.together && ui.cfg.more_bluetooth == 1);
+        sceKernelUnlink(REPORT); tap(CROSS); assert(g.error); tap(SQUARE); assert(get(REPORT) != "<none>"); back(); assert(ui.cfg.more_bluetooth == 0);
+    }
+    s_more = 1; ble(IDLE); choose(SearchView::SWITCH); tap(CROSS); frames(320); assert(g.error == GuideView::NO_PAYLOAD); tap(CROSS); assert(!g.error && g.step == 1); ble(IDLE); assert(g.step == 2); back();
+    status(xbox(1)); frames(25); for (int kind = SearchView::XBOX; kind < SearchView::KINDS; kind++) { choose(kind); tap(CROSS); assert(shown(SearchView::CANNOT)); tap(DOWN); assert(shown(SearchView::CHOOSE)); leave(); }
+    ble("fw_bcd = 0x0852\nble_state = 3\n"); enter(); assert(shown(SearchView::CANNOT) && has(v.text, "8.52")); tap(CROSS); assert(shown(SearchView::CANNOT)); back();
+
+    // The DualSense needs no setting. The Edge turns its own on
+    ble(IDLE); choose(SearchView::DUALSENSE); sceKernelUnlink(RELOAD); tap(CROSS); frames(3); assert(g.step == 2 && !g.cable && get(RELOAD) == "<none>"); ble((IDLE + dualsense_pad(0x0DF2, 0)).c_str()); assert(g.step == 2);
+    ble((IDLE + dualsense_pad(0x0CE6, 2)).c_str()); assert(g.step == 3 && g.silent); ble(IDLE); assert(g.step == 2); ble((IDLE + dualsense_pad(0x0CE6, 0)).c_str()); assert(g.step == GuideView::DONE && g.player == 3); tap(CIRCLE); frames(35); while (!in_list()) tap(DOWN);
+    ble(IDLE "cable_pairing = 1\n"); choose(SearchView::DUALSENSE); tap(CROSS); frames(3); assert(g.cable); back(); ble(IDLE "bluetooth_ready = 0\n"); choose(SearchView::DUALSENSE); tap(CROSS); frames(3); assert(g.error == GuideView::NO_BLUETOOTH); back();
+    const int edge = ui.cfg.dualsense_edge; ui.cfg.dualsense_edge = 0;
+    ble(IDLE "dualsense_edge = 0\n"); choose(SearchView::EDGE); tap(CROSS); frames(3); assert(ui.cfg.dualsense_edge == 1 && get(RELOAD) != "<none>" && g.step == 1); ble(IDLE "dualsense_edge = 1\n"); assert(g.step == 2);
+    ble((IDLE "dualsense_edge = 1\n" + dualsense_pad(0x0DF2, 0)).c_str()); assert(g.step == GuideView::DONE); tap(CIRCLE); frames(35); while (!in_list()) tap(DOWN); ui.cfg.dualsense_edge = edge;
+    set_brand(0); s_both = 0;
 }
 static void test_search() {
     const std::string old = get("/data/onefamily/onefamily.status");
@@ -334,14 +403,14 @@ static void test_search() {
     sceKernelUnlink(SEARCH); sceKernelUnlink(REPORT);
     // Without the payload, then with an older one that does not know it
     while (ui.view.line != ControllersView::CONNECT_LINE) tap(DOWN); assert(in_list());
-    ble(""); tap(CROSS); assert(shown(SearchView::NOT_POSSIBLE) && v.title == "Restart the PS4"); tap(CROSS); tap(SQUARE); assert(shown(SearchView::NOT_POSSIBLE) && get(SEARCH) == "<none>" && get(REPORT) == "<none>");
+    ble(""); enter(); assert(shown(SearchView::CANNOT) && v.title == "Restart the PS4"); tap(CROSS); tap(SQUARE); assert(shown(SearchView::CANNOT) && get(SEARCH) == "<none>" && get(REPORT) == "<none>");
     tap(OPTIONS); tap(R1); tap(L1); assert(!s_exited && ui.tab == TAB_CONTROLLERS); back();
 
     // Nothing is asked until Cross. Circle leaves
-    ble("ble_state = 0\nble_id = 0\n"); tap(CROSS); assert(shown(SearchView::READY) && !v.stopped && get(SEARCH) == "<none>");
+    ble("ble_state = 0\nble_id = 0\n"); enter(); assert(shown(SearchView::READY) && !v.stopped && get(SEARCH) == "<none>");
     tap(TRIANGLE); tap(SQUARE); tap(DOWN); assert(shown(SearchView::READY) && get(SEARCH) == "<none>"); back(); assert(get(SEARCH) == "<none>");
 
-    tap(CROSS); tap(CROSS); assert(shown(SearchView::SEARCHING) && get(SEARCH) == "1 start\n" && v.seconds == 30); sceKernelUnlink(SEARCH);
+    enter(); tap(CROSS); assert(shown(SearchView::SEARCHING) && get(SEARCH) == "1 start\n" && v.seconds == 30); sceKernelUnlink(SEARCH);
     ble("ble_state = 1\nble_id = 1\nble_seconds = 18\nble_others = 6\nble_pad = 3 Xbox Wireless Controller\nble_pick = 0\nble_pad = 0\nble_pad = 1 Gamepad = X\n");
     assert(shown(SearchView::SEARCHING) && v.seconds == 18 && v.pads.size() == 3 && v.pads[0].name == "Xbox Wireless Controller" && v.pads[0].signal == 3 && !v.can_connect());
     assert(v.pads[1].name == "Unknown controller" && v.pads[1].signal == 0 && v.pads[2].name == "Gamepad = X" && v.others == 6);
@@ -357,13 +426,14 @@ static void test_search() {
 
     // Every other answer. A report only when it should have worked
     for (int state = 3; state <= 6; state++) {
-        ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); tap(CROSS); assert(get(SEARCH) == "6 start\n");
+        ble("ble_state = 0\nble_id = 5\n"); enter(); tap(CROSS); assert(get(SEARCH) == "6 start\n");
         ble(("ble_state = " + std::to_string(state) + "\nble_id = 6\n").c_str()); assert(shown(SearchView::NOT_POSSIBLE) && !v.title.empty() && !v.text.empty() && v.report == (state >= 5));
         tap(SQUARE); assert((get(REPORT) != "<none>") == (state >= 5) && (state < 5 || has(ui.toast, "Report ready"))); back();
     }
-    ble("ble_state = 0\nble_id = 5\n"); tap(CROSS); tap(CROSS); frames(320); assert(shown(SearchView::NOT_POSSIBLE) && v.title == "No answer"); back();
-    ble("ble_state = 0\nble_id = 0\nble_stopped = 1\n"); tap(CROSS); assert(shown(SearchView::READY) && v.stopped); back();
+    ble("ble_state = 0\nble_id = 5\n"); enter(); tap(CROSS); frames(320); assert(shown(SearchView::NOT_POSSIBLE) && v.title == "No answer"); back();
+    ble("ble_state = 0\nble_id = 0\nble_stopped = 1\n"); enter(); assert(shown(SearchView::READY) && v.stopped); back();
     test_connection(v);
+    test_choose(v);
     sceKernelUnlink(SEARCH); put("/data/onefamily/onefamily.status", old); frames(40);
 }
 
@@ -604,7 +674,7 @@ int main() {
     // More Bluetooth Controllers: five choices, written at once, and the rows below it still change their own value
     for (int i = 0; i < 4; i++) tap(DOWN); assert(ui.card == 5 && ui.cfg.more_bluetooth == 0); tap(LEFT); assert(ui.cfg.more_bluetooth == 0);
     tap(RIGHT); assert(ui.cfg.more_bluetooth == 1 && get(INI_FILE_PATH).find("more_bluetooth = 1\n") != std::string::npos);
-    for (int i = 0; i < 5; i++) tap(RIGHT); assert(ui.cfg.more_bluetooth == 4 && get(INI_FILE_PATH).find("more_bluetooth = 4\n") != std::string::npos); for (int i = 0; i < 4; i++) tap(LEFT); assert(ui.cfg.more_bluetooth == 0 && ui.cfg.switch_index == 0);
+    for (int i = 0; i < 6; i++) tap(RIGHT); assert(ui.cfg.more_bluetooth == 5 && get(INI_FILE_PATH).find("more_bluetooth = 5\n") != std::string::npos); for (int i = 0; i < 5; i++) tap(LEFT); assert(ui.cfg.more_bluetooth == 0 && ui.cfg.switch_index == 0);
     tap(DOWN); tap(RIGHT); assert(ui.cfg.dualsense_edge == 1 && get(INI_FILE_PATH).find("dualsense_edge = 1\n") != std::string::npos); tap(LEFT); assert(ui.cfg.dualsense_edge == 0);
     tap(DOWN); assert(ui.cfg.ds_usb_pair == 1); tap(RIGHT); assert(ui.cfg.ds_usb_pair == 0 && get(INI_FILE_PATH).find("dualsense_usb_pair = 0\n") != std::string::npos); tap(LEFT); assert(ui.cfg.ds_usb_pair == 1);
     tap(DOWN); tap(RIGHT); assert(ui.cfg.notifications_index == 1); tap(LEFT); assert(ui.cfg.notifications_index == 0);

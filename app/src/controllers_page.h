@@ -9,7 +9,7 @@ class ControllersPage {
 public:
     ControllersView view;
 
-    ControllersPage() : missedReads(0), extraPads(0), goneReads(0), shown(false), reloadCards(true), findFrames(0), askId(0), stickUp(0), settleFrames(0), assignPressed(0), ds4Back(ControllersView::LIST), payloadRuns(false), searchId(0), searchFrames(0), pickFrames(0), chosen(0), wantsReport(false) {}
+    ControllersPage() : missedReads(0), extraPads(0), goneReads(0), shown(false), reloadCards(true), findFrames(0), askId(0), stickUp(0), settleFrames(0), assignPressed(0), ds4Back(ControllersView::LIST), payloadRuns(false), searchId(0), searchFrames(0), pickFrames(0), chosen(0), wantsReport(false), guideBefore(0), guideCount(0), guideSlots(0) {}
 
     // About 3 times per second. connectedPads = controllers that the PS4 reports, running = the payload answers
     void poll(int connectedPads, bool running);
@@ -79,7 +79,13 @@ private:
     int pickFrames, chosen;             // how long a controller can be connected, and the one that the user selected:
                                         // its pick, or its row as a negative number, 0 = none
     bool wantsReport;
+    int guideBefore, guideCount;        // the brand before the guide, and how many controllers of this kind were connected
+    unsigned guideSlots;                // and their virtual pads
     void open_connect(const AppConfig& cfg);
+    void show_choices(const AppConfig& cfg);
+    void start_kind(ConfigManager& config);
+    void set_brand(ConfigManager& config, int brand);
+    void update_guide(uint32_t pressed, ConfigManager& config);
     void show_nearby();
     void connect(ConfigManager& config);
     void update_link(uint32_t pressed, ConfigManager& config);

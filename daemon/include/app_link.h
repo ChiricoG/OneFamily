@@ -45,6 +45,8 @@ typedef struct {
                                 // INI file, 4 = off after a crash, 5 = the kernel cannot be read, 6 = no crash guard
     int more;                   // One more brand, MORE_* in bt_driver.c: 0 = turned off, 1 = on, 2 = place not found, 3 = off after a crash,
                                 // 4 = could not be turned on
+    int more_setting;           // more_bluetooth of the INI file that "more" is about
+    int both;                   // all the brands at the same time: 1 = possible, 0 = not here, or off after a crash, -1 = not known yet
     int edge;                   // DualSense Edge, the same values as "more"
     int pairing_fix;            // 0 = not used on this firmware, 1 = on, 2 = turned off in the INI file,
                                 // 3 = off until the next start, the console stopped with it, 4 = could not be turned on,
