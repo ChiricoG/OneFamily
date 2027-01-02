@@ -306,8 +306,9 @@ static void bt_check_silence(BtDevice *dev, uint64_t now_us) {
                dev->extended_mode, dev->out_ok, dev->out_busy, dev->out_error, dev->last_out_rc,
                dev->calibration_valid, probe ? ", asking again" : "");
     extended_silent(dev);
-    // Right after pairing. The pairing fix is not for these firmwares, but the next connection works (Issue #161)
-    if (s_current_fw_bcd < 0x0900 && dev->silence_count == 1 && pairing_opened_twice(dev->address)) {
+    // Right after pairing, without the pairing fix: not for firmwares below 9.00, or not recognised, turned off, left out
+    // after a crash. The next connection works (Issues #157, #161)
+    if (!s_refresh.active && dev->silence_count == 1 && pairing_opened_twice(dev->address)) {
         daemon_notify("OneFamily: hold PS for 10 seconds, then press it again");
     }
     if (probe) {

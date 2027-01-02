@@ -4,6 +4,9 @@ All notable changes to the OneFamily project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Message After Pairing on Every Firmware**: When a DualSense sends nothing right after it is paired and the pairing fix is not on, a PS4 notification says to hold PS for 10 seconds, then press it again. Until now it appeared only below FW 9.00. From 9.00 on it is for the PS4 where OneFamily does not recognise the code, or where the fix was turned off.
+
 ## [v1.4.0-beta8] - Pre-release (2027-01-02)
 
 > The DualSense turns off when its user logs out, and a DualShock 4 keeps working next to it.

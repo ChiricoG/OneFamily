@@ -221,12 +221,14 @@ static void test_extended(void) {
     assert(ext_off && app_state() == 2);
     // No guard, no report
     firmware_is(0x0672); s_ext_limit = readonly_disk = true; connect_pad(PAD_A); live(PAD_A, 5); assert(!outputs && d->extended_refused);
-    // Silent right after pairing: below 9.00 a message says what to do, once. It is not a fault of Extended mode (Issue #161)
-    for (int fw = 0; fw < 2; fw++) {
-        firmware_is(fw ? 0x1200 : 0x0505); s_ext_limit = true; ps_notes = 0; connect_pad(PAD_A); event(0x1A, PAD_A); run(20);
-        assert(ps_notes == !fw && !notes && !ext_off); event(0x19, PAD_A); run(2);
-        connect_pad(PAD_A); live(PAD_A, 5); assert(ps_notes == !fw && d->extended_mode);
+    // Silent right after pairing: without the pairing fix a message says what to do, once. It is not a fault of Extended mode (Issue #161)
+    for (int fw = 0; fw < 3; fw++) {
+        firmware_is(fw ? 0x1200 : 0x0505); s_ext_limit = true; ps_notes = 0; s_refresh.active = fw == 2; connect_pad(PAD_A); event(0x1A, PAD_A); run(20);
+        assert(ps_notes == (fw < 2) && !notes && !ext_off); event(0x19, PAD_A); run(2);
+        connect_pad(PAD_A); live(PAD_A, 5); assert(ps_notes == (fw < 2) && d->extended_mode);
     }
+    // Silent for another reason: no such message
+    s_refresh.active = false; firmware_is(0x1200); s_ext_limit = true; ps_notes = 0; connect_pad(PAD_A); run(20); assert(d->silent && !ps_notes); event(0x19, PAD_A); run(2);
     pad_pid = 0; s_current_fw_bcd = 0x1402; no_long_input = false;
 }
 

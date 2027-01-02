@@ -481,7 +481,7 @@ Sometimes the controller connects and then sends nothing ([#120](https://github.
 
 OneFamily has a fix for each of the two causes. Both are on by default from firmware 9.00 on, if OneFamily recognises the Bluetooth code of your PS4. If not, nothing is changed.
 
-**Right after pairing:** confirmed on firmware 9.00, 12.50 and 14.02.
+**Right after pairing:** confirmed on firmware 9.00, 12.50 and 14.02. Where this fix is not on, hold **PS** for 10 seconds until the light turns off, then press **PS** once. A PS4 notification reminds you.
 
 **When it reconnects:** this happens mostly with the newer model, CFI-ZCT2W (the number is on the back of the controller). OneFamily changes the moment in which the PS4 takes control of the connection. Confirmed on 14.02 ([#152](https://github.com/ChiricoG/OneFamily/issues/152)) and on 12.50 ([#120](https://github.com/ChiricoG/OneFamily/issues/120)), where it reconnected 20 times out of 20 in a test, before 10 out of 24. Buttons can pause for about half a second right after it connects.
 
