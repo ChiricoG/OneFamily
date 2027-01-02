@@ -134,7 +134,7 @@ You play by Bluetooth. The cable charges it and can pair it.
 2. Press **PS**. The message "DualSense paired with this PS4" appears, and the controller connects by Bluetooth.
 3. Press a button on it and choose a user. You can take the cable off.
 
-It works with more than one DualSense, each with its own **PS** button. If nothing happens, take the cable off and connect it again. It is tested on firmware 12.50 and is new on the others: if OneFamily does not find the code that it needs, nothing is changed and you can pair it without the cable.
+It works with more than one DualSense, each with its own **PS** button. If nothing happens, take the cable off and connect it again. It is confirmed on firmware 12.50 ([#164](https://github.com/ChiricoG/OneFamily/issues/164)). On the others nobody has tried it yet: if OneFamily does not find the code that it needs, nothing is changed and you can pair it without the cable.
 
 > **A DualSense of another console:** as soon as the cable is connected, OneFamily turns its Bluetooth off, so that **PS** does not turn on that console. It comes back when you press **PS**, which pairs it with the PS4, or when you take the cable off. If you only want to charge it, set **Settings > Pair DualSense by Cable** to **Off**.
 
